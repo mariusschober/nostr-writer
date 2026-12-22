@@ -43,6 +43,7 @@ struct RecoveryBootstrapMarker: Codable {
 /// The root's parent must be the app-owned Application Support directory.
 /// No reset, key replacement, legacy Keychain fallback, or deletion is exposed.
 public actor RecoveryBootstrap {
+    public static let nostrFolder = "Nostr"
     private let reader: any RecoveryKeychainReading
     private let adder: any RecoveryKeychainAdding
 
@@ -71,7 +72,10 @@ public actor RecoveryBootstrap {
             throw failure("The private recovery directory has unsafe ownership or permissions.")
         }
         let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
-        if !created && !names.contains("bootstrap.json") {
+        // Nostr's own folder may be here first, or be all that is left after the
+        // author erased private data. It holds no recovery state to protect.
+        let isNew = created || names == [Self.nostrFolder]
+        if !isNew && !names.contains("bootstrap.json") {
             throw failure("Existing private state has no installation marker. It was preserved for recovery.")
         }
         let lock = openat(directory, "installation.lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
@@ -83,7 +87,7 @@ public actor RecoveryBootstrap {
         let lease = RecoveryInstallationLease(directory: directory, lock: lock)
         transferred = true
         var marker: RecoveryBootstrapMarker
-        if created {
+        if isNew {
             marker = .init(version: 1, installation: UUID(), service: service, accessGroup: accessGroup, ready: false)
             try write(marker, directory: directory)
             let parent = Darwin.open(root.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
@@ -98,7 +102,7 @@ public actor RecoveryBootstrap {
         }
         if !marker.ready {
             let contents = try FileManager.default.contentsOfDirectory(atPath: root.path)
-            guard Set(contents).isSubset(of: ["bootstrap.json", "installation.lock"]) else {
+            guard Set(contents).isSubset(of: ["bootstrap.json", "installation.lock", Self.nostrFolder]) else {
                 throw failure("An incomplete installation contains private data. No key was created or replaced.")
             }
         }

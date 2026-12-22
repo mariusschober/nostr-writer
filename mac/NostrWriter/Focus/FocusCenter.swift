@@ -179,6 +179,7 @@ final class FocusCenter: ObservableObject {
         #selector(AppDelegate.openPrivateHistory(_:)): .openDocument,
         #selector(AppDelegate.checkWritingRecord(_:)): .openDocument,
         #selector(AppDelegate.showSettings(_:)): .settingsChange,
+        #selector(AppDelegate.showWriterHelp(_:)): .openDocument,
         #selector(AppDelegate.showQuickPost(_:)): .quickPost,
         #selector(AppDelegate.showOutbox(_:)): .publish,
         #selector(AppDelegate.showRemoteDrafts(_:)): .openDocument,

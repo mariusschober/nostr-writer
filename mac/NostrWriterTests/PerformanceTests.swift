@@ -1,0 +1,66 @@
+import XCTest
+
+/// Opening and typing in a book, drawn in a real window. Debug builds are
+/// slower than the app people get, so these numbers are upper bounds.
+@MainActor
+final class PerformanceTests: XCTestCase {
+    /// About 100,000 words with headings, lists, emphasis, links, quotes and code.
+    private static let book: String = {
+        let sentence = "The *slow* river carried **every** letter past the [old mill](https://example.com/mill) and `nobody` asked it to hurry. "
+        var parts: [String] = []
+        for chapter in 1...520 {
+            parts.append("## Chapter \(chapter)\n")
+            parts.append(String(repeating: sentence, count: 6) + "\n")
+            parts.append("- first thing to remember\n- second thing, a little longer than the first\n")
+            parts.append("> \(sentence)\n")
+            parts.append(String(repeating: sentence, count: 4) + "\n")
+            if chapter % 10 == 0 { parts.append("```swift\nlet chapter = \(chapter)\n```\n") }
+        }
+        return parts.joined(separator: "\n")
+    }()
+
+    private func milliseconds(_ body: () throws -> Void) rethrows -> Double {
+        let time = try ContinuousClock().measure(body)
+        return Double(time.components.seconds) * 1_000 + Double(time.components.attoseconds) / 1e15
+    }
+
+    func testABookOpensAndTypesWithoutWaiting() throws {
+        _ = NSApplication.shared
+        let words = Self.book.split(whereSeparator: \.isWhitespace).count
+        XCTAssertGreaterThan(words, 95_000)
+        let document = WriterDocument()
+        document.consent.choose(.off)
+        var controller: WriterWindowController!
+        let opening = try milliseconds {
+            try document.read(from: Data(Self.book.utf8), ofType: "net.daringfireball.markdown")
+            document.makeWindowControllers()
+            controller = try XCTUnwrap(document.windowControllers.first as? WriterWindowController)
+            controller.showWindow(nil)
+            controller.window?.displayIfNeeded()
+        }
+        defer { document.close() }
+
+        let editor = controller.editor, length = editor.string.utf16.count
+        for (place, position) in [("start", 0), ("middle", length / 2), ("end", length)] {
+            let location = (editor.string as NSString).paragraphRange(for: NSRange(location: position, length: 0)).location
+            editor.setSelectedRange(NSRange(location: location, length: 0))
+            editor.scrollRangeToVisible(editor.selectedRange())
+            controller.window?.displayIfNeeded()
+            var keys: [Double] = []
+            for letter in String(repeating: "writing ", count: 8) {
+                keys.append(milliseconds {
+                    editor.insertText(String(letter), replacementRange: NSRange(location: NSNotFound, length: 0))
+                    // Everything the keystroke set off, up to the drawn frame.
+                    RunLoop.main.run(until: Date())
+                    controller.window?.displayIfNeeded()
+                })
+            }
+            keys.sort()
+            let p95 = keys[keys.count * 95 / 100]
+            print("PERFORMANCE words=\(words) place=\(place) openMS=\(Int(opening)) keyMedianMS=\(String(format: "%.1f", keys[keys.count / 2])) keyP95MS=\(String(format: "%.1f", p95)) keyMaxMS=\(String(format: "%.1f", keys.last!))")
+            XCTAssertLessThanOrEqual(p95, 50, "typing at the \(place)")
+        }
+        XCTAssertLessThanOrEqual(opening, 3_000)
+        XCTAssertEqual(document.sourceBytes, Data(editor.string.utf8))
+    }
+}

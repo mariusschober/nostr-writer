@@ -527,7 +527,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         alert.beginSheetModal(for: window) { [weak self] response in
             guard let self else { return }
             if response == .alertThirdButtonReturn {
-                (NSApp.delegate as? AppDelegate)?.showWriterHelp(nil)
+                (NSApp.delegate as? AppDelegate)?.showHelp(.history)
                 self.showRecordingConsent()
                 return
             }

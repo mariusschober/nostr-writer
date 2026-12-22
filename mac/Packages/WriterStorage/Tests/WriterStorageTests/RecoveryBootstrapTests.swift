@@ -66,6 +66,18 @@ final class RecoveryBootstrapTests: XCTestCase {
         try await second.close()
     }
 
+    /// Nostr used first, or kept while everything else was erased.
+    func testNostrFolderAloneIsStillANewInstallation() async throws {
+        let root = try root(), keychain = BootstrapKeychain()
+        let nostr = root.appendingPathComponent(RecoveryBootstrap.nostrFolder)
+        try FileManager.default.createDirectory(at: nostr, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        let bootstrap = RecoveryBootstrap(reader: keychain, adder: keychain)
+        let store = try await open(bootstrap, root); try await store.close()
+        XCTAssertTrue(try marker(root).ready)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: nostr.path))
+    }
+
     func testReadyMissingKeyPreservesDatabaseAndNeverReplacesKey() async throws {
         let root = try root(), keychain = BootstrapKeychain()
         let bootstrap = RecoveryBootstrap(reader: keychain, adder: keychain)

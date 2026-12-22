@@ -24,6 +24,44 @@ final class ShellUITests: XCTestCase {
     }
 
     @MainActor
+    func testHelpAndPrivacySettings() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["NW_TEST_DEFAULTS"] = "com.mariusschober.nostrwriter.tests.\(UUID())"
+        app.launchArguments = ["-recordingChoice", "off"]
+        app.launch()
+        XCTAssertTrue(app.textViews["markdown-editor"].waitForExistence(timeout: 10))
+        app.menuBars.menuBarItems["Help"].click()
+        app.menuBars.menuItems["Nostr Writer Help"].click()
+        let help = app.windows["Nostr Writer Help"]
+        XCTAssertTrue(help.waitForExistence(timeout: 5))
+        help.staticTexts["Time to write"].firstMatch.click()
+        keep(help, "help")
+        app.typeKey("w", modifierFlags: .command)
+        app.typeKey(",", modifierFlags: .command)
+        let privacy = app.windows.buttons["Privacy"].firstMatch
+        XCTAssertTrue(privacy.waitForExistence(timeout: 5))
+        privacy.click()
+        let erase = app.buttons["erase-private-data"]
+        XCTAssertTrue(erase.waitForExistence(timeout: 5))
+        erase.click()
+        let cancel = app.dialogs.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "erase-private-data"; picture.lifetime = .keepAlways
+        add(picture)
+        cancel.click()
+        XCTAssertTrue(erase.exists)
+        app.terminate()
+    }
+
+    @MainActor
+    private func keep(_ window: XCUIElement, _ name: String) {
+        let attachment = XCTAttachment(screenshot: window.screenshot())
+        attachment.name = name; attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
     func testFirstLaunchConsentAndKeyboardEscape() throws {
         let app = XCUIApplication()
         app.launchEnvironment["NW_TEST_DEFAULTS"] = "com.mariusschober.nostrwriter.tests.\(UUID())"

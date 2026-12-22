@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var outbox: OutboxWindowController?
     private var remoteDrafts: NSWindowController?
     private var settings: SettingsWindowController?
+    private var help: HelpWindowController?
     private var textImporter: TextImportController?
     private var terminating = false
 
@@ -167,11 +168,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSWorkspace.shared.open(URL(string: "https://github.com/mariusschober/nostr-writer/releases")!)
     }
 
-    @objc func showWriterHelp(_ sender: Any?) {
-        let alert = NSAlert()
-        alert.messageText = "Writing and writing history"
-        alert.informativeText = "Write offline without an account. Recording is optional and may retain deleted text locally. It is separate from publishing.\n\nA writing record (File menu) shows how a text came about: how much was typed, pasted, dictated and revised, and when. It does not prove that a human wrote it, and neither does a Nostr signature."
-        alert.addButton(withTitle: "Back to Writing")
-        alert.runModal()
+    @objc func showWriterHelp(_ sender: Any?) { showHelp(nil) }
+
+    func showHelp(_ topic: HelpTopic?) {
+        if help == nil { help = HelpWindowController() }
+        help?.show(topic)
     }
 }

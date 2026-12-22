@@ -4,7 +4,7 @@ import WriterFoundation
 
 @MainActor
 final class SettingsWindowController: NSWindowController {
-    enum Tab: String { case writing, sound, nostr }
+    enum Tab: String { case writing, privacy, sound, nostr }
 
     private let selection = SettingsSelection()
 
@@ -38,6 +38,7 @@ private struct SettingsTabs: View {
     var body: some View {
         TabView(selection: $selection.tab) {
             SettingsView().tabItem { Label("Writing", systemImage: "character.cursor.ibeam") }.tag(SettingsWindowController.Tab.writing)
+            PrivacySettings().tabItem { Label("Privacy", systemImage: "hand.raised") }.tag(SettingsWindowController.Tab.privacy)
             Form {
                 Section("Sound") { SoundControls(sound: sound) }
                 Section { Text("Made on this Mac, never downloaded. Silence until you choose one.").font(.callout).foregroundStyle(.secondary) }
@@ -50,7 +51,6 @@ private struct SettingsTabs: View {
 }
 
 private struct SettingsView: View {
-    @AppStorage("recordingChoice") private var recording = RecordingChoice.off.rawValue
     @AppStorage("editorFontChoice") private var fontChoice = EditorFontChoice.mono.rawValue
     @AppStorage("editorFontSize") private var fontSize = 18.0
     @AppStorage("editorMeasure") private var measure = 72
@@ -83,10 +83,19 @@ private struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 Toggle("Typewriter scrolling", isOn: $typewriter)
-                Text("Presentation only. The exact source bytes are never rewritten by these preferences.")
+                Text("These change how your text looks here, never the file.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            Section("Recording & Privacy") {
+        }.formStyle(.grouped)
+    }
+}
+
+private struct PrivacySettings: View {
+    @AppStorage("recordingChoice") private var recording = RecordingChoice.off.rawValue
+
+    var body: some View {
+        Form {
+            Section("Writing history") {
                 Toggle("Store writing history on this Mac", isOn: Binding(
                     get: { recording == RecordingChoice.requested.rawValue },
                     set: { isOn in
@@ -99,9 +108,18 @@ private struct SettingsView: View {
                     }))
                 Text("History may include deleted text and timing. It never leaves this Mac unless you export a writing record.")
                     .font(.callout).foregroundStyle(.secondary)
-                Text("Recording starts prospectively. Deleting local history does not delete your document and cannot recall a writing record you already exported.")
+                Text("Recording starts from the moment you turn it on. Deleting a document's history leaves the document alone and can't recall a writing record you already exported.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-        }.formStyle(.grouped).padding()
+            Section("Erase") {
+                LabeledContent {
+                    Button("Erase Private Data…") { PrivateDataEraser.shared.ask() }.accessibilityIdentifier("erase-private-data")
+                } label: {
+                    Text("Recovery copies, writing history, the library list and settings. Your documents stay where they are.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 }
