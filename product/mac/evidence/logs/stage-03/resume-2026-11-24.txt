@@ -1,0 +1,78 @@
+Stage 03 resume, 2026-11-24. Base source 51d0ab6cd3ae67d4504f06d16a935aa50de7b851.
+macOS 27.2.1 (26B131), Xcode 27.2 (27B52), Swift 6.4.2, arm64 host.
+Commands ran from an isolated git archive. The actual development team is omitted here.
+
+python3 tools/check_preparation.py
+python3 tools/bootstrap_protocol.py
+Both PASS. Frozen distribution: 69 files. Acceptance contract: 60 rows.
+
+WRITER_DEVELOPMENT_TEAM=<existing team> mac/scripts/build_signed_development.sh
+Package resolution and the pinned build plugin check passed. Signing stopped with Xcode exit 65:
+No profiles for 'com.mariusschober.nostrwriter.development' were found: Xcode couldn't find any Mac App Development provisioning profiles matching 'com.mariusschober.nostrwriter.development'.
+
+xcodebuild -project mac/NostrWriter.xcodeproj -scheme NostrWriter -configuration Debug \
+  -derivedDataPath mac/.build/M19Tests \
+  -clonedSourcePackagesDirPath mac/.build/SignedDevelopment/SourcePackages \
+  -destination platform=macOS -disableAutomaticPackageResolution \
+  -skipPackagePluginValidation -parallel-testing-enabled NO \
+  -only-testing:NostrWriterTests/Stage03EditorTests/<test method> \
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- test
+
+For each run there was one -only-testing flag per selected method.
+Baseline: the six methods below without the sleep case. Executed 6 tests, 0 failures, TEST SUCCEEDED.
+Before fix: sleep case only. Fulfilled inverted expectation "microphone permission requested after sleep". Executed 1 test, 1 failure.
+After fix: all seven methods below. Executed 7 tests, 0 failures, TEST SUCCEEDED.
+
+PASS testDictationAnchorCancelsRatherThanOverwritingLaterText
+PASS testDictationRefusesUnsupportedLanguageBeforeAskingForPermission
+PASS testDictationReportsDeniedMicrophoneAfterAGrantedSpeechPrompt
+PASS testDictationReportsDeniedSpeechAndMicrophoneWithoutListening
+PASS testLateDictationCallbackAfterStopCannotTouchTheDocument
+PASS testSleepCancelsDictationWhileSpeechPermissionIsPending
+PASS testTokenFromAnEarlierSessionCannotOverwriteANewerOne
+
+xcodebuild -project mac/NostrWriter.xcodeproj -scheme NostrWriter -configuration Debug \
+  -derivedDataPath mac/.build/M19Development \
+  -clonedSourcePackagesDirPath mac/.build/SignedDevelopment/SourcePackages \
+  -destination generic/platform=macOS -disableAutomaticPackageResolution \
+  -skipPackagePluginValidation PRODUCT_BUNDLE_IDENTIFIER=com.mariusschober.nostrwriter.development.m19 \
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY='Apple Development' DEVELOPMENT_TEAM=<existing team> \
+  WRITER_APP_ENTITLEMENTS=NostrWriter/NostrWriter.entitlements build
+python3 mac/scripts/inspect_app.py mac/.build/M19Development/Build/Products/Debug/NostrWriter.app
+
+BUILD SUCCEEDED. Apple Development team checked separately against the existing team.
+Strict signature, hardened runtime, sandbox, audio input, arm64 and x86_64, macOS 14 minimum verified.
+Executable SHA-256: 0c10ef7d438c056f4bb08b5b1f37938b5d103639770adb2d73adebb4ebfa2823.
+Native inspection: opened the synthetic Stage03-Dictation-Fixture.md in the isolated candidate.
+The inspector showed Recording off and Dictation Off. The recovery warning reflected the missing Keychain group.
+The owner was asked to control the macOS prompts and speak. Live audio, saved transcript, and encrypted origin were not observed at this checkpoint.
+
+FOLLOW-UP: owner reported a crash after allowing dictation. Both local crash report image UUIDs matched the previous candidate executable.
+NostrWriter-2026-11-24-183917.ips: EXC_BREAKPOINT / SIGTRAP on com.apple.root.default-qos.
+  _dispatch_assert_queue_fail -> _swift_task_checkIsolatedSwift -> DictationController.requestSpeechPermission authorization closure -> TCC callback.
+NostrWriter-2026-11-24-183923.ips: EXC_BREAKPOINT / SIGTRAP on RealtimeMessenger.mServiceQueue.
+  _dispatch_assert_queue_fail -> _swift_task_checkIsolatedSwift -> DictationController.beginRecognition audio tap closure -> AVFAudio tap.
+The stored fixture remained at SHA-256 fd14e436ab845e772c9c43b7af61e560a657d2943443e6dff5be7f3ab4a0e9fe.
+
+Repeated the focused xcodebuild test command above with two more -only-testing flags:
+PASS testDictationAcceptsSpeechAuthorizationFromABackgroundQueue
+PASS testDictationAudioTapAcceptsABackgroundBuffer
+All nine selected tests passed, zero failures. The new tests use a synthetic authorization response and an in-memory silent buffer.
+
+Repeated the isolated Xcode build with -derivedDataPath mac/.build/M19CrashFixed and the same signing and dependency settings.
+BUILD SUCCEEDED. Verified the Apple Development certificate, strict signature, audio-input entitlement, arm64 and x86_64, and macOS 14 minimum.
+Executable SHA-256: b157c7c58beb360b72abc0fec2ce1cac0d37f523a66de40f4e560dc1862584d6.
+Native inspection: opened the same fixture and confirmed Dictation Off before handing the controls to the owner.
+
+Base source 51d0ab6cd3ae67d4504f06d16a935aa50de7b851 plus these local source deltas:
+09010559e930eadd0424119cc8cdd13bcbd20bba39f6da622207e679bc280919 mac/NostrWriter/Editor/DictationController.swift
+d33ad4a2411d39402082b16819bac20d542665ff6d048ca2580d6d1c5a355232 mac/NostrWriter/Documents/WriterWindowController.swift
+486163000a4306008c35e21260eeb05a75eea6b417d52b3f2b63a1bf0c4bcd1b mac/NostrWriterTests/Stage03EditorTests.swift
+
+FIRST OWNER REPLAY ON REPAIRED CANDIDATE
+Owner reported the intended phrase "The blue lantern is ready" appeared as "The blue Latin is ready".
+The native editor showed the transcript at the end and the Dictation inspector showed Off.
+File > Save persisted the exact 88-byte baseline followed by LF and the 23-byte transcript.
+Saved SHA-256: 8415e95e25660069164502004d3dd6c9c5b7049964c8ae7165ee5a1329676ffc.
+Live speech-to-editor PASS. Mid-document placement NOT MEASURED because the invocation caret was not independently confirmed before the owner clicked Dictate. Recording was off.
+For the next probe the caret was visually confirmed on the blank line between BEFORE-ANCHOR and AFTER-ANCHOR before the owner was asked to speak.

@@ -21,7 +21,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     private var inspectorVisible = false
     private var isChromeHidden = false
     private weak var outlineMenu: NSMenu?
-    private lazy var dictation = DictationController(editor: editor, gateway: gateway)
+    private let dictationGate: DictationGate
+    private lazy var dictation = DictationController(editor: editor, gateway: gateway, gate: dictationGate)
     /// Cached product word count. The whole document is counted only on the
     /// coalesced presentation pass, never inside a keystroke.
     private var cachedWordCount = 0
@@ -30,8 +31,9 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     /// document never blocks on a full-document scan.
     private var presentationWork: DispatchWorkItem?
 
-    init(writerDocument: WriterDocument) {
+    init(writerDocument: WriterDocument, dictationGate: DictationGate = .live) {
         self.writerDocument = writerDocument
+        self.dictationGate = dictationGate
         self.gateway = EditorMutationGateway(document: writerDocument)
         let library = (NSApp.delegate as? AppDelegate)?.libraryModel
             ?? WriterLibraryModel(recovery: writerDocument.recoveryLibrary ?? RecoveryLibrary())
@@ -618,11 +620,9 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
                                                             object: nil)
     }
 
-    /// Sleep invalidates late dictation callbacks rather than continuing to
-    /// capture audio. This is wired from `showWindow`, not from key changes,
-    /// because a system permission prompt also resigns key.
+    /// Cancel the session even when a permission request is still pending.
     @objc private func systemWillSleep(_ notification: Notification) {
-        if dictation.state.isListening { dictation.stop() }
+        dictation.stop()
     }
 
     @objc private func preferencesChanged(_ notification: Notification) { applyPreferences() }

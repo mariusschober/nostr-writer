@@ -607,3 +607,73 @@ real user-accepted spelling correction (a reachable spelling panel); and the
 1 GiB warn / 2 GiB pause resource thresholds driven live (deterministic coverage
 only: the app uses `HistoryCapacity.standard` with no supported override, so
 driving it live would mean writing roughly 2 GiB of ciphertext for a test).
+
+## Resume checkpoint · 24 November 2026
+
+Stage 03 remains **BLOCKED** on M19. The September evidence above retains its
+original candidate and scope. The resume started from `51d0ab6cd3ae67d4504f06d16a935aa50de7b851`
+in an isolated archive on arm64 macOS 27.2.1 (26B131), Xcode 27.2 (27B52),
+Swift 6.4.2. Dependencies resolved from the existing pins.
+
+| Check | Result |
+| --- | --- |
+| `python3 tools/check_preparation.py` and `python3 tools/bootstrap_protocol.py` | PASS in the clean archive and working checkout. All 69 frozen files and 60 acceptance definitions verified. |
+| Six existing M19 XCTest cases | PASS, 6 executed, 0 failures. |
+| New pending-permission test on the old sleep handler | FAIL as expected. Approving the suspended speech request after a synthetic sleep notification reached the fake microphone gate. The Mac stayed awake and no microphone was used. |
+| Seven focused M19 cases after the fix | PASS, 7 executed, 0 failures. A sleep notification now stops dictation during permission requests as well as during recognition. |
+| Ordinary owner-signed development helper | BLOCKED. The existing Apple Development identity was present. Xcode reported no Mac App Development provisioning profile for `com.mariusschober.nostrwriter.development`. |
+| Isolated M19 development candidate | PASS for build, signature and launch. Apple Development certificate, strict signature verification, hardened runtime, sandbox, audio-input entitlement, arm64 and x86_64, macOS 14 minimum. The scratch document opened and the inspector showed Dictation Off. |
+
+The isolated candidate uses `com.mariusschober.nostrwriter.development.m19`
+and the ordinary sandbox entitlements. Its executable SHA-256 is
+`0c10ef7d438c056f4bb08b5b1f37938b5d103639770adb2d73adebb4ebfa2823`.
+It has no recovery Keychain group and opened with recording off. It is suitable
+for observing the microphone and exact editor bytes. Encrypted journal runtime
+still needs the normal provisioned candidate. Live recognition and the
+denied/unavailable UI replays remain unmeasured in this checkpoint.
+
+The tested tree is the source commit above plus the changes in
+`mac/NostrWriter/Documents/WriterWindowController.swift` (SHA-256
+`d33ad4a2411d39402082b16819bac20d542665ff6d048ca2580d6d1c5a355232`) and
+`mac/NostrWriterTests/Stage03EditorTests.swift` (SHA-256
+`c56765bba79f858eefef0000b96e27373370641c1c8d61aa85667a81d2860b99`).
+[Commands and result excerpts](logs/stage-03/resume-2026-11-24.txt).
+
+### Dictation crash repair · 24 November 2026
+
+The owner’s first native retry exposed two crashes on the isolated candidate
+above. Both crash reports matched its executable UUID. Speech authorization
+returned on a TCC worker queue. On the subsequent launch, the first audio
+buffer arrived on the AVAudioEngine tap queue. Swift trapped both callbacks
+because they had inherited main-actor isolation. This is a **FAIL** for the
+earlier candidate’s live start path. The fixture’s saved bytes were intact.
+
+The repair uses an explicitly sendable speech authorization callback, the
+native async microphone permission API, and a nonisolated audio tap. The
+recognition callback extracts transcript values on its delivery queue and
+hands them to the main actor for the revision-bound editor update. The two new
+regressions run a synthetic permission result and a silent PCM buffer on
+background queues. All **9 focused M19 tests passed**.
+
+The rebuilt Apple Development–signed universal candidate has executable
+SHA-256 `b157c7c58beb360b72abc0fec2ce1cac0d37f523a66de40f4e560dc1862584d6`.
+Its strict signature, microphone entitlement and minimum OS checks passed.
+The same synthetic document and Dictation inspector opened on the repaired
+candidate. A human-spoken transcript and live cancellation are still pending.
+The recovery Keychain provisioning requirement from the earlier checkpoint
+still applies. M19 is **BLOCKED** pending the owner-assisted retry.
+
+### First live result after the crash repair
+
+The owner reported that dictation ran and rendered “The blue Latin is ready”
+from the intended phrase “The blue lantern is ready.” The repaired candidate’s
+editor showed the transcript and the Dictation inspector showed Off. File → Save
+persisted the uncorrected transcript. A direct byte comparison confirmed that
+the original 88 bytes were intact and the 24 new bytes appeared at the end.
+The saved fixture SHA-256 was
+`8415e95e25660069164502004d3dd6c9c5b7049964c8ae7165ee5a1329676ffc`.
+This passes the live speech-to-editor check and records the recognition error.
+The caret offset at invocation was not independently established during this
+run, so mid-document placement remains unmeasured. The next probe starts
+with the caret visually confirmed between the markers. The live encrypted
+journal and negative permission/unavailable observations remain open.

@@ -1,5 +1,7 @@
 import XCTest
+import AVFoundation
 import AppKit
+import Speech
 import WriterFoundation
 
 /// Stage 03 native editor, provenance and assistance checks (M14–M21).
@@ -259,6 +261,70 @@ final class Stage03EditorTests: XCTestCase {
         XCTAssertEqual(dictation.state, .denied("Microphone permission was not granted."))
         XCTAssertEqual(counter.speechRequests, 1)
         XCTAssertEqual(counter.microphoneRequests, 1)
+        XCTAssertEqual(document.sourceBytes, Data("keep me".utf8))
+    }
+
+    func testDictationAcceptsSpeechAuthorizationFromABackgroundQueue() async {
+        let allowed = await DictationController.awaitSpeechAuthorization { completion in
+            DispatchQueue.global().async { completion(.authorized) }
+        }
+        XCTAssertTrue(allowed)
+    }
+
+    func testDictationAudioTapAcceptsABackgroundBuffer() async {
+        // Hand the framework's non-Sendable tap to one worker for one call.
+        // The test has no other references to its captured speech request.
+        nonisolated(unsafe) let tap = DictationController.audioTap(for: SFSpeechAudioBufferRecognitionRequest())
+        let delivered = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                guard !Thread.isMainThread,
+                      let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1),
+                      let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 64),
+                      let samples = buffer.floatChannelData else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                buffer.frameLength = 64
+                samples[0].update(repeating: 0, count: Int(buffer.frameLength))
+                tap(buffer, AVAudioTime(sampleTime: 0, atRate: format.sampleRate))
+                continuation.resume(returning: true)
+            }
+        }
+        XCTAssertTrue(delivered)
+    }
+
+    func testSleepCancelsDictationWhileSpeechPermissionIsPending() async throws {
+        _ = NSApplication.shared
+        let document = WriterDocument()
+        document.consent.choose(.off)
+        try document.read(from: Data("keep me".utf8), ofType: "net.daringfireball.markdown")
+        let speechRequested = XCTestExpectation(description: "speech permission requested")
+        let microphoneRequested = XCTestExpectation(description: "microphone permission requested after sleep")
+        microphoneRequested.isInverted = true
+        var speechReply: CheckedContinuation<Bool, Never>?
+        defer { speechReply?.resume(returning: false) }
+        let gate = DictationGate(
+            isSupported: { _ in true },
+            requestSpeech: {
+                await withCheckedContinuation { reply in
+                    speechReply = reply
+                    speechRequested.fulfill()
+                }
+            },
+            requestMicrophone: {
+                microphoneRequested.fulfill()
+                return false
+            })
+        let controller = WriterWindowController(writerDocument: document, dictationGate: gate)
+        controller.toggleDictation(nil)
+        await fulfillment(of: [speechRequested], timeout: 5)
+        let reply = try XCTUnwrap(speechReply)
+        speechReply = nil
+
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
+        reply.resume(returning: true)
+        await fulfillment(of: [microphoneRequested], timeout: 0.25)
+
         XCTAssertEqual(document.sourceBytes, Data("keep me".utf8))
     }
 

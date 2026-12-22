@@ -213,7 +213,7 @@ final class DictationController {
             update(.unavailable("No audio input device is available."))
             return
         }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in request.append(buffer) }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.audioTap(for: request))
         engine.prepare()
         do { try engine.start() } catch {
             input.removeTap(onBus: 0)
@@ -222,24 +222,32 @@ final class DictationController {
         }
         audioEngine = engine
 
-        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+        task = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, error in
+            let transcript = result?.bestTranscription.formattedString
+            let isFinal = result?.isFinal == true
+            let failed = error != nil
             Task { @MainActor [weak self] in
                 guard let self, self.generation.isCurrent(token) else { return }
-                if let result {
-                    let text = result.bestTranscription.formattedString
-                    if result.isFinal {
-                        self.deliver(transcript: text, token: token)
+                if let transcript {
+                    if isFinal {
+                        self.deliver(transcript: transcript, token: token)
                         self.stop()
                     } else {
-                        self.deliver(transcript: text, token: token)
+                        self.deliver(transcript: transcript, token: token)
                     }
-                } else if error != nil {
+                } else if failed {
                     self.stop()
                     self.update(.unavailable("Dictation stopped before producing text."))
                 }
             }
         }
         update(.listening)
+    }
+
+    /// AVAudioEngine supplies the buffer on its audio queue. Append it there
+    /// before returning, without capturing the editor or inheriting MainActor.
+    nonisolated static func audioTap(for request: SFSpeechAudioBufferRecognitionRequest) -> AVAudioNodeTapBlock {
+        { buffer, _ in request.append(buffer) }
     }
 
     /// Applies one recognition hypothesis for `token`.
@@ -282,12 +290,18 @@ final class DictationController {
         case .authorized: return true
         case .denied, .restricted: return false
         case .notDetermined:
-            return await withCheckedContinuation { continuation in
-                SFSpeechRecognizer.requestAuthorization { status in
-                    continuation.resume(returning: status == .authorized)
-                }
-            }
+            return await awaitSpeechAuthorization(SFSpeechRecognizer.requestAuthorization)
         @unknown default: return false
+        }
+    }
+
+    static func awaitSpeechAuthorization(
+        _ requestAuthorization: (@escaping @Sendable (SFSpeechRecognizerAuthorizationStatus) -> Void) -> Void
+    ) async -> Bool {
+        await withCheckedContinuation { continuation in
+            requestAuthorization { status in
+                continuation.resume(returning: status == .authorized)
+            }
         }
     }
 
@@ -296,11 +310,7 @@ final class DictationController {
         case .authorized: return true
         case .denied, .restricted: return false
         case .notDetermined:
-            return await withCheckedContinuation { continuation in
-                AVCaptureDevice.requestAccess(for: .audio) { granted in
-                    continuation.resume(returning: granted)
-                }
-            }
+            return await AVCaptureDevice.requestAccess(for: .audio)
         @unknown default: return false
         }
     }

@@ -505,5 +505,90 @@
       "dictation gate ordering, refused-grant states and late-callback rejection made testable and tested"
     ],
     "fixtures": "product/mac/evidence/logs/stage-03/ - editor-fixture.md, spell-fixture.md, input-matrix.md, native-input-matrix-full.txt, typewriter-scroll-reduce-motion.txt, dictation-capability-probe.txt, dictation-session-observation.txt, accessibility-and-os-input-capability.txt, services-menu-observation.txt, spelling-and-services-observation.txt, keyboard-matrix-observation.txt"
+  },
+  "resume_2026_11_24": {
+    "base_source_commit": "51d0ab6cd3ae67d4504f06d16a935aa50de7b851",
+    "source_delta_sha256": {
+      "mac/NostrWriter/Documents/WriterWindowController.swift": "d33ad4a2411d39402082b16819bac20d542665ff6d048ca2580d6d1c5a355232",
+      "mac/NostrWriterTests/Stage03EditorTests.swift": "c56765bba79f858eefef0000b96e27373370641c1c8d61aa85667a81d2860b99"
+    },
+    "environment": {
+      "macos": "27.2.1 (26B131)",
+      "xcode": "27.2 (27B52)",
+      "swift": "6.4.2",
+      "host_arch": "arm64"
+    },
+    "focused_m19_tests": {
+      "status": "PASS",
+      "executed": 7,
+      "failures": 0
+    },
+    "pending_speech_sleep_regression": {
+      "before_fix": "FAIL",
+      "after_fix": "PASS",
+      "physical_sleep": "NOT MEASURED"
+    },
+    "full_development_signing": {
+      "status": "BLOCKED",
+      "reason": "No matching Mac App Development provisioning profile for com.mariusschober.nostrwriter.development"
+    },
+    "isolated_m19_candidate": {
+      "build_signature_and_launch": "PASS",
+      "bundle_identifier": "com.mariusschober.nostrwriter.development.m19",
+      "executable_sha256": "0c10ef7d438c056f4bb08b5b1f37938b5d103639770adb2d73adebb4ebfa2823",
+      "signing": "Apple Development, hardened sandbox, audio-input entitlement, no recovery Keychain group",
+      "architectures": [
+        "arm64",
+        "x86_64"
+      ],
+      "deployment_target": "14.0",
+      "runtime": "Synthetic fixture opened, recording off, dictation inspector off, real speech not yet observed"
+    },
+    "live_m19_status": "BLOCKED",
+    "acceptance_ids_changed": [],
+    "evidence": "product/mac/evidence/logs/stage-03/resume-2026-11-24.txt",
+    "dictation_crash_repair": {
+      "previous_candidate_live_start": "FAIL",
+      "confirmed_crash_reports": [
+        {
+          "file": "NostrWriter-2026-11-24-183917.ips",
+          "callback": "Speech authorization on TCC worker queue"
+        },
+        {
+          "file": "NostrWriter-2026-11-24-183923.ips",
+          "callback": "AVAudioEngine audio tap on RealtimeMessenger.mServiceQueue"
+        }
+      ],
+      "cause": "Swift main-actor isolation check trapped in both framework callbacks",
+      "source_delta_sha256": {
+        "mac/NostrWriter/Editor/DictationController.swift": "09010559e930eadd0424119cc8cdd13bcbd20bba39f6da622207e679bc280919",
+        "mac/NostrWriter/Documents/WriterWindowController.swift": "d33ad4a2411d39402082b16819bac20d542665ff6d048ca2580d6d1c5a355232",
+        "mac/NostrWriterTests/Stage03EditorTests.swift": "486163000a4306008c35e21260eeb05a75eea6b417d52b3f2b63a1bf0c4bcd1b"
+      },
+      "focused_m19_tests": {
+        "status": "PASS",
+        "executed": 9,
+        "failures": 0
+      },
+      "rebuilt_candidate": {
+        "build_signature_and_launch": "PASS",
+        "identifier": "com.mariusschober.nostrwriter.development.m19",
+        "executable_sha256": "b157c7c58beb360b72abc0fec2ce1cac0d37f523a66de40f4e560dc1862584d6"
+      },
+      "human_spoken_audio": "PASS",
+      "first_live_replay": {
+        "status": "PASS",
+        "scope": "Live speech-to-editor and exact save on the isolated repaired build",
+        "expected_phrase": "The blue lantern is ready",
+        "saved_transcript": "The blue Latin is ready",
+        "original_bytes_preserved": 88,
+        "appended_bytes": 24,
+        "saved_fixture_sha256": "8415e95e25660069164502004d3dd6c9c5b7049964c8ae7165ee5a1329676ffc",
+        "mid_document_placement": "NOT MEASURED",
+        "encrypted_journal_origin": "NOT MEASURED"
+      },
+      "live_m19_status": "BLOCKED",
+      "evidence": "product/mac/evidence/logs/stage-03/resume-2026-11-24.txt"
+    }
   }
 }
