@@ -17,17 +17,20 @@ export TEST_RUNNER_NW_COORDINATED_WRITER="$NW_COORDINATED_WRITER"
 # The export tests leave their PDF and Word files here for inspection.
 export NW_EXPORT_OUT="$WRITER_MAC_ROOT/.build/Exports"
 mkdir -p "$NW_EXPORT_OUT"
+# Every part runs even after a failure, so one run tells everything.
+status=0
 for package in "$WRITER_MAC_ROOT"/Packages/*; do
   [[ -f "$package/Package.swift" ]] || continue
   if [[ -d "$package/Tests" ]]; then
     xcrun --sdk macosx swift test \
-      --package-path "$package" --scratch-path "$WRITER_MAC_ROOT/.build/$(basename "$package")"
+      --package-path "$package" --scratch-path "$WRITER_MAC_ROOT/.build/$(basename "$package")" || status=1
   else
     xcrun --sdk macosx swift build \
-      --package-path "$package" --scratch-path "$WRITER_MAC_ROOT/.build/$(basename "$package")"
+      --package-path "$package" --scratch-path "$WRITER_MAC_ROOT/.build/$(basename "$package")" || status=1
   fi
 done
-exec "$DEVELOPER_DIR/usr/bin/xcodebuild" -project "$WRITER_MAC_ROOT/NostrWriter.xcodeproj" \
+"$DEVELOPER_DIR/usr/bin/xcodebuild" -project "$WRITER_MAC_ROOT/NostrWriter.xcodeproj" \
   -scheme NostrWriter -configuration Debug -derivedDataPath "$WRITER_DERIVED_DATA" \
   -destination 'platform=macOS' -skipPackagePluginValidation \
-  ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test "$@"
+  ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test "$@" || status=1
+exit $status

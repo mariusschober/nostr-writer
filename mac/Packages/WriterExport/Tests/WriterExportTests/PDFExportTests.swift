@@ -23,7 +23,7 @@ final class PDFExportTests: XCTestCase {
                 XCTAssertEqual(document.pageCount, result.pageCount, name)
                 let text = squeezed(document.string)
                 for expected in ["bothatonce", "inlinecodewith<angle>&\"quotes\"", "Grüße", "русский", "日本語", "한국어", "blue|black", "Alongernotethatneeds", "Figure1.Asyntheticpicture",
-                                 "RawHTMLisprinted", "withoutalinebreak.", "averyveryveryverylongpathsegment", "Thispictureismissing"] {
+                                 "RawHTMLisprinted", "withoutalinebreak.", "averyveryveryverylongpathsegment", "[Image:This", "pictureismissing]"] {
                     XCTAssertTrue(text.contains(expected), "\(name): \(expected)")
                 }
                 let pages = (0..<document.pageCount).compactMap(document.page(at:))

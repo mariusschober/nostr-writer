@@ -262,7 +262,8 @@ private struct Composer {
         }
         let top = Piece(height: 6, spaceBefore: 7, keepsNext: true, role: .code, block: blockNumber, draw: { _, _ in })
         let bottom = Piece(height: 6, role: .code, block: blockNumber, draw: { _, _ in })
-        if !lines.isEmpty { lines[lines.count - 1].keepsNext = true }
+        // Short code stays whole; longer code never leaves a single line behind.
+        for index in lines.indices where lines.count <= 12 || index == 0 || index >= lines.count - 2 { lines[index].keepsNext = true }
         var result = ([top] + lines + [bottom]).map { piece in
             var piece = piece
             let draw = piece.draw, back = panel(piece.height)
