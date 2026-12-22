@@ -251,7 +251,7 @@ public struct ExportJob: Sendable {
         /// In points.
         public var size: CGSize { self == .a4 ? CGSize(width: 595.28, height: 841.89) : CGSize(width: 612, height: 792) }
         public static func standard(for locale: Locale = .current) -> Paper {
-            ["US", "CA", "MX", "PH", "CL", "CO", "VE"].contains(locale.region?.identifier ?? "") ? .letter : .a4
+            ["US", "CA"].contains(locale.region?.identifier ?? "") ? .letter : .a4
         }
     }
     public struct Options: Codable, Hashable, Sendable {

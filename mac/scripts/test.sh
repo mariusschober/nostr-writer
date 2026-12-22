@@ -14,6 +14,9 @@ export NW_COORDINATED_WRITER="$WRITER_MAC_ROOT/.build/TestTools/coordinated-writ
 xcrun --sdk macosx swiftc \
   "$WRITER_MAC_ROOT/Packages/WriterStorage/Tools/coordinated_writer.swift" -o "$NW_COORDINATED_WRITER"
 export TEST_RUNNER_NW_COORDINATED_WRITER="$NW_COORDINATED_WRITER"
+# The export tests leave their PDF and Word files here for inspection.
+export NW_EXPORT_OUT="$WRITER_MAC_ROOT/.build/Exports"
+mkdir -p "$NW_EXPORT_OUT"
 for package in "$WRITER_MAC_ROOT"/Packages/*; do
   [[ -f "$package/Package.swift" ]] || continue
   if [[ -d "$package/Tests" ]]; then

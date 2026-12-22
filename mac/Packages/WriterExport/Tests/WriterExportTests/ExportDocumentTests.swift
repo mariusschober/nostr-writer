@@ -5,7 +5,7 @@ import XCTest
 
 enum Fixture {
     static let torture: String = {
-        let url = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../../product/mac/fixtures/export-torture.md").standardized
+        let url = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../../mac/fixtures/export-torture.md").standardized
         return try! String(contentsOf: url, encoding: .utf8)
     }()
     static func snapshot(_ text: String = torture, options: ExportJob.Options = .init(), images: [String: Data] = ["images/square.png": square]) -> ExportJob {

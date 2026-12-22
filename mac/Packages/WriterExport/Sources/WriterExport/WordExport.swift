@@ -200,7 +200,7 @@ private struct WordWriter {
         for kind in 0..<4 {
             result += "<w:abstractNum w:abstractNumId=\"\(kind)\"><w:multiLevelType w:val=\"multilevel\"/>"
             for level in 0..<9 {
-                let format = kind == 1 ? ["decimal", "lowerLetter", "lowerRoman"][level % 3] : "bullet"
+                let format = kind == 1 ? "decimal" : "bullet"
                 let mark = switch kind { case 1: "%\(level + 1)."; case 2: "☐"; case 3: "☑"; default: ["•", "–", "▪"][level % 3] }
                 result += "<w:lvl w:ilvl=\"\(level)\"><w:start w:val=\"1\"/><w:numFmt w:val=\"\(format)\"/><w:lvlText w:val=\"\(mark)\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"\(Int(Self.unit) * (level + 1))\" w:hanging=\"\(Int(Self.unit))\"/></w:pPr></w:lvl>"
             }
