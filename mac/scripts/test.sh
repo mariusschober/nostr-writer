@@ -9,16 +9,18 @@ WRITER_DERIVED_DATA="${WRITER_TEST_DERIVED_DATA:-$WRITER_MAC_ROOT/.build/NativeT
 python3 "$WRITER_MAC_ROOT/scripts/verify_build_plugin.py" "$WRITER_DERIVED_DATA"
 mkdir -p "$WRITER_MAC_ROOT/.build/TestTools"
 export NW_COORDINATED_WRITER="$WRITER_MAC_ROOT/.build/TestTools/coordinated-writer"
-"$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc" \
+# A directly invoked swiftc has no SDK and can't find the standard library on a
+# clean machine; xcrun supplies the one that belongs to DEVELOPER_DIR.
+xcrun --sdk macosx swiftc \
   "$WRITER_MAC_ROOT/Packages/WriterStorage/Tools/coordinated_writer.swift" -o "$NW_COORDINATED_WRITER"
 export TEST_RUNNER_NW_COORDINATED_WRITER="$NW_COORDINATED_WRITER"
 for package in "$WRITER_MAC_ROOT"/Packages/*; do
   [[ -f "$package/Package.swift" ]] || continue
   if [[ -d "$package/Tests" ]]; then
-    "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" test \
+    xcrun --sdk macosx swift test \
       --package-path "$package" --scratch-path "$WRITER_MAC_ROOT/.build/$(basename "$package")"
   else
-    "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" build \
+    xcrun --sdk macosx swift build \
       --package-path "$package" --scratch-path "$WRITER_MAC_ROOT/.build/$(basename "$package")"
   fi
 done

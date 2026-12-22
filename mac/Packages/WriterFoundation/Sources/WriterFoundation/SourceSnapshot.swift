@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 /// Typed failures from exact-source snapshot construction.
 public enum SourceSnapshotError: Error, Equatable, Sendable {
