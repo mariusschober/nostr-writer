@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import WriterFoundation
 
@@ -23,6 +24,11 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     private let preferences = WritePreferences()
     private var inspectorVisible = false
     private var isChromeHidden = false
+    private var splitTop: NSLayoutConstraint?
+    private var focusBar: NSView?
+    private var beforeFocus: (chromeHidden: Bool, inspector: Bool)?
+    private var focusNotice: AnyCancellable?
+    private var focus: FocusCenter? { writerDocument.focus }
     private weak var outlineMenu: NSMenu?
     private weak var publishItem: NSToolbarItem?
     private let dictationGate: DictationGate
@@ -80,6 +86,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: 1120, height: 760)), display: false)
         applyPreferences()
         writerDocument.startRecordingIfConsented()
+        // `@Published` announces the coming value, so read it a moment later.
+        focusNotice = focus?.$notice.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.refreshStatus() }
     }
     required init?(coder: NSCoder) { nil }
     deinit { NotificationCenter.default.removeObserver(self) }
@@ -136,6 +144,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         editor.string = String(decoding: writerDocument.sourceBytes, as: UTF8.self)
         editor.delegate = self
         editor.onEscape = { [weak self] in self?.exitFocusIfNeeded() ?? false }
+        editor.onRefusedCopy = { [weak self] in self?.focus?.explain(.copy) }
+        gateway.onRefusal = { [weak self] in self?.focus?.explain(.externalInsertion) }
         scroll.documentView = editor; writing.addSubview(scroll)
         placeholder.font = .monospacedSystemFont(ofSize: 18, weight: .regular)
         placeholder.textColor = .placeholderTextColor
@@ -158,9 +168,11 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         recoveryWarning.textColor = .secondaryLabelColor
         recoveryWarning.setAccessibilityIdentifier("recovery-warning")
         root.addSubview(recoveryWarning)
+        let splitTop = split.topAnchor.constraint(equalTo: root.topAnchor)
+        self.splitTop = splitTop
         NSLayoutConstraint.activate([
             split.leadingAnchor.constraint(equalTo: root.leadingAnchor), split.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            split.topAnchor.constraint(equalTo: root.topAnchor), split.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -8),
+            splitTop, split.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -8),
             status.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
             status.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
             status.bottomAnchor.constraint(equalTo: recoveryWarning.topAnchor, constant: -2), status.heightAnchor.constraint(equalToConstant: 20),
@@ -275,6 +287,12 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     @discardableResult
     private func exitFocusIfNeeded() -> Bool {
+        if let focus, focus.isRunning(in: writerDocument) {
+            if focus.state.phase == .exiting { focus.cancelEnd() }
+            else if focus.isLocked { focus.explain(.close) }
+            else { focus.requestEnd() }
+            return true
+        }
         guard preferences.focusMode != .off || isChromeHidden else { return false }
         preferences.focusMode = .off
         setChromeHidden(false)
@@ -333,7 +351,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         reviewChanges.isHidden = writerDocument.fileLifecycle.conflict == nil
         retryRecovery.toolTip = writerDocument.recovery?.message
         recoveryWarning.stringValue = writerDocument.fileLifecycle.issue ?? (recoveryFailed
-            ? "Recovery unavailable. Save your document to a file; your text is still editable." : "")
+            ? "Recovery unavailable. Save your document to a file; your text is still editable."
+            : focus?.isRunning == true ? "" : focus?.notice ?? "")
         recoveryWarning.toolTip = writerDocument.recovery?.message
         let willPopulate = recordingStatusText
         history.stringValue = willPopulate
@@ -403,6 +422,72 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         }
     }
 
+    // MARK: - Focus sessions
+
+    @objc func setUpFocusSession(_ sender: Any?) {
+        guard let focus, !focus.isRunning, let window, window.attachedSheet == nil else { return }
+        let words = WordCount.ranges(in: editor.string).count
+        let sheet = NSWindow(contentViewController: NSHostingController(rootView: FocusSetup(currentWords: words, plan: focus.plan, onStart: { [weak self] plan in
+            guard let self else { return nil }
+            if let problem = focus.begin(plan, in: self) { return problem }
+            if let sheet = self.window?.attachedSheet { self.window?.endSheet(sheet) }
+            self.window?.makeFirstResponder(self.editor)
+            return nil
+        }, onCancel: { [weak self] in
+            if let sheet = self?.window?.attachedSheet { self?.window?.endSheet(sheet) }
+        })))
+        sheet.styleMask = [.titled]
+        window.beginSheet(sheet)
+    }
+
+    /// Clears the desk: only the text, and one line above it.
+    func prepareForFocus() {
+        guard beforeFocus == nil, let focus, let root = window?.contentView else { return }
+        closePreview()
+        dictation.stop()
+        beforeFocus = (isChromeHidden, inspectorVisible)
+        inspectorVisible = false; inspectorHosting.isHidden = true
+        setChromeHidden(true)
+        let bar = NSHostingView(rootView: FocusBar(center: focus, sound: focus.sound))
+        bar.sizingOptions = []
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(bar)
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: root.topAnchor), bar.heightAnchor.constraint(equalToConstant: 46),
+            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor), bar.trailingAnchor.constraint(equalTo: root.trailingAnchor)
+        ])
+        splitTop?.constant = 46
+        focusBar = bar
+        window?.makeFirstResponder(editor)
+    }
+
+    func leaveFocus() {
+        applyFocusRules(WriterFoundation.FocusState())
+        guard let before = beforeFocus else { return }
+        beforeFocus = nil
+        focusBar?.removeFromSuperview(); focusBar = nil
+        splitTop?.constant = 0
+        inspectorVisible = before.inspector; inspectorHosting.isHidden = !before.inspector
+        setChromeHidden(before.chromeHidden)
+        refreshStatus()
+        window?.makeFirstResponder(editor)
+    }
+
+    func applyFocusRules(_ state: WriterFoundation.FocusState) {
+        gateway.inputPolicy = WriteInputPolicy(allowsExternalInsertion: state.allows(.externalInsertion))
+        editor.allowsServices = state.allows(.externalInsertion)
+        editor.allowsClipboard = state.allows(.copy)
+        guard let window else { return }
+        let ways: NSWindow.StyleMask = [.closable, .miniaturizable]
+        let mask = state.isLocked ? window.styleMask.subtracting(ways) : window.styleMask.union(ways)
+        if mask != window.styleMask { window.styleMask = mask; window.makeFirstResponder(editor) }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let focus, focus.isRunning(in: writerDocument) else { return true }
+        return focus.permits(.close)
+    }
+
     // MARK: - Commands
 
     @objc func toggleSidebar(_ sender: Any?) { sidebar.isHidden.toggle(); split.adjustSubviews() }
@@ -434,6 +519,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
 
     @objc func toggleDictation(_ sender: Any?) {
+        guard focus?.permits(.dictation) ?? true else { return }
         dictation.onStateChange = { [weak self] _ in self?.refreshStatus() }
         dictation.toggle()
         refreshStatus()
@@ -535,6 +621,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     /// Commands that act on the hidden editor rest while the pages are shown.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if focus?.rests(item.action) == true { return false }
         if item.action == #selector(togglePreview(_:)) { item.title = preview == nil ? "Preview Pages" : "Back to Writing"; return true }
         let needsEditor: [Selector] = [#selector(applyFormatting(_:)), #selector(toggleDictation(_:)), #selector(toggleSidebar(_:)), #selector(toggleInspector(_:)),
                                        #selector(toggleFocusWriting(_:)), #selector(showPassageInspector(_:)), #selector(navigateToHeading(_:))]
@@ -572,7 +659,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         switch identifier.rawValue {
         case "sidebar": details = ("Toggle Sidebar", "sidebar.left"); item.target = self; item.action = #selector(toggleSidebar(_:))
         case "inspector": details = ("Toggle Inspector", "sidebar.right"); item.target = self; item.action = #selector(toggleInspector(_:))
-        case "focus": details = ("Focus", "circle.dotted"); item.target = self; item.action = #selector(toggleFocusWriting(_:))
+        case "focus": details = ("Time to Write", "timer"); item.target = self; item.action = #selector(setUpFocusSession(_:))
         case "dictation":
             details = ("Dictate On This Mac", "mic")
             let button = NSButton(title: "Dictate", image: NSImage(systemSymbolName: "mic", accessibilityDescription: "Dictate")!, target: self, action: #selector(toggleDictation(_:)))

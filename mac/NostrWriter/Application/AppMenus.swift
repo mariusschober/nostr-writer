@@ -1,4 +1,5 @@
 import AppKit
+import WriterFoundation
 
 @MainActor
 enum AppMenus {
@@ -107,7 +108,15 @@ enum AppMenus {
         item(view, "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
         let publish = NSMenuItem(); publish.title = "Publish"; publish.submenu = publishing(withShortcuts: true); bar.addItem(publish)
         let focus = menu("Focus")
-        item(focus, "Focus Session (available in Stage 07)", nil)
+        item(focus, "Time to Write…", #selector(AppDelegate.startFocusSession(_:)), "f", [.command, .option])
+        item(focus, "Continue Session", #selector(AppDelegate.continueFocusSession(_:)))
+        item(focus, "End Session", #selector(AppDelegate.endFocusSession(_:)), "e", [.command, .option])
+        focus.addItem(.separator())
+        for sound in Soundscape.allCases {
+            item(focus, sound.name, #selector(AppDelegate.toggleSound(_:)))
+            focus.items.last?.representedObject = sound.rawValue
+        }
+        item(focus, "Mute Sound", #selector(AppDelegate.toggleMute(_:)), "m", [.command, .control])
         let passage = menu("Passage")
         item(passage, "Show Inspector", #selector(WriterWindowController.showPassageInspector(_:)))
         let window = menu("Window"); NSApp.windowsMenu = window

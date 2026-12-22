@@ -34,6 +34,11 @@ final class MarkdownTextView: NSTextView {
     var programmaticOrigin: EditOrigin?
     /// Returns true when Escape was handled (for example leaving focus mode).
     var onEscape: (() -> Bool)?
+    /// Off while a session asked for no copy, cut or paste.
+    var allowsClipboard = true
+    /// Off while a session keeps text from outside away.
+    var allowsServices = true
+    var onRefusedCopy: (() -> Void)?
     private(set) var pendingDelivery: Delivery = .unknown
     /// Exact bytes captured by an in-app copy/cut, used to prove an internal
     /// paste carries a real source payload rather than merely identical text.
@@ -109,18 +114,60 @@ final class MarkdownTextView: NSTextView {
         super.performFindPanelAction(sender)
     }
 
+    /// Return and Tab are typed like any other key, but AppKit does not always
+    /// deliver them through `insertText`.
+    override func insertNewline(_ sender: Any?) { noteTyping(); super.insertNewline(sender) }
+    override func insertLineBreak(_ sender: Any?) { noteTyping(); super.insertLineBreak(sender) }
+    override func insertTab(_ sender: Any?) { noteTyping(); super.insertTab(sender) }
+    private func noteTyping() { if pendingDelivery == .unknown { pendingDelivery = .typed } }
+
+    override func insertCompletion(_ word: String, forPartialWordRange charRange: NSRange, movement: Int, isFinal flag: Bool) {
+        setProgrammaticDelivery(.knownAssistance(.completion))
+        super.insertCompletion(word, forPartialWordRange: charRange, movement: movement, isFinal: flag)
+    }
+
+    /// Services and Paste as Plain Text arrive here without passing `paste`.
+    override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        if pendingDelivery == .unknown { pendingDelivery = .pasteExternal }
+        return super.readSelection(from: pboard, type: type)
+    }
+
+    override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
+        allowsServices && allowsClipboard ? super.validRequestor(forSendType: sendType, returnType: returnType) : nil
+    }
+
+    override func dragSelection(with event: NSEvent, offset mouseOffset: NSSize, slideBack: Bool) -> Bool {
+        allowsClipboard && super.dragSelection(with: event, offset: mouseOffset, slideBack: slideBack)
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        let clipboard: [Selector] = [#selector(copy(_:)), #selector(cut(_:)), #selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(pasteAsRichText(_:))]
+        if !allowsClipboard, let action = item.action, clipboard.contains(action) { return false }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    override func pasteAsPlainText(_ sender: Any?) {
+        guard allowsClipboard else { onRefusedCopy?(); return }
+        super.pasteAsPlainText(sender)
+    }
+
+    override func pasteAsRichText(_ sender: Any?) { pasteAsPlainText(sender) }
+
     override func copy(_ sender: Any?) {
+        guard allowsClipboard else { onRefusedCopy?(); return }
         captureInternalPayload(kind: .internalCopy)
         super.copy(sender)
     }
 
     override func cut(_ sender: Any?) {
+        guard allowsClipboard else { onRefusedCopy?(); return }
         captureInternalPayload(kind: .internalMove)
         pendingDelivery = .cut
         super.cut(sender)
     }
 
     override func paste(_ sender: Any?) {
+        guard allowsClipboard else { onRefusedCopy?(); return }
         if let token = internalClipboard,
            let pasted = NSPasteboard.general.string(forType: .string),
            token.matches(payload: Data(pasted.utf8)) {

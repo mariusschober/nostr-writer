@@ -72,7 +72,8 @@ final class DocumentFileLifecycle {
         if external.bytes == document.savedFile?.source.utf8 {
             conflict = nil; document.refreshWindows(); return
         }
-        if conflict == nil, document.savedFile?.source == current,
+        // A locked session never swaps the text under the author's hands.
+        if conflict == nil, !document.isFocusLocked, document.savedFile?.source == current,
            document.session?.recordingState == .off, !document.isDocumentEdited,
            let library = document.recoveryLibrary {
             do {

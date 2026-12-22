@@ -19,6 +19,18 @@ struct WriteInputPolicy: Equatable {
              .pasteInternalCopy, .pasteInternalMove, .cut, .programmatic, .unknown: false
         }
     }
+
+    /// Text the author did not type here: pasted, dropped, dictated, completed,
+    /// replaced in bulk, or arriving on a way the app doesn't recognise.
+    /// Deleting is always possible, and so is undoing.
+    static func isFromOutside(_ origin: EditOrigin, replacement: String?) -> Bool {
+        guard replacement?.isEmpty != true else { return false }
+        return switch origin {
+        case .pasteExternal, .drop, .findReplace, .externalReload, .recover, .unknown: true
+        case .knownAssistance(let kind): kind != .spelling
+        case .directNativeInput, .nativeIMEUpdate, .nativeIMECommit, .cut, .internalMove, .internalCopy, .undo, .redo, .formatting: false
+        }
+    }
 }
 
 /// The one revision/cause gateway for the live editor.
@@ -43,6 +55,9 @@ final class EditorMutationGateway {
     /// Set when the policy refused an external insertion, so the UI can explain
     /// an honest gap instead of silently dropping the paste.
     private(set) var lastRefusedExternalInsertion = false
+
+    /// Tells the author, quietly, why nothing was inserted.
+    var onRefusal: (() -> Void)?
 
     /// Clears the refusal flag once the UI has explained it (or a policy is
     /// disengaged), so a stale refusal is never reported twice.
@@ -87,12 +102,14 @@ final class EditorMutationGateway {
         // Stage 07 seam: refuse an external insertion only when a policy is
         // actually engaged. The ordinary writing policy allows it, so normal
         // pasting and dropping are unchanged.
-        if !inputPolicy.allowsExternalInsertion, WriteInputPolicy.isExternalInsertion(delivery) {
+        let origin = origin(for: delivery, declaredProgrammatic: declaredProgrammatic, ancestryID: ancestryID)
+        if !inputPolicy.allowsExternalInsertion,
+           WriteInputPolicy.isExternalInsertion(delivery) || WriteInputPolicy.isFromOutside(origin, replacement: replacement) {
             lastRefusedExternalInsertion = true
             pending = nil
+            onRefusal?()
             return false
         }
-        let origin = origin(for: delivery, declaredProgrammatic: declaredProgrammatic, ancestryID: ancestryID)
         guard let replacement else {
             // A represented-object replacement (e.g. a deleted attachment) has
             // no text payload; treat it as an observed deletion.

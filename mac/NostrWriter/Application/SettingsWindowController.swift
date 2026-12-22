@@ -1,17 +1,18 @@
 import AppKit
 import SwiftUI
+import WriterFoundation
 
 @MainActor
 final class SettingsWindowController: NSWindowController {
-    enum Tab: String { case writing, nostr }
+    enum Tab: String { case writing, sound, nostr }
 
     private let selection = SettingsSelection()
 
-    init(nostr: NostrCenter) {
+    init(nostr: NostrCenter, sound: SoundPlayer) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Settings"
-        let host = NSHostingController(rootView: SettingsTabs(selection: selection, nostr: nostr).defaultAppStorage(ApplicationEnvironment.defaults))
+        let host = NSHostingController(rootView: SettingsTabs(selection: selection, nostr: nostr, sound: sound).defaultAppStorage(ApplicationEnvironment.defaults))
         // Without this, AppKit resizes the window down to the SwiftUI view's
         // intrinsic size and the preferences collapse into a tiny sliver
         // instead of the 560x560 panel the window is created with.
@@ -32,10 +33,16 @@ private final class SettingsSelection: ObservableObject { @Published var tab = S
 private struct SettingsTabs: View {
     @ObservedObject var selection: SettingsSelection
     let nostr: NostrCenter
+    let sound: SoundPlayer
 
     var body: some View {
         TabView(selection: $selection.tab) {
             SettingsView().tabItem { Label("Writing", systemImage: "character.cursor.ibeam") }.tag(SettingsWindowController.Tab.writing)
+            Form {
+                Section("Sound") { SoundControls(sound: sound) }
+                Section { Text("Made on this Mac, never downloaded. Silence until you choose one.").font(.callout).foregroundStyle(.secondary) }
+            }
+            .formStyle(.grouped).tabItem { Label("Sound", systemImage: "speaker.wave.2") }.tag(SettingsWindowController.Tab.sound)
             NostrSettingsView(center: nostr).tabItem { Label("Nostr", systemImage: "paperplane") }.tag(SettingsWindowController.Tab.nostr)
         }
         .padding(.top, 8)

@@ -49,6 +49,10 @@ final class WriterDocument: NSDocument {
     private var lifecycleWaiters: [CheckedContinuation<Void, Never>] = []
     var isLifecycleTransitionActive: Bool { lifecycleBusy }
     var nostr: NostrCenter? { (NSApp.delegate as? AppDelegate)?.nostr }
+    lazy var focus: FocusCenter? = (NSApp.delegate as? AppDelegate)?.focus
+    var isFocusLocked: Bool { focus.map { $0.isLocked && $0.isRunning(in: self) } ?? false }
+    /// Every accepted edit, for the word goal of a focus session.
+    var onReceipt: ((MutationReceipt) -> Void)?
     /// What Nostr knows about this document. Empty until the author uses it.
     var nostrStatus = NostrDocumentStatus()
     private var preservedRevertSource: SourceSnapshot?
@@ -422,6 +426,7 @@ final class WriterDocument: NSDocument {
     }
 
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if focus?.rests(item.action) == true { return false }
         if [Selector(("renameDocument:")), Selector(("moveDocument:")), #selector(moveSourceToTrash(_:))].contains(item.action) {
             return fileURL != nil && !lifecycleBusy && !isSavingSource
         }
@@ -491,6 +496,7 @@ final class WriterDocument: NSDocument {
     }
 
     override func close() {
+        focus?.documentClosed(self)
         fileLifecycle.stop()
         interruptionFlush?.cancel(); recovery?.stop(); recoveryAttachment?.cancel()
         historyAttachment?.cancel()
@@ -710,6 +716,7 @@ extension WriterDocument {
                                        recordedAtEpochSeconds: Date().timeIntervalSince1970)
         retainAnnotationLineage(through: observed)
         noteOrigin(receipt.command.origin, capture: capture)
+        onReceipt?(receipt)
         recordObservedEdit(observed, receipt: receipt, capture: capture)
         refreshWindows()
     }

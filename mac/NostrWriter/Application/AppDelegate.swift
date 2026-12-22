@@ -2,10 +2,11 @@ import AppKit
 import WriterFoundation
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let recoveryLibrary = RecoveryLibrary()
     lazy var libraryModel = WriterLibraryModel(recovery: recoveryLibrary)
     let nostr = NostrCenter()
+    lazy var focus = FocusCenter()
     lazy var quickPost = QuickPostController(center: nostr, recovery: recoveryLibrary)
     private var outbox: OutboxWindowController?
     private var remoteDrafts: NSWindowController?
@@ -32,12 +33,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if NSDocumentController.shared.documents.isEmpty {
             NSDocumentController.shared.newDocument(nil)
         }
+        focus.recoverAtLaunch()
     }
 
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !terminating else { return .terminateLater }
+        if focus.isLocked, !isSystemQuitting {
+            // Quitting is the same wish as ending early, so it gets the same way out.
+            focus.requestEnd()
+            return .terminateCancel
+        }
+        // The Mac's own shutdown is never held up by a session.
+        focus.endNow()
         terminating = true
         // Defer even an empty-document callback until after terminateLater is
         // returned. Native close negotiation retains Save/Discard/Cancel and
@@ -49,12 +58,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
+    /// Logging out, restarting and shutting down say why they ask an app to quit.
+    private var isSystemQuitting: Bool {
+        let quitReason: AEKeyword = 0x7768_793F // 'why?'
+        return NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: quitReason) != nil
+    }
+
     @objc private func documentsClosed(_ controller: NSDocumentController, didCloseAll: Bool, contextInfo: UnsafeMutableRawPointer?) {
         terminating = false
         NSApp.reply(toApplicationShouldTerminate: didCloseAll)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        focus.endNow()
         // The detailed-history journal is application-scoped: only termination
         // closes it, so closing one document never stops recording in others.
         let library = recoveryLibrary
@@ -87,13 +103,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showSettings(_ sender: Any?) {
-        if settings == nil { settings = SettingsWindowController(nostr: nostr) }
+        if settings == nil { settings = SettingsWindowController(nostr: nostr, sound: focus.sound) }
         settings?.showWindow(sender)
     }
 
     func showNostrSettings() {
         showSettings(nil)
         settings?.show(.nostr)
+    }
+
+    // MARK: Focus and sound
+
+    @objc func startFocusSession(_ sender: Any?) {
+        let window = NSApp.mainWindow ?? NSApp.orderedWindows.first { $0.windowController is WriterWindowController }
+        (window?.windowController as? WriterWindowController)?.setUpFocusSession(sender)
+    }
+    @objc func endFocusSession(_ sender: Any?) { focus.requestEnd() }
+    @objc func continueFocusSession(_ sender: Any?) { focus.resume() }
+    @objc func toggleSound(_ sender: Any?) {
+        guard let name = (sender as? NSMenuItem)?.representedObject as? String, let sound = Soundscape(rawValue: name) else { return }
+        focus.sound.toggle(sound)
+    }
+    @objc func toggleMute(_ sender: Any?) { focus.sound.isMuted.toggle() }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if focus.rests(item.action) { return false }
+        switch item.action {
+        case #selector(startFocusSession(_:)): return !focus.isRunning
+        case #selector(endFocusSession(_:)):
+            item.title = focus.isLocked ? "End Session Early…" : "End Session"
+            return focus.isRunning && focus.state.phase != .exiting
+        case #selector(continueFocusSession(_:)): return focus.state.phase == .interrupted
+        case #selector(toggleSound(_:)):
+            item.state = (item.representedObject as? String) == focus.sound.playing?.rawValue ? .on : .off
+        case #selector(toggleMute(_:)):
+            item.state = focus.sound.isMuted ? .on : .off
+            return focus.sound.playing != nil
+        default: break
+        }
+        return true
     }
 
     @objc func showQuickPost(_ sender: Any?) { quickPost.show() }

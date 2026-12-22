@@ -132,6 +132,7 @@ final class QuickPostController: NSObject {
     private func toggle() { if panel?.isKeyWindow == true { panel?.orderOut(nil) } else { show() } }
 
     func show() {
+        guard (NSApp.delegate as? AppDelegate)?.focus.permits(.quickPost) ?? true else { return }
         let panel = panel ?? makePanel()
         self.panel = panel
         panel.makeKeyAndOrderFront(nil)

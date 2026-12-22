@@ -74,7 +74,7 @@ public struct DocumentArchive: Equatable, Sendable {
         for file in manifest.files {
             guard let bytes = files[file.path], bytes.count == file.bytes, SourceSnapshot.sha256(bytes).hex == file.sha256 else { throw ArchiveError.altered }
         }
-        guard String(validating: source, as: UTF8.self) != nil else { throw ArchiveError.damaged }
+        guard (try? SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: source)) != nil else { throw ArchiveError.damaged }
         title = manifest.title
         self.source = source
         writingRecord = files[Self.recordName]
@@ -132,7 +132,7 @@ enum ZipFiles {
 
     static func unpack(_ data: Data, maximumOutput: Int = maximumOutput, maximumRatio: Int? = nil) throws -> [String: Data] {
         guard data.count <= maximumInput else { throw ArchiveError.tooLarge }
-        guard let archive = try? Archive(data: data, accessMode: .read) else { throw ArchiveError.notAnArchive }
+        guard let archive = try? Archive(data: data, accessMode: .read, pathEncoding: nil) else { throw ArchiveError.notAnArchive }
         var result: [String: Data] = [:], names: Set<String> = [], total = 0, count = 0
         for entry in archive {
             try Task.checkCancellation()
