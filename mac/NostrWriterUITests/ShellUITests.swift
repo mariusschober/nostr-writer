@@ -60,10 +60,12 @@ final class ShellUITests: XCTestCase {
                 let window = app.windows.firstMatch
                 // The rounded bottom-right corner is transparent. Resize on
                 // the straight edges so the gesture actually hits the window.
-                let rightEdge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
-                    .withOffset(CGVector(dx: -1, dy: 0))
+                // Beside the status bar, because the editor's scroller claims
+                // the last points of the edge further up.
+                let rightEdge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+                    .withOffset(CGVector(dx: -1, dy: -36))
                 let narrower = window.coordinate(withNormalizedOffset: .zero)
-                    .withOffset(CGVector(dx: 759, dy: window.frame.height / 2))
+                    .withOffset(CGVector(dx: 759, dy: window.frame.height - 36))
                 rightEdge.press(forDuration: 0.2, thenDragTo: narrower)
                 let bottomEdge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
                     .withOffset(CGVector(dx: 0, dy: -1))

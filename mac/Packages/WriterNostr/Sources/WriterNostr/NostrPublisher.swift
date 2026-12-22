@@ -185,6 +185,16 @@ public actor NostrPublisher {
         articles = next
     }
 
+    /// An untitled document gets a new id with its first save. Its article moves
+    /// along, so the next publication revises it instead of starting another.
+    public func documentWasSaved(_ old: UUID, as new: UUID, location: String) throws {
+        guard articles.contains(where: { $0.documentID == old }) else { return }
+        var next = articles
+        for index in next.indices where next[index].documentID == old { next[index].documentID = new; next[index].location = location }
+        try folder.save(next, to: Self.articlesName)
+        articles = next
+    }
+
     private func checkSize(_ event: UnsignedEvent) throws {
         let bytes = event.json.utf8.count + 300 // id, signature and the EVENT envelope
         guard bytes <= WebSocketTransport.maximumMessageBytes else { throw NostrEventError.tooLarge(bytes: bytes, limit: WebSocketTransport.maximumMessageBytes) }

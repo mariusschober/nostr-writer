@@ -6,6 +6,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# A newer push makes the older run of a branch pointless, and Macs are scarce.
+concurrency:
+  group: native-mac-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   native:
     runs-on: macos-26
@@ -36,6 +40,18 @@ jobs:
       - name: Recheck frozen inputs
         if: always()
         run: python3 tools/bootstrap_protocol.py
+      - name: Extract screenshots
+        if: always()
+        run: |
+          for result in mac/.build/NativeTestDerivedData/Logs/Test/*.xcresult; do
+            [ -d "$result" ] && xcrun xcresulttool export attachments --path "$result" --output-path mac/.build/Screenshots
+          done || true
+      - name: Retain screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screenshots
+          path: mac/.build/Screenshots
       - name: Retain native test evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

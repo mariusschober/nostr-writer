@@ -13,6 +13,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     private let inspectorModel = EditorInspectorModel()
     private let wordCount = NSTextField(labelWithString: "0 words")
     private let recoveryWarning = NSTextField(labelWithString: "")
+    private let reviewDraft = NSButton(title: "Newer Draft on Relays…", target: nil, action: nil)
+    private var nostrPresenter: NostrPresenter?
     private let retryRecovery = NSButton(title: "Retry Recovery", target: nil, action: nil)
     private let reviewChanges = NSButton(title: "Review Changes", target: nil, action: nil)
     private let history = NSTextField(labelWithString: "Recording off")
@@ -21,6 +23,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     private var inspectorVisible = false
     private var isChromeHidden = false
     private weak var outlineMenu: NSMenu?
+    private weak var publishItem: NSToolbarItem?
     private let dictationGate: DictationGate
     private lazy var dictation = DictationController(editor: editor, gateway: gateway, gate: dictationGate)
     /// Cached product word count. The whole document is counted only on the
@@ -37,7 +40,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         self.gateway = EditorMutationGateway(document: writerDocument)
         let library = (NSApp.delegate as? AppDelegate)?.libraryModel
             ?? WriterLibraryModel(recovery: writerDocument.recoveryLibrary ?? RecoveryLibrary())
-        self.sidebar = NSHostingView(rootView: WriterLibrarySidebar(model: library))
+        self.sidebar = NSHostingView(rootView: WriterLibrarySidebar(model: library, nostr: writerDocument.nostr ?? NostrCenter()))
         self.inspectorHosting = NSHostingView(rootView: EditorInspectorView(model: inspectorModel))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 760),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -79,6 +82,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
     required init?(coder: NSCoder) { nil }
     deinit { NotificationCenter.default.removeObserver(self) }
+
+    func windowDidBecomeKey(_ notification: Notification) { writerDocument.lookForNewerDraft() }
 
     func windowDidResignKey(_ notification: Notification) { writerDocument.checkpointForInterruption(.interruption) }
 
@@ -140,7 +145,9 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         retryRecovery.bezelStyle = .inline; retryRecovery.isHidden = true
         reviewChanges.target = self; reviewChanges.action = #selector(reviewExternalChanges(_:))
         reviewChanges.bezelStyle = .inline; reviewChanges.isHidden = true
-        let status = NSStackView(views: [wordCount, NSView(), reviewChanges, retryRecovery, history])
+        reviewDraft.target = writerDocument; reviewDraft.action = #selector(WriterDocument.reviewNewerDraft(_:))
+        reviewDraft.bezelStyle = .inline; reviewDraft.isHidden = true
+        let status = NSStackView(views: [wordCount, NSView(), reviewDraft, reviewChanges, retryRecovery, history])
         status.orientation = .horizontal; status.spacing = 16; status.translatesAutoresizingMaskIntoConstraints = false
         wordCount.font = .systemFont(ofSize: 12); wordCount.textColor = .secondaryLabelColor
         history.font = .systemFont(ofSize: 12); history.textColor = .secondaryLabelColor
@@ -314,7 +321,10 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
                 saved.source.documentID == snapshot.documentID, saved.source.utf8 == snapshot.utf8 {
             fileState = "Saved to \(saved.url.deletingLastPathComponent().lastPathComponent)"
         } else { fileState = "Unsaved" }
-        wordCount.stringValue = "\(words) \(words == 1 ? "word" : "words") · \(fileState)"
+        let draftState = writerDocument.nostrStatus.draftText.map { " · \($0)" } ?? ""
+        wordCount.stringValue = "\(words) \(words == 1 ? "word" : "words") · \(fileState)\(draftState)"
+        reviewDraft.isHidden = !writerDocument.nostrStatus.hasConflict
+        publishItem?.title = writerDocument.nostrStatus.article == nil ? "Publish" : "Publish Revision"
         wordCount.toolTip = writerDocument.recovery?.message
         let recoveryFailed = writerDocument.recovery?.hasFailure == true || writerDocument.recoveryPreparationError != nil
         retryRecovery.isHidden = !recoveryFailed
@@ -487,6 +497,21 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         }
     }
 
+    // MARK: - Publishing
+
+    /// Publishes at once where the author allowed that, otherwise asks first.
+    @objc func publishDocument(_ sender: Any?) {
+        presenter?.publish(writerDocument)
+    }
+
+    @objc func reviewAndPublish(_ sender: Any?) { presenter?.review(writerDocument) }
+
+    private var presenter: NostrPresenter? {
+        guard let window, let nostr = writerDocument.nostr else { return nil }
+        if nostrPresenter == nil { nostrPresenter = NostrPresenter(center: nostr, window: window) }
+        return nostrPresenter
+    }
+
     // MARK: - Toolbar
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -535,11 +560,14 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
             item.view = button
         case "preview": details = ("Preview and Export", "doc.richtext"); item.isEnabled = false
         case "publish":
-            details = ("Publish", "paperplane"); item.isEnabled = false
-            let button = NSButton(title: "Publish", image: NSImage(systemSymbolName: "paperplane", accessibilityDescription: "Publish")!, target: nil, action: nil)
-            button.bezelStyle = .rounded; button.imagePosition = .imageLeading; button.isEnabled = false
-            button.setAccessibilityLabel("Publish")
-            item.view = button
+            let publish = NSMenuToolbarItem(itemIdentifier: identifier)
+            publish.title = "Publish"; publish.label = "Publish"; publish.paletteLabel = "Publish"
+            publish.toolTip = "Publish to Nostr"; publish.isBordered = true; publish.showsIndicator = true
+            publish.target = self; publish.action = #selector(publishDocument(_:))
+            publish.menu = AppMenus.publishing()
+            if #available(macOS 26.0, *) { publish.style = .prominent }
+            publishItem = publish
+            return publish
         default: return nil
         }
         item.label = details.0; item.paletteLabel = details.0; item.toolTip = details.0

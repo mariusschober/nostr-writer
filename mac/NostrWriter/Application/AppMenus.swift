@@ -89,6 +89,7 @@ enum AppMenus {
         item(view, "Focus Writing", #selector(WriterWindowController.toggleFocusWriting(_:)), "f", [.command, .shift])
         item(view, "Typewriter Scrolling", #selector(WriterWindowController.toggleTypewriterScrolling(_:)))
         item(view, "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
+        let publish = NSMenuItem(); publish.title = "Publish"; publish.submenu = publishing(withShortcuts: true); bar.addItem(publish)
         let focus = menu("Focus")
         item(focus, "Focus Session (available in Stage 07)", nil)
         let passage = menu("Passage")
@@ -100,5 +101,23 @@ enum AppMenus {
         let help = menu("Help"); NSApp.helpMenu = help
         item(help, "Nostr Writer Help", #selector(AppDelegate.showWriterHelp(_:)))
         return bar
+    }
+
+    /// The same commands in the menu bar and beside the Publish button.
+    static func publishing(withShortcuts: Bool = false) -> NSMenu {
+        let menu = NSMenu(title: "Publish")
+        func item(_ title: String, _ action: Selector, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command) {
+            let value = NSMenuItem(title: title, action: action, keyEquivalent: withShortcuts ? key : "")
+            value.keyEquivalentModifierMask = modifiers; menu.addItem(value)
+        }
+        item("Review and Publish…", #selector(WriterWindowController.reviewAndPublish(_:)), "p", [.command, .shift])
+        menu.addItem(.separator())
+        item("Quick Post…", #selector(AppDelegate.showQuickPost(_:)), "n", [.command, .shift])
+        item("Outbox", #selector(AppDelegate.showOutbox(_:)), "o", [.command, .option])
+        menu.addItem(.separator())
+        item("Keep Encrypted Draft on Relays", #selector(WriterDocument.toggleEncryptedDraft(_:)))
+        item("Open Draft from Relays…", #selector(AppDelegate.showRemoteDrafts(_:)))
+        item("Remove Encrypted Draft from Relays…", #selector(WriterDocument.removeEncryptedDraft(_:)))
+        return menu
     }
 }

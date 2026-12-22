@@ -171,7 +171,8 @@ actor RecoveryLibrary {
         return (records + orphans).filter { record in
             // Removing a file reference must not hide independently recoverable
             // unsaved writing. It is not the Delete Private History action.
-            guard let latest = metadata.first(where: { $0.documentID == record.documentID }) else { return false }
+            guard record.documentID != Self.quickPostID,
+                  let latest = metadata.first(where: { $0.documentID == record.documentID }) else { return false }
             return record.savedDigest != latest.latestDigest
         }
     }
@@ -191,6 +192,27 @@ actor RecoveryLibrary {
             if result.count >= 100 { break }
         }
         return result
+    }
+
+    /// The one unfinished Quick Post. It lives in the encrypted store like any
+    /// other writing, but it isn't a document.
+    private static let quickPostID = DocumentID(rawValue: UUID(uuidString: "6E6F7374-7200-4000-8000-717569636B00")!)
+
+    func quickPostDraft() async throws -> SourceSnapshot {
+        let store = try await store()
+        if case .complete(let current) = try await store.recover(Self.quickPostID) { return current.source }
+        return try SourceSnapshot(documentID: Self.quickPostID, revision: Revision(0), utf8: Data())
+    }
+
+    /// Returns once the text is durably on disk.
+    @discardableResult
+    func saveQuickPostDraft(_ text: String) async throws -> SourceSnapshot {
+        let current = try await quickPostDraft()
+        guard current.string != text else { return current }
+        guard let next = current.revision.next else { throw ContractError.unsupported("The draft revision limit was reached.") }
+        let source = try SourceSnapshot(documentID: Self.quickPostID, revision: next, utf8: Data(text.utf8))
+        _ = try await store().persist(RecoveryBatch(source: source, receipts: []))
+        return source
     }
 
     func recoveredSource(_ id: DocumentID) async throws -> SourceSnapshot {

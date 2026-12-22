@@ -284,6 +284,7 @@ final class WriterLibraryModel: ObservableObject {
 
 struct WriterLibrarySidebar: View {
     @ObservedObject var model: WriterLibraryModel
+    @ObservedObject var nostr: NostrCenter
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -301,6 +302,12 @@ struct WriterLibrarySidebar: View {
                         ForEach(model.openDocuments) { entry in
                             Button { entry.document.showWindows() } label: { Label(entry.title, systemImage: "doc.text") }
                         }
+                    }
+                }
+                if model.query.isEmpty, !nostr.publications.isEmpty {
+                    Section("Nostr") {
+                        Button { NSApp.sendAction(#selector(AppDelegate.showOutbox(_:)), to: nil, from: nil) } label: { Label("Outbox", systemImage: "paperplane") }
+                            .badge(nostr.needsAttention)
                     }
                 }
                 if !model.query.isEmpty {

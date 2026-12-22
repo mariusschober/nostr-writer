@@ -3,21 +3,43 @@ import SwiftUI
 
 @MainActor
 final class SettingsWindowController: NSWindowController {
-    init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 470),
+    enum Tab: String { case writing, nostr }
+
+    private let selection = SettingsSelection()
+
+    init(nostr: NostrCenter) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Settings"
-        let host = NSHostingController(rootView: SettingsView().defaultAppStorage(ApplicationEnvironment.defaults))
+        let host = NSHostingController(rootView: SettingsTabs(selection: selection, nostr: nostr).defaultAppStorage(ApplicationEnvironment.defaults))
         // Without this, AppKit resizes the window down to the SwiftUI view's
         // intrinsic size and the preferences collapse into a tiny sliver
-        // instead of the 540x470 panel the window is created with.
+        // instead of the 560x560 panel the window is created with.
         host.sizingOptions = []
         window.contentViewController = host
-        window.setContentSize(NSSize(width: 540, height: 470))
+        window.setContentSize(NSSize(width: 560, height: 560))
         super.init(window: window)
         window.center()
     }
     required init?(coder: NSCoder) { nil }
+
+    func show(_ tab: Tab) { selection.tab = tab }
+}
+
+@MainActor
+private final class SettingsSelection: ObservableObject { @Published var tab = SettingsWindowController.Tab.writing }
+
+private struct SettingsTabs: View {
+    @ObservedObject var selection: SettingsSelection
+    let nostr: NostrCenter
+
+    var body: some View {
+        TabView(selection: $selection.tab) {
+            SettingsView().tabItem { Label("Writing", systemImage: "character.cursor.ibeam") }.tag(SettingsWindowController.Tab.writing)
+            NostrSettingsView(center: nostr).tabItem { Label("Nostr", systemImage: "paperplane") }.tag(SettingsWindowController.Tab.nostr)
+        }
+        .padding(.top, 8)
+    }
 }
 
 private struct SettingsView: View {

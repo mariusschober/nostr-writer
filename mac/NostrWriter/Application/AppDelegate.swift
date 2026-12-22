@@ -5,7 +5,11 @@ import WriterFoundation
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let recoveryLibrary = RecoveryLibrary()
     lazy var libraryModel = WriterLibraryModel(recovery: recoveryLibrary)
-    private var settings: NSWindowController?
+    let nostr = NostrCenter()
+    lazy var quickPost = QuickPostController(center: nostr, recovery: recoveryLibrary)
+    private var outbox: OutboxWindowController?
+    private var remoteDrafts: NSWindowController?
+    private var settings: SettingsWindowController?
     private var textImporter: TextImportController?
     private var terminating = false
 
@@ -21,6 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(workspaceWillSleep(_:)), name: NSWorkspace.willSleepNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(workspaceDidWake(_:)), name: NSWorkspace.didWakeNotification, object: nil)
+        nostr.resumeAtLaunch()
+        quickPost.start()
         NSApp.activate(ignoringOtherApps: true)
         if NSDocumentController.shared.documents.isEmpty {
             NSDocumentController.shared.newDocument(nil)
@@ -62,7 +69,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillResignActive(_ notification: Notification) { checkpointDocuments(.interruption) }
 
-    @objc private func workspaceWillSleep(_ notification: Notification) { checkpointDocuments(.sleep) }
+    @objc private func workspaceWillSleep(_ notification: Notification) {
+        checkpointDocuments(.sleep)
+        Task { await nostr.suspend() }
+    }
+
+    @objc private func workspaceDidWake(_ notification: Notification) { nostr.resumeAtLaunch() }
 
     private func checkpointDocuments(_ boundary: ObservationBoundary) {
         for document in NSDocumentController.shared.documents.compactMap({ $0 as? WriterDocument }) {
@@ -71,8 +83,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showSettings(_ sender: Any?) {
-        if settings == nil { settings = SettingsWindowController() }
+        if settings == nil { settings = SettingsWindowController(nostr: nostr) }
         settings?.showWindow(sender)
+    }
+
+    func showNostrSettings() {
+        showSettings(nil)
+        settings?.show(.nostr)
+    }
+
+    @objc func showQuickPost(_ sender: Any?) { quickPost.show() }
+
+    @objc func showOutbox(_ sender: Any?) {
+        if outbox == nil { outbox = OutboxWindowController(center: nostr) }
+        outbox?.showWindow(sender)
+    }
+
+    @objc func showRemoteDrafts(_ sender: Any?) {
+        if remoteDrafts == nil { remoteDrafts = RemoteDraftsWindowController(center: nostr) }
+        remoteDrafts?.showWindow(sender)
     }
 
     /// Shows the shared native Spelling and Grammar panel for the writing view.

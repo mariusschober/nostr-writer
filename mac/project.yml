@@ -54,6 +54,8 @@ targets:
       # which import these packages directly.
       - package: WriterStorage
       - package: WriterExport
+      - package: WriterNostr
+      - package: KeyboardShortcuts
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mariusschober.nostrwriter.tests

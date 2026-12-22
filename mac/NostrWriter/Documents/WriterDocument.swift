@@ -48,6 +48,9 @@ final class WriterDocument: NSDocument {
     private var lifecycleBusy = false
     private var lifecycleWaiters: [CheckedContinuation<Void, Never>] = []
     var isLifecycleTransitionActive: Bool { lifecycleBusy }
+    var nostr: NostrCenter? { (NSApp.delegate as? AppDelegate)?.nostr }
+    /// What Nostr knows about this document. Empty until the author uses it.
+    var nostrStatus = NostrDocumentStatus()
     private var preservedRevertSource: SourceSnapshot?
     private var interruptionFlush: Task<Void, Never>?
 
@@ -103,6 +106,7 @@ final class WriterDocument: NSDocument {
         recoveryLibrary = recoveryLibrary ?? (NSApp.delegate as? AppDelegate)?.recoveryLibrary
         observeConsentChangesIfNeeded()
         attachRecovery()
+        followNostr()
         if let source = session?.snapshot, let fileURL {
             savedFile = SavedFileRevision(source: source, url: fileURL)
             (NSApp.delegate as? AppDelegate)?.libraryModel.noteRecent(fileURL)
@@ -295,6 +299,10 @@ final class WriterDocument: NSDocument {
 
     private func performNativeSave(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
                                    completionHandler: @escaping (Error?) -> Void) {
+        // A first save gives the text a new document identity. Its article and
+        // encrypted draft belong to the text, so they come along; those of an
+        // existing file stay with that file.
+        let untitledID = fileURL == nil ? documentID : nil
         super.save(to: url, ofType: typeName, for: saveOperation) { [self] error in
             if error == nil, let source = self.writeSnapshot {
                 var savedSource = source
@@ -320,6 +328,7 @@ final class WriterDocument: NSDocument {
                 if let preparedAssets = self.preparedAssets { self.assets.apply(preparedAssets) }
                 let saved = SavedFileRevision(source: savedSource, url: url)
                 self.savedFile = saved
+                if let untitledID { self.nostrDocumentWasSaved(untitledID, as: savedSource.documentID, at: url) }
                 if saveOperation == .saveAsOperation { self.fileLifecycle.didSaveAs() }
                 (NSApp.delegate as? AppDelegate)?.libraryModel.noteRecent(url)
                 self.recovery?.acknowledgeSave(saved, parent: self.derivedFrom, assets: self.assets.records, assetFolderBookmark: self.assets.folderBookmark)
@@ -415,6 +424,11 @@ final class WriterDocument: NSDocument {
         }
         if item.action == #selector(revertPreservingChanges(_:)) { return fileURL != nil && !lifecycleBusy && !isSavingSource }
         if item.action == #selector(insertImage(_:)) { return fileURL != nil && !lifecycleBusy && !isSavingSource }
+        if item.action == #selector(toggleEncryptedDraft(_:)) {
+            (item as? NSMenuItem)?.state = nostrStatus.draftIdentity == nil ? .off : .on
+            return session != nil
+        }
+        if item.action == #selector(removeEncryptedDraft(_:)) { return nostrStatus.draftIdentity != nil }
         if item.action == #selector(duplicateWriting(_:)) { return session != nil && !lifecycleBusy }
         if item.action == #selector(revealInFinder(_:)) { return fileURL != nil }
         return super.validateUserInterfaceItem(item)
@@ -495,6 +509,7 @@ final class WriterDocument: NSDocument {
         }
         historyEpoch = nil
         NotificationCenter.default.removeObserver(self, name: RecordingConsent.didChangeNotification, object: nil)
+        stopFollowingNostr()
         if let id = session?.snapshot.documentID, let library = recoveryLibrary {
             Task { try? await library.markClosed(id) }
         }
@@ -618,6 +633,7 @@ final class WriterDocument: NSDocument {
             recovery?.didChange = { [weak self] in self?.refreshWindows() }
             if let savedFile { recovery?.acknowledgeSave(savedFile, parent: derivedFrom, assets: assets.records, assetFolderBookmark: assets.folderBookmark) }
             recoveryPreparationError = nil
+            refreshNostr()
         } catch { recoveryPreparationError = "Recovery could not attach safely. Save your document to a file." }
         refreshWindows()
     }
@@ -684,6 +700,7 @@ extension WriterDocument {
         // the file looking modified after every edit was undone.
         if case .undo = command.origin { updateChangeCount(.changeUndone) } else { updateChangeCount(.changeDone) }
         recovery?.observe(receipt.post)
+        sendEncryptedDraftIfEnabled(receipt.post)
         let observed = LocalEditRecord(epochID: historyEpoch?.id ?? CaptureEpochID(), receipt: receipt,
                                        recordedAtEpochSeconds: Date().timeIntervalSince1970)
         retainAnnotationLineage(through: observed)

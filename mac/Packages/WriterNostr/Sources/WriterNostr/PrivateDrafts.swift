@@ -136,6 +136,8 @@ public actor PrivateDrafts {
         return record.isEnabled
     }
 
+    public func identifier(documentID: UUID, identityID: UUID) -> String? { index(documentID, identityID).map { records[$0].identifier } }
+
     public func enable(documentID: UUID, location: String?, identityID: UUID) throws {
         guard !relays.isEmpty else { throw PrivateDraftError.noPrivateRelays }
         var record = index(documentID, identityID).map { records[$0] }
@@ -145,11 +147,22 @@ public actor PrivateDrafts {
         try commit(record)
     }
 
+    /// See `NostrPublisher.documentWasSaved`.
+    public func documentWasSaved(_ old: UUID, as new: UUID, location: String) throws {
+        for var record in records where record.documentID == old {
+            record.documentID = new; record.location = location
+            try commit(record)
+        }
+        if let conflict = conflicts.removeValue(forKey: old) { conflicts[new] = conflict }
+        timers.removeValue(forKey: old)?.cancel(); pending[old] = nil
+    }
+
     /// Continues a draft from another device under its own address.
     public func adopt(_ draft: RemoteDraft, documentID: UUID, identityID: UUID) throws {
         var record = records.first { $0.identifier == draft.identifier && $0.identityID == identityID }
             ?? Record(documentID: documentID, location: nil, identityID: identityID, identifier: draft.identifier)
-        record.documentID = documentID
+        // The file that used this address before, if any, stays a separate local text.
+        record.documentID = documentID; record.location = nil; record.isEnabled = true
         record.lastCreatedAt = max(record.lastCreatedAt, draft.createdAt)
         record.lastEventID = draft.eventID.hex
         record.lastDigest = ""
