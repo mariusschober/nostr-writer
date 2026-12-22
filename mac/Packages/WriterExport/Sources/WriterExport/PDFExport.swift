@@ -681,8 +681,8 @@ private struct Painter {
             if piece.block != open {
                 if open != nil { CGPDFContextEndTag(context); open = nil }
                 if piece.block != 0, let tag = tag(piece.role) {
-                    let properties = piece.alternative.map { [CGPDFTagProperty.alternativeText.rawValue: $0] as CFDictionary }
-                    CGPDFContextBeginTag(context, tag, properties)
+                    let properties: [CFString: Any] = piece.alternative.map { [CGPDFTagProperty.alternativeText.rawValue: $0] } ?? [:]
+                    CGPDFContextBeginTag(context, tag, properties as CFDictionary)
                     open = piece.block
                 }
             }
