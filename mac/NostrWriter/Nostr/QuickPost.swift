@@ -32,13 +32,13 @@ final class QuickPostModel: ObservableObject {
         saving?.cancel()
         saving = Task { [text, recovery] in
             guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
-            try? await recovery.saveQuickPostDraft(text)
+            _ = try? await recovery.saveQuickPostDraft(text)
         }
     }
 
     func flush() async {
         saving?.cancel()
-        try? await recovery.saveQuickPostDraft(text)
+        _ = try? await recovery.saveQuickPostDraft(text)
     }
 
     var canPost: Bool { !isPosting && center.active?.canSign == true && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
