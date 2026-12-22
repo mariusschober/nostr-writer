@@ -431,7 +431,7 @@ final class WriterDocument: NSDocument {
             (item as? NSMenuItem)?.state = nostrStatus.draftIdentity == nil ? .off : .on
             return session != nil
         }
-        if item.action == #selector(exportWritingRecord(_:)) { return session != nil }
+        if [#selector(exportArchive(_:)), #selector(exportPrivateHistory(_:)), #selector(exportWritingRecord(_:))].contains(item.action) { return session != nil }
         if item.action == #selector(removeEncryptedDraft(_:)) { return nostrStatus.draftIdentity != nil }
         if item.action == #selector(duplicateWriting(_:)) { return session != nil && !lifecycleBusy }
         if item.action == #selector(revealInFinder(_:)) { return fileURL != nil }
@@ -926,7 +926,7 @@ extension WriterDocument {
     /// Awaits durability of every pending detailed record before a boundary
     /// handle is produced. A handle is a statement that the record the handle
     /// names is already committed, never a promise about unwritten state.
-    private func flushHistoryNow() async {
+    func flushHistoryNow() async {
         if let flush = historyFlush { await flush.value }
         if !pendingHistory.isEmpty { flushHistoryIfNeeded() }
         if let flush = historyFlush { await flush.value }

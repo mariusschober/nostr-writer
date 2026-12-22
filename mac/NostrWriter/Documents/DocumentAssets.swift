@@ -100,6 +100,50 @@ final class DocumentAssets {
         return PreparedSave(records: selected, folderBookmark: try await ScopedSourceFiles(bookmarks: bookmarks).bookmarkForExplicitSelection(folder.url))
     }
 
+    struct ExportImages: Sendable {
+        var images: [String: Data] = [:]
+        var missing = 0
+        /// Some images could be read if the author allowed the folder.
+        var needsFolder = false
+    }
+
+    /// Reads the images the text refers to, and only inside the folder that the
+    /// author has already allowed. Never asks for anything.
+    func exportImages(for source: SourceSnapshot) async -> ExportImages {
+        var result = ExportImages()
+        let paths = await Task.detached { (try? MarkdownAssetReferences.relativeImagePaths(in: source)) ?? [] }.value
+        guard !paths.isEmpty else { return result }
+        guard let fileURL = document?.fileURL else { result.missing = paths.count; return result }
+        guard let folderBookmark, let folder = try? bookmarks.resolve(folderBookmark), !folder.isStale, bookmarks.start(folder.url) else {
+            result.missing = paths.count; result.needsFolder = true; return result
+        }
+        defer { bookmarks.stop(folder.url) }
+        let root = folder.url.standardizedFileURL.resolvingSymlinksInPath()
+        guard root.path == fileURL.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path else {
+            result.missing = paths.count; result.needsFolder = true; return result
+        }
+        let reader = CoordinatedSourceFiles()
+        var total = 0
+        for path in paths.sorted() {
+            let url = path.split(separator: "/").reduce(root) { $0.appendingPathComponent(String($1)) }.standardizedFileURL.resolvingSymlinksInPath()
+            guard !Task.isCancelled, LibraryFolders.contains(url, in: root),
+                  let bytes = try? await reader.readBinaryInput(url, maximumBytes: 20 * 1024 * 1024), total + bytes.count <= 100 * 1024 * 1024 else { result.missing += 1; continue }
+            total += bytes.count; result.images[path] = bytes
+        }
+        return result
+    }
+
+    /// Asks for the document's folder so that its images can be read.
+    func allowImages(for source: SourceSnapshot) async throws {
+        guard let document, let sourceURL = document.fileURL, let library = document.recoveryLibrary else { throw SourceAccessError.unavailable }
+        await document.awaitRecoveryAttachment()
+        let folder = try await folderGrant(for: sourceURL.deletingLastPathComponent(), explicit: nil)
+        defer { if folder.started { bookmarks.stop(folder.url) } }
+        let bookmark = try await ScopedSourceFiles(bookmarks: bookmarks).bookmarkForExplicitSelection(folder.url)
+        try await library.recordAssets(source.documentID, assets: records, folderBookmark: bookmark)
+        folderBookmark = bookmark
+    }
+
     // A simple operation-owned grant. Do not use SelectedSourceLease here:
     // this method balances access explicitly before returning from its caller.
     private struct Grant { let url: URL; let started: Bool }

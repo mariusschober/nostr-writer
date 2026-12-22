@@ -2,18 +2,20 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import WriterFoundation
+import WriterNostr
 
 extension WriterDocument {
     @objc func exportWritingRecord(_ sender: Any?) {
         guard let window = windowControllers.first?.window, window.attachedSheet == nil else { return }
         let sheet = NSWindow(contentViewController: NSHostingController(rootView: WritingRecordSheet(
             load: { [weak self] in try await self?.writingRecord() },
-            onExport: { [weak self] record in self?.save(record, over: window) },
+            signer: nostr?.active.flatMap { $0.canSign ? $0 : nil },
+            onExport: { [weak self] record, signer in self?.save(record, as: signer, over: window) },
             onClose: { [weak window] in if let window, let sheet = window.attachedSheet { window.endSheet(sheet) } })))
         window.beginSheet(sheet)
     }
 
-    private func save(_ record: WritingRecord, over window: NSWindow) {
+    private func save(_ record: WritingRecord, as signer: NostrIdentity?, over window: NSWindow) {
         if let sheet = window.attachedSheet { window.endSheet(sheet) }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.html]
@@ -21,7 +23,45 @@ extension WriterDocument {
         panel.nameFieldStringValue = "\(name) writing record.html"
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
-            do { try record.html().write(to: url, options: .atomic) } catch { self?.presentError(error) }
+            Task {
+                do {
+                    var file = try record.html()
+                    if let signer, let nostr = self?.nostr { file = try await SignedRecord.html(record, as: signer, vault: nostr.services().vault) }
+                    try await ExportedFile.write(file, to: url)
+                } catch { self?.presentError(error) }
+            }
+        }
+    }
+}
+
+extension ArchiveOpening {
+    /// Says whether a record is signed and whether it belongs to the text in front.
+    static func checkRecord() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.html]; panel.title = "Check Writing Record"
+        let source = (NSDocumentController.shared.currentDocument as? WriterDocument)?.sessionSnapshot
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                let values = try url.resourceValues(forKeys: [.fileSizeKey])
+                guard (values.fileSize ?? 0) <= 16 << 20 else { throw ContractError.unsupported("This file is not a writing record.") }
+                let (record, verdict) = try SignedRecord.check(Data(contentsOf: url))
+                let alert = NSAlert()
+                alert.messageText = switch verdict {
+                case .signed: "The signature is valid"
+                case .unsigned: "This record isn't signed"
+                case .invalid: "The signature doesn't fit this record"
+                }
+                var lines = [record.summary]
+                switch verdict {
+                case .signed(let npub): lines.append("Signed by \(npub). Compare it with the author's public key. The signature shows who stands behind the record, not that a human wrote the text.")
+                case .unsigned: lines.append("Anyone could have made or changed this file.")
+                case .invalid: lines.append("The record was changed after signing, or the signature comes from somewhere else. Don't rely on it."); alert.alertStyle = .warning
+                }
+                if let source { lines.append(record.describes(source) ? "It belongs to exactly the text in the front window." : "It doesn't belong to the text in the front window as it stands now.") }
+                alert.informativeText = lines.joined(separator: "\n\n")
+                alert.runModal()
+            } catch { NSApp.presentError(error) }
         }
     }
 }
@@ -29,11 +69,14 @@ extension WriterDocument {
 /// Shows exactly what the exported file will say before anything is written.
 struct WritingRecordSheet: View {
     let load: () async throws -> WritingRecord?
-    var onExport: (WritingRecord) -> Void
+    /// The identity that may sign the record, if there is one.
+    let signer: NostrIdentity?
+    var onExport: (WritingRecord, NostrIdentity?) -> Void
     var onClose: () -> Void
 
     private enum Phase { case loading, none, ready(WritingRecord), failed }
     @State private var phase = Phase.loading
+    @State private var signs = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -45,13 +88,23 @@ struct WritingRecordSheet: View {
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             case .failed:
                 Text("The writing history can't be read right now. Your text is not affected.").foregroundStyle(.secondary)
-            case .ready(let record): WritingRecordSummary(record: record)
+            case .ready(let record):
+                WritingRecordSummary(record: record)
+                if let signer {
+                    Toggle(isOn: $signs) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) { Text("Sign it as"); IdentityLabel(identity: signer) }
+                            Text("Shows that you stand behind this record. Nothing is published.").font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("record-sign")
+                }
             }
             HStack {
                 Spacer()
                 Button(isReady ? "Cancel" : "Done", action: onClose).keyboardShortcut(.cancelAction)
                 if case .ready(let record) = phase {
-                    Button("Export…") { onExport(record) }.keyboardShortcut(.defaultAction)
+                    Button("Export…") { onExport(record, signs ? signer : nil) }.keyboardShortcut(.defaultAction)
                 }
             }
         }

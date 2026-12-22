@@ -22,6 +22,8 @@ public struct DocumentCatalogRecord: Codable, Sendable, Equatable, Identifiable 
     public var textImport: TextImportReceipt?
     public var managedAssets: [ManagedAsset]?
     public var assetFolderBookmark: Data?
+    /// The export settings last chosen for this document.
+    public var exportOptions: Data?
     public var documentID: DocumentID { DocumentID(rawValue: id) }
 
     public init(documentID: DocumentID, title: String = "Untitled", location: String? = nil,
@@ -36,7 +38,7 @@ public struct DocumentCatalogRecord: Codable, Sendable, Equatable, Identifiable 
         try ManagedAsset.validateSet(managedAssets ?? [])
         guard (assetFolderBookmark?.count ?? 0) <= ScopedSourceFiles.maximumBookmarkBytes,
               managedAssets?.isEmpty != false || assetFolderBookmark != nil else { throw SourceAccessError.invalidBookmark }
-        guard title.utf8.count <= 4096, (bookmark?.count ?? 0) <= ScopedSourceFiles.maximumBookmarkBytes,
+        guard title.utf8.count <= 4096, (exportOptions?.count ?? 0) <= 16_384, (bookmark?.count ?? 0) <= ScopedSourceFiles.maximumBookmarkBytes,
               (location?.utf8.count ?? 0) <= 8192, updatedAt.isFinite,
               savedDigest == nil || savedDigest?.count == 32,
               parentDigest == nil || parentDigest?.count == 32,

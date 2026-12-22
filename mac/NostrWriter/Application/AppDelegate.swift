@@ -61,6 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await library.closeSharedHistoryJournal() }
     }
 
+    @objc func openArchive(_ sender: Any?) { ArchiveOpening.openArchive() }
+    @objc func checkWritingRecord(_ sender: Any?) { ArchiveOpening.checkRecord() }
+    @objc func openPrivateHistory(_ sender: Any?) { ArchiveOpening.openPrivateHistory() }
+
     @objc func importTextCopy(_ sender: Any?) {
         guard textImporter == nil else { textImporter?.showWindow(sender); return }
         textImporter = TextImportController(library: recoveryLibrary) { [weak self] in self?.textImporter = nil }

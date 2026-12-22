@@ -1,5 +1,6 @@
 import AppKit
 import Security
+import WriterExport
 import WriterFoundation
 import WriterStorage
 
@@ -90,6 +91,18 @@ actor RecoveryLibrary {
         let store = try await store()
         guard var record = try await store.catalogRecord(for: id) else { throw SourceAccessError.unavailable }
         record.managedAssets = assets; record.assetFolderBookmark = folderBookmark
+        try await store.saveCatalogRecord(record)
+    }
+
+    func exportOptions(_ id: DocumentID) async throws -> ExportJob.Options? {
+        guard let data = try await store().catalogRecord(for: id)?.exportOptions else { return nil }
+        return try JSONDecoder().decode(ExportJob.Options.self, from: data)
+    }
+
+    func recordExportOptions(_ options: ExportJob.Options, for id: DocumentID) async throws {
+        let store = try await store()
+        guard var record = try await store.catalogRecord(for: id) else { return }
+        record.exportOptions = try JSONEncoder().encode(options)
         try await store.saveCatalogRecord(record)
     }
 

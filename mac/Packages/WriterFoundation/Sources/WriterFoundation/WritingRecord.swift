@@ -219,12 +219,43 @@ extension WritingRecord {
 extension WritingRecord {
     private static let opening = #"<script type="application/json" id="writing-record">"#
 
-    /// One self-contained page that opens in any browser and carries the exact data.
-    public func html(locale: Locale = .current, timeZone: TimeZone = .current) throws -> Data {
+    private static let signatureOpening = #"<script type="application/json" id="author-signature">"#
+
+    /// An author's signature over the exact data in the file.
+    public struct Signature: Sendable {
+        /// The signed Nostr event, which any Nostr tool can check.
+        public var event: String
+        public var signer: String
+        public init(event: String, signer: String) { self.event = event; self.signer = signer }
+    }
+
+    /// The data exactly as the file carries it, and as a signature covers it.
+    public func data() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         encoder.dateEncodingStrategy = .iso8601
-        let json = String(decoding: try encoder.encode(self), as: UTF8.self).replacingOccurrences(of: "<", with: "\\u003c")
+        return Data(String(decoding: try encoder.encode(self), as: UTF8.self).replacingOccurrences(of: "<", with: "\\u003c").utf8)
+    }
+
+    /// The data and the signed event of a file, as they stand in it.
+    public static func parts(of html: Data) throws -> (data: Data, signature: String?) {
+        let text = String(decoding: html, as: UTF8.self)
+        func block(_ opening: String) -> String? {
+            guard let start = text.range(of: opening), let end = text.range(of: "\n</script>", range: start.upperBound..<text.endIndex),
+                  text.range(of: opening, range: start.upperBound..<text.endIndex) == nil else { return nil }
+            return String(text[start.upperBound..<end.lowerBound].dropFirst())
+        }
+        guard html.count <= 16 << 20, let data = block(opening) else { throw ContractError.unsupported("This file is not a writing record.") }
+        return (Data(data.utf8), block(signatureOpening))
+    }
+
+    /// One self-contained page that opens in any browser and carries the exact data.
+    public func html(signature: Signature? = nil, locale: Locale = .current, timeZone: TimeZone = .current) throws -> Data {
+        let json = String(decoding: try data(), as: UTF8.self)
+        let signed = signature.map { """
+        <p>The author signed this record with the Nostr key<br><code>\(Self.escape($0.signer))</code><br>The signature says who stands behind the record. It doesn't say that a human wrote the text. This page can't check it by itself: Nostr Writer can, and so can any Nostr tool with the event stored in this file.</p>
+        """ } ?? ""
+        let signatureBlock = signature.map { "\n\(Self.signatureOpening)\n\($0.event.replacingOccurrences(of: "<", with: "\\u003c"))\n</script>" } ?? ""
         let day = Date.FormatStyle(date: .long, time: .omitted, locale: locale, timeZone: timeZone)
         let time = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale, timeZone: timeZone)
         let parts = Source.allCases.filter { (composition[$0] ?? 0) > 0 }
@@ -266,22 +297,18 @@ extension WritingRecord {
         \(rows)</table>
         \(marked)
         <div class="limits"><p>\(Self.escape(statement))</p>\(limits)
-        <p>It belongs to one exact version of the text, with this SHA-256:<br><code>\(sourceSHA256)</code></p></div>
+        <p>It belongs to one exact version of the text, with this SHA-256:<br><code>\(sourceSHA256)</code></p>\(signed)</div>
         \(Self.opening)
         \(json)
-        </script></body></html>
+        </script>\(signatureBlock)</body></html>
         """.utf8)
     }
 
     public init(html: Data) throws {
-        let text = String(decoding: html, as: UTF8.self)
-        guard html.count <= 16 << 20, let start = text.range(of: Self.opening),
-              let end = text.range(of: "</script>", range: start.upperBound..<text.endIndex) else {
-            throw ContractError.unsupported("This file is not a writing record.")
-        }
+        let data = try Self.parts(of: html).data
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let record = try decoder.decode(WritingRecord.self, from: Data(text[start.upperBound..<end.lowerBound].utf8))
+        let record = try decoder.decode(WritingRecord.self, from: data)
         guard record.format == Self.format else { throw ContractError.unsupported("This writing record comes from a newer version of the app.") }
         self = record
     }

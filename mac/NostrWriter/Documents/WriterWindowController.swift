@@ -3,7 +3,7 @@ import SwiftUI
 import WriterFoundation
 
 @MainActor
-final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTextViewDelegate, NSWindowDelegate {
+final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTextViewDelegate, NSWindowDelegate, NSMenuItemValidation {
     let writerDocument: WriterDocument
     let editor = MarkdownTextView(usingTextLayoutManager: true)
     let gateway: EditorMutationGateway
@@ -14,6 +14,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     private let wordCount = NSTextField(labelWithString: "0 words")
     private let recoveryWarning = NSTextField(labelWithString: "")
     private let reviewDraft = NSButton(title: "Newer Draft on Relays…", target: nil, action: nil)
+    private(set) var preview: ExportPreviewController?
     private var nostrPresenter: NostrPresenter?
     private let retryRecovery = NSButton(title: "Retry Recovery", target: nil, action: nil)
     private let reviewChanges = NSButton(title: "Review Changes", target: nil, action: nil)
@@ -338,6 +339,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         history.stringValue = willPopulate
         placeholder.isHidden = !editor.string.isEmpty
         refreshInspector()
+        preview?.model.sourceChanged(to: writerDocument.sessionSnapshot)
     }
 
     private var recordingStatusText: String {
@@ -498,6 +500,47 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         }
     }
 
+    // MARK: - Preview and export
+
+    @objc func togglePreview(_ sender: Any?) {
+        if preview == nil { showPreview() } else { closePreview() }
+    }
+
+    @discardableResult
+    func showPreview() -> ExportPreviewController? {
+        if let preview { return preview }
+        guard let window, let root = window.contentView, window.attachedSheet == nil else { return nil }
+        dictation.stop()
+        let shown = ExportPreviewController(document: writerDocument, window: window) { [weak self] in self?.closePreview() }
+        preview = shown
+        window.toolbar?.isVisible = false
+        root.subviews.forEach { $0.isHidden = true }
+        shown.show(in: root)
+        return shown
+    }
+
+    func closePreview() {
+        guard let preview, let window else { return }
+        preview.remove()
+        self.preview = nil
+        window.contentView?.subviews.forEach { $0.isHidden = false }
+        window.toolbar?.isVisible = !isChromeHidden
+        refreshStatus()
+        window.makeFirstResponder(editor)
+    }
+
+    @objc func exportPDF(_ sender: Any?) { showPreview()?.export(.pdf) }
+    @objc func exportWord(_ sender: Any?) { showPreview()?.export(.word) }
+    @objc func printPages(_ sender: Any?) { showPreview()?.printPages() }
+
+    /// Commands that act on the hidden editor rest while the pages are shown.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(togglePreview(_:)) { item.title = preview == nil ? "Preview Pages" : "Back to Writing"; return true }
+        let needsEditor: [Selector] = [#selector(applyFormatting(_:)), #selector(toggleDictation(_:)), #selector(toggleSidebar(_:)), #selector(toggleInspector(_:)),
+                                       #selector(toggleFocusWriting(_:)), #selector(showPassageInspector(_:)), #selector(navigateToHeading(_:))]
+        return preview == nil || !needsEditor.contains { $0 == item.action }
+    }
+
     // MARK: - Publishing
 
     /// Publishes at once where the author allowed that, otherwise asks first.
@@ -559,7 +602,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
             outlineMenu = button.menu
             rebuildOutlineMenu()
             item.view = button
-        case "preview": details = ("Preview and Export", "doc.richtext"); item.isEnabled = false
+        case "preview": details = ("Preview and Export", "doc.richtext"); item.target = self; item.action = #selector(togglePreview(_:))
         case "publish":
             let publish = NSMenuToolbarItem(itemIdentifier: identifier)
             publish.title = "Publish"; publish.label = "Publish"; publish.paletteLabel = "Publish"
@@ -645,6 +688,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         // late transcript can never land in another document.
         dictation.stop()
         presentationWork?.cancel()
+        preview?.remove(); preview = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self, name: NSWorkspace.willSleepNotification,
                                                             object: nil)
     }
