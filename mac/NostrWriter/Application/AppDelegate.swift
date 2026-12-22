@@ -112,7 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showWriterHelp(_ sender: Any?) {
         let alert = NSAlert()
         alert.messageText = "Writing and writing history"
-        alert.informativeText = "Write offline without an account. Recording is optional and may retain deleted text locally. It is separate from publishing or disclosing evidence.\n\nNOT PROVABLE does not mean AI-written. No approved Mac capture profile or model is installed. A Nostr signature does not prove human composition."
+        alert.informativeText = "Write offline without an account. Recording is optional and may retain deleted text locally. It is separate from publishing.\n\nA writing record (File menu) shows how a text came about: how much was typed, pasted, dictated and revised, and when. It does not prove that a human wrote it, and neither does a Nostr signature."
         alert.addButton(withTitle: "Back to Writing")
         alert.runModal()
     }

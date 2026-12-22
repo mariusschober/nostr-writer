@@ -29,7 +29,7 @@ struct IdentitySetup: View {
     @State private var hasSaved = false
     @State private var isWorking = false
     @State private var problem: String?
-    @FocusState private var fieldFocused: Bool
+    @SwiftUI.FocusState private var fieldFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {

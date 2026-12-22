@@ -193,6 +193,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
             else { self.writerDocument.stopRecording(pausing: true) }
             self.refreshStatus()
         }
+        inspectorModel.onExportRecord = { [weak self] in self?.writerDocument.exportWritingRecord(nil) }
         inspectorModel.onRemoveAnnotation = { [weak self] id in
             self?.writerDocument.removeAnnotation(id); self?.refreshStatus()
         }
@@ -213,7 +214,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         including deleted text and timing.
 
         Your document and its encrypted recovery are not deleted. Deleting history \
-        cannot revoke an already exported proof or erase backups.
+        cannot recall a writing record you already exported or erase backups.
         """
         alert.addButton(withTitle: "Delete History")
         alert.addButton(withTitle: "Cancel")
@@ -474,10 +475,10 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         guard let window, window.attachedSheet == nil else { return }
         let alert = NSAlert()
         alert.messageText = "Store writing history on this Mac?"
-        alert.informativeText = "History includes revisions, timing and deleted text. It stays encrypted on this Mac unless you explicitly export it. Recording is optional and does not prove authorship."
+        alert.informativeText = "History includes revisions, timing and deleted text. It stays encrypted on this Mac. With it you can later export a writing record that shows how a text came about. Recording is optional."
         alert.addButton(withTitle: "Start Writing with Recording")
         alert.addButton(withTitle: "Write Without Recording")
-        alert.addButton(withTitle: "Learn About Proof")
+        alert.addButton(withTitle: "Learn More")
         // No default choice: Return must not silently authorize sensitive history.
         for button in alert.buttons { button.keyEquivalent = "" }
         alert.buttons[1].keyEquivalent = "\u{1b}"

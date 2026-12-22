@@ -122,7 +122,7 @@ private struct PublishReview: View {
     @ObservedObject var center: NostrCenter
     @State private var showsDetails = false
     @State private var showsRelays = false
-    @FocusState private var titleFocused: Bool
+    @SwiftUI.FocusState private var titleFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {

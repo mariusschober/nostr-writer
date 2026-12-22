@@ -3,7 +3,7 @@ import WriterFoundation
 
 /// Observable projection of the document's local-observation state for the
 /// passage inspector. It shows what the app actually observed — origins, gaps,
-/// annotations and the current proof-absence state — never a human score.
+/// and annotations — never a human score.
 @MainActor
 final class EditorInspectorModel: ObservableObject {
     struct AnnotationRow: Identifiable {
@@ -31,12 +31,11 @@ final class EditorInspectorModel: ObservableObject {
     var onTogglePause: (() -> Void)?
     var onRemoveAnnotation: ((UUID) -> Void)?
     var onToggleDictation: (() -> Void)?
-
-    let proofMessage = "NOT PROVABLE — no approved Mac capture profile and model are installed."
+    var onExportRecord: (() -> Void)?
 }
 
 /// The passage inspector: recording state, source annotations bound to exact
-/// ranges, honest capture gaps and the current proof-absence message.
+/// ranges and honest capture gaps.
 struct EditorInspectorView: View {
     @ObservedObject var model: EditorInspectorModel
 
@@ -115,10 +114,10 @@ struct EditorInspectorView: View {
                     }
                 }
 
-                group("Human Writing Proof") {
-                    Text(model.proofMessage).font(.caption)
-                    Text("This is not a judgment about who wrote your text.")
-                        .font(.caption2).foregroundStyle(.secondary)
+                group("Writing Record") {
+                    Text("Shows how this text came about: what was typed, pasted, dictated and revised, and when.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Writing Record…") { model.onExportRecord?() }.controlSize(.small)
                 }
 
                 if !model.notice.isEmpty {

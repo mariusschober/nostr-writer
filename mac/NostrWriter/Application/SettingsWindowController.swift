@@ -90,14 +90,10 @@ private struct SettingsView: View {
                         // preference alone did not stop active recording.
                         NotificationCenter.default.post(name: RecordingConsent.didChangeNotification, object: nil)
                     }))
-                Text("History may include deleted text and timing. This choice never authorizes publishing or uploading evidence.")
+                Text("History may include deleted text and timing. It never leaves this Mac unless you export a writing record.")
                     .font(.callout).foregroundStyle(.secondary)
-                Text("Recording starts prospectively. Deleting local history does not delete your document and cannot revoke an already exported proof.")
+                Text("Recording starts prospectively. Deleting local history does not delete your document and cannot recall a writing record you already exported.")
                     .font(.callout).foregroundStyle(.secondary)
-            }
-            Section("Human Writing Proof") {
-                Text("NOT PROVABLE — no approved Mac capture profile and model are installed.")
-                Text("This is not a judgment about who wrote your text.").foregroundStyle(.secondary)
             }
         }.formStyle(.grouped).padding()
     }

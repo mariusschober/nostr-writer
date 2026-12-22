@@ -80,6 +80,8 @@ final class WriterDocument: NSDocument {
     /// counted as unsupported input, never as direct typing.
     private(set) var originTally: [EditOriginCategory: Int] = [:]
     private var pendingHistory: [LocalEditRecord] = []
+    /// Edits made in the moment between turning recording on and the journal opening.
+    private var historyBeforeAttachment: [LocalEditRecord] = []
     /// The id of the most recent edit record that the journal acknowledged
     /// (transaction committed). Used to hand out a real durable boundary handle
     /// instead of a freshly invented UUID.
@@ -299,14 +301,14 @@ final class WriterDocument: NSDocument {
 
     private func performNativeSave(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
                                    completionHandler: @escaping (Error?) -> Void) {
-        // A first save gives the text a new document identity. Its article and
-        // encrypted draft belong to the text, so they come along; those of an
-        // existing file stay with that file.
-        let untitledID = fileURL == nil ? documentID : nil
+        // Save As from an existing file makes a second document. The first save
+        // of an untitled one doesn't: it is still the same text, so its history,
+        // recovery and Nostr article stay attached.
+        let wasUntitled = fileURL == nil
         super.save(to: url, ofType: typeName, for: saveOperation) { [self] error in
             if error == nil, let source = self.writeSnapshot {
                 var savedSource = source
-                if saveOperation == .saveAsOperation, let current = self.session?.snapshot {
+                if saveOperation == .saveAsOperation, !wasUntitled, let current = self.session?.snapshot {
                     do {
                         self.derivedFrom = source
                         self.documentID = DocumentID()
@@ -328,7 +330,8 @@ final class WriterDocument: NSDocument {
                 if let preparedAssets = self.preparedAssets { self.assets.apply(preparedAssets) }
                 let saved = SavedFileRevision(source: savedSource, url: url)
                 self.savedFile = saved
-                if let untitledID { self.nostrDocumentWasSaved(untitledID, as: savedSource.documentID, at: url) }
+                if wasUntitled { self.nostrDocumentWasSaved(savedSource.documentID, as: savedSource.documentID, at: url) }
+                self.followHistoryToCurrentDocument()
                 if saveOperation == .saveAsOperation { self.fileLifecycle.didSaveAs() }
                 (NSApp.delegate as? AppDelegate)?.libraryModel.noteRecent(url)
                 self.recovery?.acknowledgeSave(saved, parent: self.derivedFrom, assets: self.assets.records, assetFolderBookmark: self.assets.folderBookmark)
@@ -428,6 +431,7 @@ final class WriterDocument: NSDocument {
             (item as? NSMenuItem)?.state = nostrStatus.draftIdentity == nil ? .off : .on
             return session != nil
         }
+        if item.action == #selector(exportWritingRecord(_:)) { return session != nil }
         if item.action == #selector(removeEncryptedDraft(_:)) { return nostrStatus.draftIdentity != nil }
         if item.action == #selector(duplicateWriting(_:)) { return session != nil && !lifecycleBusy }
         if item.action == #selector(revealInFinder(_:)) { return fileURL != nil }
@@ -633,6 +637,7 @@ final class WriterDocument: NSDocument {
             recovery?.didChange = { [weak self] in self?.refreshWindows() }
             if let savedFile { recovery?.acknowledgeSave(savedFile, parent: derivedFrom, assets: assets.records, assetFolderBookmark: assets.folderBookmark) }
             recoveryPreparationError = nil
+            followHistoryToCurrentDocument()
             refreshNostr()
         } catch { recoveryPreparationError = "Recovery could not attach safely. Save your document to a file." }
         refreshWindows()
@@ -761,6 +766,10 @@ extension WriterDocument {
                 guard let library = self.recoveryLibrary else {
                     throw RecoveryKeyError.unavailable("Recovery is unavailable.")
                 }
+                // A reopened file gets its earlier identity back from recovery.
+                // Waiting for that keeps one text's history in one place.
+                await self.awaitRecoveryAttachment()
+                let documentID = self.session?.snapshot.documentID ?? documentID
                 let journal = try await library.historyJournal()
                 guard !Task.isCancelled else { return }
                 self.historyJournal = journal
@@ -770,11 +779,16 @@ extension WriterDocument {
                 guard !Task.isCancelled else { return }
                 self.historyEpoch = epoch
                 self.hasBeganEpoch = true
+                self.pendingHistory += self.historyBeforeAttachment.map { $0.moved(to: epoch.id) }
+                self.historyBeforeAttachment.removeAll()
                 self.annotations = (try? await journal.annotations(documentID: documentID)) ?? []
                 self.historyRetention = (try? await journal.retentionState()) ?? .healthy
                 self.recordingState = .observing
                 self.historyError = nil
+                self.flushHistoryIfNeeded()
+                self.followHistoryToCurrentDocument()
             } catch {
+                self.historyBeforeAttachment.removeAll()
                 self.recordingState = .gap(CaptureGapReason.storeFailure.rawValue)
                 self.historyError = "Detailed history is unavailable. Your writing and encrypted recovery are unaffected."
             }
@@ -789,6 +803,7 @@ extension WriterDocument {
         let stoppingEpoch = historyEpoch
         historyAttachment?.cancel(); historyAttachment = nil
         recordingPaused = pausing
+        historyBeforeAttachment.removeAll()
         historyFlush?.cancel(); historyFlush = nil
         pendingHistory.removeAll()
         historyEpoch = nil
@@ -821,6 +836,46 @@ extension WriterDocument {
         refreshWindows()
     }
 
+    /// Save As starts a second document, and recovery can restore an earlier
+    /// identity. Recording then continues under the document it belongs to.
+    private func followHistoryToCurrentDocument() {
+        guard let epoch = historyEpoch, let journal = historyJournal, let snapshot = session?.snapshot,
+              epoch.documentID != snapshot.documentID, historyAttachment == nil else { return }
+        let unwritten = pendingHistory
+        pendingHistory.removeAll()
+        historyEpoch = nil; recordingState = .off
+        let running = historyFlush
+        Task {
+            await running?.value
+            try? await journal.append(unwritten)
+            try? await journal.endEpoch(epoch.id)
+        }
+        startRecordingIfConsented()
+    }
+
+    /// Describes how the current text came about. Nil when nothing was recorded.
+    func writingRecord() async throws -> WritingRecord? {
+        guard let library = recoveryLibrary, let snapshot = session?.snapshot else { return nil }
+        await flushHistoryNow()
+        let journal = try await library.historyJournal()
+        // Save As keeps the earlier history with the earlier document; the new
+        // one can still be traced back through it.
+        var records: [LocalEditRecord] = [], gaps: [CaptureGap] = []
+        if let parent = derivedFrom?.documentID {
+            records = try await journal.records(documentID: parent).map(\.record)
+            gaps = try await journal.gaps(documentID: parent)
+            if let end = records.lastIndex(where: { $0.postDigest == derivedFrom?.digest }) { records = Array(records[...end]) } else { records = [] }
+        }
+        records += try await journal.records(documentID: snapshot.documentID).map(\.record)
+        gaps += try await journal.gaps(documentID: snapshot.documentID)
+        guard !records.isEmpty else { return nil }
+        let title = articleTitle.isEmpty ? (displayName ?? "Untitled") : articleTitle
+        let allRecords = records, allGaps = gaps, marked = annotations
+        return await Task.detached {
+            WritingRecord(title: title, source: snapshot, records: allRecords, gaps: allGaps, annotations: marked)
+        }.value
+    }
+
     /// An honest discontinuity in detailed history. Source and recovery stay
     /// exact; this only records that intermediate detail is not continuous.
     func noteHistoryBoundary(_ reason: CaptureGapReason) {
@@ -829,13 +884,17 @@ extension WriterDocument {
     }
 
     private func recordObservedEdit(_ record: LocalEditRecord, receipt: MutationReceipt, capture: CaptureCompleteness) {
-        guard case .observing = recordingState, let epoch = historyEpoch else { return }
+        guard case .observing = recordingState, let epoch = historyEpoch else {
+            if historyAttachment != nil { historyBeforeAttachment.append(record.withCause(of: capture)) }
+            return
+        }
         if case .gap = capture {
             enqueueGap(CaptureGap(reason: .opaqueInput, revision: receipt.post.revision,
                                   recordedAtEpochSeconds: record.recordedAtEpochSeconds), epoch: epoch)
-            return
         }
-        pendingHistory.append(record)
+        // The bytes of an unexplained change are known even though its cause
+        // isn't. Keeping them as "unknown" preserves everything around them.
+        pendingHistory.append(record.withCause(of: capture))
         flushHistoryIfNeeded()
     }
 
@@ -963,7 +1022,7 @@ extension WriterDocument {
     }
 
     /// Deletes one document's detailed history. Source, recovery and unrelated
-    /// documents are untouched, and an already exported proof cannot be revoked.
+    /// documents are untouched, and an already exported writing record cannot be recalled.
     func deleteLocalHistory() async {
         historyAttachment?.cancel(); historyAttachment = nil
         historyFlush?.cancel(); historyFlush = nil
@@ -987,5 +1046,20 @@ extension WriterDocument {
     func historySummary() async -> HistorySummary? {
         guard let journal = historyJournal, let id = session?.snapshot.documentID else { return nil }
         return try? await journal.summary(documentID: id)
+    }
+}
+
+private extension LocalEditRecord {
+    func moved(to epoch: CaptureEpochID) -> LocalEditRecord {
+        LocalEditRecord(id: id, epochID: epoch, revision: revision, range: range, deleted: deleted, inserted: inserted,
+                        originCategory: originCategory, assistanceKind: assistanceKind, postDigest: postDigest,
+                        recordedAtEpochSeconds: recordedAtEpochSeconds)
+    }
+
+    /// A change the app couldn't fully observe never keeps a more specific label.
+    func withCause(of capture: CaptureCompleteness) -> LocalEditRecord {
+        guard case .gap = capture, originCategory != .unknown else { return self }
+        return LocalEditRecord(id: id, epochID: epochID, revision: revision, range: range, deleted: deleted, inserted: inserted,
+                               originCategory: .unknown, postDigest: postDigest, recordedAtEpochSeconds: recordedAtEpochSeconds)
     }
 }

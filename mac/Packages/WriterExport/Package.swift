@@ -10,7 +10,11 @@ let package = Package(
         .package(url: "https://github.com/swiftlang/swift-cmark.git", revision: "924936d0427cb25a61169739a7660230bffa6ea6")
     ],
     targets: [
-        .target(name: "WriterExport", dependencies: ["WriterFoundation", .product(name: "Markdown", package: "swift-markdown"), .product(name: "ZIPFoundation", package: "ZIPFoundation")])
+        .target(name: "WriterExport", dependencies: ["WriterFoundation", .product(name: "Markdown", package: "swift-markdown"),
+                                                     .product(name: "cmark-gfm", package: "swift-cmark"),
+                                                     .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
+                                                     .product(name: "ZIPFoundation", package: "ZIPFoundation")]),
+        .testTarget(name: "WriterExportTests", dependencies: ["WriterExport", .product(name: "ZIPFoundation", package: "ZIPFoundation")])
     ],
     swiftLanguageModes: [.v6]
 )

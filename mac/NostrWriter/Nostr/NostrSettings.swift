@@ -1,6 +1,7 @@
 import AppKit
 import KeyboardShortcuts
 import SwiftUI
+import WriterFoundation
 import WriterNostr
 
 extension KeyboardShortcuts.Name {

@@ -31,7 +31,7 @@ final class ShellUITests: XCTestCase {
         let decline = app.buttons["Write Without Recording"]
         XCTAssertTrue(decline.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Start Writing with Recording"].exists)
-        XCTAssertTrue(app.buttons["Learn About Proof"].exists)
+        XCTAssertTrue(app.buttons["Learn More"].exists)
         let consent = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         consent.name = "First launch recording consent"; consent.lifetime = .keepAlways
         add(consent)

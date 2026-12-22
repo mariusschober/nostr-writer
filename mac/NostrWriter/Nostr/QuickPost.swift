@@ -66,7 +66,7 @@ private struct QuickPostView: View {
     var onPost: () -> Void
     var onSetUp: () -> Void
     var onOpenAsDocument: () -> Void
-    @FocusState private var focused: Bool
+    @SwiftUI.FocusState private var focused: Bool
 
     var body: some View {
         VStack(spacing: 0) {

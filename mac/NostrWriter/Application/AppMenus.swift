@@ -48,6 +48,8 @@ enum AppMenus {
         item(file, "Move To…", Selector(("moveDocument:")))
         item(file, "Move to Trash…", #selector(WriterDocument.moveSourceToTrash(_:)))
         item(file, "Reveal in Finder", #selector(WriterDocument.revealInFinder(_:)))
+        file.addItem(.separator())
+        item(file, "Writing Record…", #selector(WriterDocument.exportWritingRecord(_:)))
         let edit = menu("Edit")
         item(edit, "Undo", Selector(("undo:")), "z")
         item(edit, "Redo", Selector(("redo:")), "z", [.command, .shift])

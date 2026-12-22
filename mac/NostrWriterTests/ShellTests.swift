@@ -501,7 +501,7 @@ final class ShellTests: XCTestCase {
 }
 
 
-private struct SyntheticNativeRecoveryKey: RecoveryKeyProviding {
+struct SyntheticNativeRecoveryKey: RecoveryKeyProviding {
     func loadRecoveryKey() async throws -> SymmetricKey { SymmetricKey(data: Data(repeating: 0x37, count: 32)) }
 }
 
