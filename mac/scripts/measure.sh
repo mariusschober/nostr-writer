@@ -1,0 +1,23 @@
+#!/bin/bash
+# Measures the optimized app: typing and opening in a book of 100,000 words, and
+# what the open app costs while nobody types. Numbers name the machine they
+# were taken on.
+set -euo pipefail
+source "$(dirname "$0")/environment.sh"
+data="$WRITER_MAC_ROOT/.build/MeasureDerivedData"
+echo "MEASURE machine=$(sysctl -n hw.model) chip=$(sysctl -n machdep.cpu.brand_string) memoryGB=$(($(sysctl -n hw.memsize) / 1073741824)) macOS=$(sw_vers -productVersion)"
+"$DEVELOPER_DIR/usr/bin/xcodebuild" -project "$WRITER_MAC_ROOT/NostrWriter.xcodeproj" \
+  -scheme NostrWriter -configuration Release -derivedDataPath "$data" -destination 'platform=macOS' \
+  -skipPackagePluginValidation ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES ENABLE_TESTABILITY=YES CODE_SIGN_IDENTITY=- \
+  -only-testing:NostrWriterTests/PerformanceTests test
+
+app="$data/Build/Products/Release/NostrWriter.app"
+"$app/Contents/MacOS/NostrWriter" -recordingChoice off -ApplePersistenceIgnoreState YES &
+pid=$!
+trap 'kill $pid 2>/dev/null || true' EXIT
+# Processor time so far, in hundredths of a second.
+used() { ps -o cputime= -p "$pid" | awk -F'[:.]' '{ total = 0; for (i = 1; i < NF; i++) total = total * 60 + $i; print total * 100 + $NF }'; }
+sleep 20
+before=$(used); sleep 60; after=$(used)
+echo "MEASURE idleSeconds=60 idleCPUPercent=$(awk "BEGIN { print ($after - $before) / 60 }") residentMB=$(($(ps -o rss= -p "$pid") / 1024))"
+awk "BEGIN { exit !(($after - $before) / 60 < 1) }" || { echo "FAIL: the idle app uses more than 1% of one core" >&2; exit 1; }

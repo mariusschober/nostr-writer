@@ -13,7 +13,7 @@ concurrency:
 jobs:
   native:
     runs-on: macos-26
-    timeout-minutes: 35
+    timeout-minutes: 50
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -37,6 +37,9 @@ jobs:
         run: mac/scripts/build.sh CODE_SIGNING_ALLOWED=NO
       - name: Run isolated package and native tests
         run: mac/scripts/test.sh CODE_SIGN_IDENTITY=-
+      - name: Measure the optimized app
+        if: always()
+        run: mac/scripts/measure.sh
       - name: Recheck frozen inputs
         if: always()
         run: python3 tools/bootstrap_protocol.py
