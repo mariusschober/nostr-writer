@@ -5,7 +5,7 @@ final class ShellUITests: XCTestCase {
     func testOfflineWritingAndKeyboardUndo() throws {
         let app = XCUIApplication()
         app.launchEnvironment["NW_TEST_DEFAULTS"] = "com.mariusschober.nostrwriter.tests.\(UUID())"
-        app.launchArguments = ["-recordingChoice", "off"]
+        app.launchArguments = ["-recordingChoice", "off", "-ApplePersistenceIgnoreState", "YES"]
         app.launch()
         let editor = app.textViews["markdown-editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
@@ -27,7 +27,7 @@ final class ShellUITests: XCTestCase {
     func testHelpAndPrivacySettings() throws {
         let app = XCUIApplication()
         app.launchEnvironment["NW_TEST_DEFAULTS"] = "com.mariusschober.nostrwriter.tests.\(UUID())"
-        app.launchArguments = ["-recordingChoice", "off"]
+        app.launchArguments = ["-recordingChoice", "off", "-ApplePersistenceIgnoreState", "YES"]
         app.launch()
         XCTAssertTrue(app.textViews["markdown-editor"].waitForExistence(timeout: 10))
         app.menuBars.menuBarItems["Help"].click()
@@ -38,7 +38,7 @@ final class ShellUITests: XCTestCase {
         keep(help, "help")
         app.typeKey("w", modifierFlags: .command)
         app.typeKey(",", modifierFlags: .command)
-        let privacy = app.windows.buttons["Privacy"].firstMatch
+        let privacy = app.radioButtons["Privacy"].firstMatch
         XCTAssertTrue(privacy.waitForExistence(timeout: 5))
         privacy.click()
         let erase = app.buttons["erase-private-data"]
@@ -86,7 +86,7 @@ final class ShellUITests: XCTestCase {
     func testShellAppearanceAndWindowSizes() throws {
         for (appearance, size) in [("light", "regular"), ("dark", "regular"), ("light", "narrow"), ("dark", "narrow")] {
             let app = XCUIApplication()
-            app.launchArguments = ["-recordingChoice", "off"]
+            app.launchArguments = ["-recordingChoice", "off", "-ApplePersistenceIgnoreState", "YES"]
             app.launchEnvironment["NW_TEST_DEFAULTS"] = "com.mariusschober.nostrwriter.tests.\(UUID())"
             app.launchEnvironment["NW_TEST_APPEARANCE"] = appearance
             app.launch()

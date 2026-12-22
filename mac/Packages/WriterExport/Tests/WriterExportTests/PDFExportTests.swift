@@ -22,8 +22,10 @@ final class PDFExportTests: XCTestCase {
                 let name = "\(template) \(paper)"
                 XCTAssertEqual(document.pageCount, result.pageCount, name)
                 let text = squeezed(document.string)
+                // PDFKit may read the last line of the image's text before the
+                // picture beside it, so only its two ends are looked for.
                 for expected in ["bothatonce", "inlinecodewith<angle>&\"quotes\"", "Grüße", "русский", "日本語", "한국어", "blue|black", "Alongernotethatneeds", "Figure1.Asyntheticpicture",
-                                 "RawHTMLisprinted", "withoutalinebreak.", "averyveryveryverylongpathsegment", "[Image:This", "pictureismissing]"] {
+                                 "RawHTMLisprinted", "withoutalinebreak.", "averyveryveryverylongpathsegment", "[Image:This", "missing]"] {
                     XCTAssertTrue(text.contains(expected), "\(name): \(expected)")
                 }
                 let pages = (0..<document.pageCount).compactMap(document.page(at:))

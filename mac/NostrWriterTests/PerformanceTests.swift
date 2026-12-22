@@ -1,3 +1,4 @@
+import WriterFoundation
 import XCTest
 
 /// Opening and typing in a book, drawn in a real window. Debug builds are
@@ -60,6 +61,14 @@ final class PerformanceTests: XCTestCase {
             print("PERFORMANCE words=\(words) place=\(place) openMS=\(Int(opening)) keyMedianMS=\(String(format: "%.1f", keys[keys.count / 2])) keyP95MS=\(String(format: "%.1f", p95)) keyMaxMS=\(String(format: "%.1f", keys.last!))")
             XCTAssertLessThanOrEqual(p95, 50, "typing at the \(place)")
         }
+        // Where the time goes, to know what to look at when a number grows.
+        let source = try XCTUnwrap(document.sessionSnapshot)
+        var text = ""
+        let reading = milliseconds { text = editor.string; text.makeContiguousUTF8() }
+        let checking = try milliseconds { _ = try SourceSnapshot(documentID: source.documentID, revision: source.revision, utf8: source.utf8) }
+        let status = milliseconds { controller.refreshStatus() }
+        let headings = milliseconds { _ = EditorOutline.items(in: source) }
+        print("PERFORMANCE parts readingMS=\(reading) checkingMS=\(checking) statusMS=\(status) headingsMS=\(headings)")
         XCTAssertLessThanOrEqual(opening, 3_000)
         XCTAssertEqual(document.sourceBytes, Data(editor.string.utf8))
     }

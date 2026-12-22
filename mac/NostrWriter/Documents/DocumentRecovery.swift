@@ -351,12 +351,19 @@ final class DocumentRecovery {
         let changed = source != latest
         latest = source; pending = source
         if changed, !hasFailure {
-            message = "Recovery pending"; didChange?()
+            say("Recovery pending")
         }
         drain()
     }
 
     func retry() { attach(retry: true) }
+
+    /// Windows are only redrawn for news, not every second and not on every key.
+    private func say(_ text: String, always: Bool = false) {
+        guard always || text != message else { return }
+        message = text
+        didChange?()
+    }
 
     private func attach(retry: Bool) {
         guard !stopped else { return }
@@ -414,11 +421,11 @@ final class DocumentRecovery {
                 guard !Task.isCancelled else { return }
                 if let error = state.lastFailure { self?.fail(error) }
                 else {
+                    let hadFailure = self?.hasFailure == true
                     self?.hasFailure = false
                     let currentIsDurable = state.isDurablyRecovered && state.memoryRevision == self?.latest.revision
                         && state.memoryDigest == self?.latest.digest
-                    self?.message = currentIsDurable ? "Recovery up to date" : "Recovery pending"
-                    self?.didChange?()
+                    self?.say(currentIsDurable ? "Recovery up to date" : "Recovery pending", always: hadFailure)
                 }
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }

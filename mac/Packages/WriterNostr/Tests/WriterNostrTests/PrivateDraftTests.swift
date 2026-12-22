@@ -45,7 +45,10 @@ final class PrivateDraftTests: XCTestCase {
     }
 
     func testTypingIsBundledAndPaced() async throws {
-        let harness = try Harness(), id = DocumentID()
+        // Long enough that a busy Mac can't stretch the typing past a pause.
+        var pace = DraftTiming()
+        pace.quiet = .milliseconds(400); pace.betweenVersions = .seconds(2)
+        let harness = try Harness(pace: pace), id = DocumentID()
         let identity = try await ready(harness, source("", id: id))
         for revision in 1...20 {
             await harness.drafts.documentChanged(try source("v\(revision)", id: id, revision: UInt64(revision)), metadata: .init(title: "t"), identityID: identity.id)
@@ -53,7 +56,7 @@ final class PrivateDraftTests: XCTestCase {
         }
         try await eventually("first version") { await harness.relay(0).eventsReceived.count == 1 }
         await harness.drafts.documentChanged(try source("later", id: id, revision: 30), metadata: .init(title: "t"), identityID: identity.id)
-        try await Task.sleep(for: .milliseconds(90))
+        try await Task.sleep(for: .milliseconds(700))
         let early = await harness.relay(0).eventsReceived.count
         XCTAssertEqual(early, 1, "a second version has to wait")
         try await eventually("second version") { await harness.relay(0).eventsReceived.count == 2 }

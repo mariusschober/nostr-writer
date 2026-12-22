@@ -14,28 +14,34 @@ final class Harness {
     var drafts: PrivateDrafts
     let urls: [RelayURL]
 
-    init(relays names: [String] = ["one", "two"]) throws {
+    static let pace: DraftTiming = {
+        var pace = DraftTiming()
+        pace.quiet = .milliseconds(40); pace.betweenVersions = .milliseconds(200)
+        return pace
+    }()
+    private let pace: DraftTiming
+
+    init(relays names: [String] = ["one", "two"], pace: DraftTiming = Harness.pace) throws {
+        self.pace = pace
         folder = try DurableFolder(FileManager.default.temporaryDirectory.appending(path: "writer-nostr-\(UUID())"))
         urls = names.map(RelayURL.test)
         relays = Dictionary(uniqueKeysWithValues: urls.map { ($0, FakeRelay()) })
-        (vault, pool, publisher, drafts) = try Self.open(folder, keys, relays)
+        (vault, pool, publisher, drafts) = try Self.open(folder, keys, relays, pace)
     }
 
-    private static func open(_ folder: DurableFolder, _ keys: MemoryKeyStore, _ relays: [RelayURL: FakeRelay]) throws -> (NostrIdentityVault, RelayPool, NostrPublisher, PrivateDrafts) {
+    private static func open(_ folder: DurableFolder, _ keys: MemoryKeyStore, _ relays: [RelayURL: FakeRelay], _ pace: DraftTiming) throws -> (NostrIdentityVault, RelayPool, NostrPublisher, PrivateDrafts) {
         let vault = try NostrIdentityVault(folder: folder, keys: keys)
         let pool = RelayPool(transport: FakeTransport(relays: relays), timing: .fast)
         var timing = PublisherTiming()
         timing.firstRetry = .milliseconds(20); timing.longestRetry = .milliseconds(40); timing.attempts = 3
         let publisher = try NostrPublisher(folder: folder, vault: vault, pool: pool, timing: timing)
-        var pace = DraftTiming()
-        pace.quiet = .milliseconds(40); pace.betweenVersions = .milliseconds(200)
         return (vault, pool, publisher, try PrivateDrafts(folder: folder, vault: vault, publisher: publisher, pool: pool, timing: pace))
     }
 
     /// The process dies: nothing in memory survives, only files do.
     func relaunch() async throws {
         await publisher.suspend()
-        (vault, pool, publisher, drafts) = try Self.open(folder, keys, relays)
+        (vault, pool, publisher, drafts) = try Self.open(folder, keys, relays, pace)
     }
 
     func relay(_ index: Int) -> FakeRelay { relays[urls[index]]! }

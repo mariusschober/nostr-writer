@@ -11,7 +11,7 @@ final class NostrUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["NW_TEST_DEFAULTS"] = "com.mariusschober.nostrwriter.tests.\(UUID())"
         app.launchEnvironment["NW_TEST_APPEARANCE"] = appearance
-        app.launchArguments = ["-recordingChoice", "off"]
+        app.launchArguments = ["-recordingChoice", "off", "-ApplePersistenceIgnoreState", "YES"]
         app.launch()
         XCTAssertTrue(app.textViews["markdown-editor"].waitForExistence(timeout: 10))
         return app

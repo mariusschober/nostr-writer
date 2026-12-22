@@ -51,6 +51,47 @@ final class ShellTests: XCTestCase {
         XCTAssertGreaterThan(controller.editor.enclosingScrollView!.contentSize.width, 400)
     }
 
+    func testWindowOpensInTheMiddleOfTheScreen() throws {
+        _ = NSApplication.shared
+        let window = try XCTUnwrap(WriterWindowController(writerDocument: WriterDocument()).window)
+        let room = try XCTUnwrap(NSScreen.main ?? NSScreen.screens.first).visibleFrame
+        XCTAssertTrue(room.insetBy(dx: -1, dy: -1).contains(window.frame), "\(window.frame) in \(room)")
+        XCTAssertEqual(window.frame.midX, room.midX, accuracy: 2)
+    }
+
+    /// macOS brings windows back after a restart without `showWindow`.
+    func testAWindowBroughtBackAfterARestartAsksForConsentToo() throws {
+        _ = NSApplication.shared
+        let name = "com.mariusschober.nostrwriter.tests.\(UUID())"
+        setenv("NW_TEST_DEFAULTS", name, 1)
+        defer { unsetenv("NW_TEST_DEFAULTS"); UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
+        let document = WriterDocument()
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.windowControllers.first as? WriterWindowController)
+        defer { document.close() }
+        let window = try XCTUnwrap(controller.window)
+        window.orderFront(nil)
+        XCTAssertNil(window.attachedSheet)
+        controller.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: window))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        XCTAssertTrue(document.consent.hasChosen)
+        XCTAssertEqual(document.consent.choice, .off)
+    }
+
+    func testHeadingsOfAWindowsFileAreFound() throws {
+        let text = "# One\r\n\r\nWords\r\n\r\nTwo\r\n---\r\n\r\n```\r\n# not a heading\r\n```\r\n### Drei \u{E4}\r\n"
+        let source = try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: Data(text.utf8))
+        let items = EditorOutline.items(in: source)
+        XCTAssertEqual(items.map(\.title), ["One", "Two", "Drei \u{E4}"])
+        XCTAssertEqual(items.map(\.level), [1, 2, 3])
+        for item in items {
+            XCTAssertEqual(String(decoding: source.utf8[item.byteRange.lowerBound..<item.byteRange.upperBound], as: UTF8.self), item.title)
+        }
+    }
+
     func testSessionRejectsStaleAsyncCompletion() throws {
         let old = try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: Data("Old".utf8))
         let session = DocumentSession(snapshot: old)

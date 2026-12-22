@@ -34,10 +34,11 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     /// Cached product word count. The whole document is counted only on the
     /// coalesced presentation pass, never inside a keystroke.
     private var cachedWordCount = 0
-    /// Coalesces expensive, purely presentational work (Markdown emphasis,
-    /// outline parse, focus highlight, word count) so a keystroke in a long
-    /// document never blocks on a full-document scan.
-    private var presentationWork: DispatchWorkItem?
+    /// Counts words and reads headings away from the keyboard, so a keystroke
+    /// in a long document never waits for a look at the whole text.
+    private var presentationWork: Task<Void, Never>?
+    private var outline: [OutlineItem]?
+    private var showsFocusHighlight = false
 
     init(writerDocument: WriterDocument, dictationGate: DictationGate = .live) {
         self.writerDocument = writerDocument
@@ -76,8 +77,6 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         toolbar.delegate = self; toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = true; toolbar.autosavesConfiguration = true
         window.toolbar = toolbar; window.toolbarStyle = .unified
-        window.center()
-        window.contentView?.layoutSubtreeIfNeeded()
         // AppKit ignores minSize with Auto Layout. The content reaches under the
         // toolbar, so its own size is the size of the window.
         if let content = window.contentView {
@@ -86,7 +85,11 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
                 content.heightAnchor.constraint(greaterThanOrEqualToConstant: 520)
             ])
         }
-        window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: 1120, height: 760)), display: false)
+        let room = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.size ?? NSSize(width: 1120, height: 760)
+        window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: min(1120, room.width), height: min(760, room.height))), display: false)
+        window.contentView?.layoutSubtreeIfNeeded()
+        // Only now is the size final, so only now is there a middle.
+        window.center()
         applyPreferences()
         writerDocument.startRecordingIfConsented()
         // `@Published` announces the coming value, so read it a moment later.
@@ -95,20 +98,31 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     required init?(coder: NSCoder) { nil }
     deinit { NotificationCenter.default.removeObserver(self) }
 
-    func windowDidBecomeKey(_ notification: Notification) { writerDocument.lookForNewerDraft() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        writerDocument.lookForNewerDraft()
+        // A window that macOS brings back after a restart never passes `showWindow`.
+        DispatchQueue.main.async { [weak self] in self?.askForConsentIfNeeded() }
+    }
 
     func windowDidResignKey(_ notification: Notification) { chrome?.show(); writerDocument.checkpointForInterruption(.interruption) }
 
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
         window?.makeFirstResponder(editor)
-        if !writerDocument.consent.hasChosen { showRecordingConsent() }
+        askForConsentIfNeeded()
+    }
+
+    private func askForConsentIfNeeded() {
+        guard window?.isVisible == true, !writerDocument.consent.hasChosen else { return }
+        showRecordingConsent()
     }
 
     private func setupContent(_ window: NSWindow) {
         window.contentViewController = stage
         window.backgroundColor = WriterColor.paper
-        window.titlebarSeparatorStyle = .automatic
+        // Toolbar and page are one sheet of paper.
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         chrome = QuietChrome(window: window, strip: page.strip)
         stage.onMouseMove = { [weak self] in self?.chrome?.show() }
         editor.isRichText = false; editor.importsGraphics = false
@@ -238,6 +252,9 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
 
     private func applyFocusHighlight() {
+        // Clearing touches the whole text, so do it once and not on every key.
+        guard preferences.focusMode != .off || showsFocusHighlight else { return }
+        showsFocusHighlight = preferences.focusMode != .off
         EditorPresentation.applyFocusHighlight(to: editor, mode: preferences.focusMode)
     }
 
@@ -652,10 +669,16 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     /// Revision-bound outline. A heading click moves the caret; it never edits
     /// source and never reuses a stale parse of an older revision.
-    func rebuildOutlineMenu() {
-        guard let menu = outlineMenu, let snapshot = writerDocument.sessionSnapshot else { return }
+    private func showOutline(_ items: [OutlineItem]) {
+        guard let menu = outlineMenu, items != outline else { return }
+        let hasSameHeadings = outline.map { $0.count == items.count && zip($0, items).allSatisfy { $0.level == $1.level && $0.title == $1.title } } ?? false
+        outline = items
+        if hasSameHeadings {
+            // Only their places moved.
+            for (entry, item) in zip(menu.items.dropFirst(), items) { entry.representedObject = item.byteRange.lowerBound }
+            return
+        }
         while menu.items.count > 1 { menu.removeItem(at: menu.items.count - 1) }
-        let items = EditorOutline.items(in: snapshot)
         if items.isEmpty {
             let empty = NSMenuItem(title: "No headings", action: nil, keyEquivalent: "")
             empty.isEnabled = false
@@ -683,11 +706,15 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
         guard writerDocument.session?.snapshot.revision.next != nil else { return false }
-        guard let replacementString, let range = Range(affectedCharRange, in: textView.string) else {
-            return replacementString == nil
+        guard let replacementString else { return true }
+        let text = (textView.textStorage?.mutableString ?? NSMutableString(string: textView.string)) as NSString
+        guard text.canReplace(affectedCharRange) else { return false }
+        // A text of a million UTF-16 units is within both limits, so nearly
+        // every keystroke is settled by its length alone.
+        if text.length - affectedCharRange.length + replacementString.utf16.count > 1_000_000 {
+            let candidate = text.replacingCharacters(in: affectedCharRange, with: replacementString)
+            guard candidate.utf8.count <= 8 * 1024 * 1024 && candidate.unicodeScalars.count <= 1_000_000 else { return false }
         }
-        let candidate = textView.string.replacingCharacters(in: range, with: replacementString)
-        guard candidate.utf8.count <= 8 * 1024 * 1024 && candidate.unicodeScalars.count <= 1_000_000 else { return false }
         return gateway.shouldChange(in: affectedCharRange, replacement: replacementString)
     }
 
@@ -700,15 +727,25 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     /// Runs the expensive presentation work once, shortly after the last change.
     private func schedulePresentationRefresh() {
         presentationWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.runPresentationRefresh() }
-        presentationWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+        presentationWork = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+            guard let self, let source = self.writerDocument.sessionSnapshot else { return }
+            let facts = await Task.detached(priority: .userInitiated) { PageFacts(source) }.value
+            // A newer keystroke has its own turn coming.
+            guard !Task.isCancelled, self.writerDocument.sessionSnapshot?.revision == source.revision else { return }
+            self.show(facts)
+        }
     }
 
     private func runPresentationRefresh() {
-        cachedWordCount = editor.string.split(whereSeparator: \.isWhitespace).count
+        presentationWork?.cancel()
+        if let source = writerDocument.sessionSnapshot { show(PageFacts(source)) } else { refreshStatus() }
+    }
+
+    private func show(_ facts: PageFacts) {
+        cachedWordCount = facts.words
         applyFocusHighlight()
-        rebuildOutlineMenu()
+        showOutline(facts.outline)
         refreshStatus()
     }
 
@@ -736,5 +773,26 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         editor.string = String(decoding: writerDocument.sourceBytes, as: UTF8.self)
         editor.setSelectedRange(NSRange(location: min(selection.location, editor.string.utf16.count), length: 0))
         runPresentationRefresh()
+    }
+}
+
+/// What the status line and the headings menu say about one version of the text.
+private struct PageFacts: Sendable {
+    let words: Int
+    let outline: [OutlineItem]
+
+    init(_ source: SourceSnapshot) {
+        words = source.string.split(whereSeparator: \.isWhitespace).count
+        outline = EditorOutline.items(in: source)
+    }
+}
+
+private extension NSString {
+    /// Whether a range lies inside the text and cuts no character in half.
+    func canReplace(_ range: NSRange) -> Bool {
+        guard range.location != NSNotFound, range.location >= 0, range.length >= 0, NSMaxRange(range) <= length else { return false }
+        return [range.location, NSMaxRange(range)].allSatisfy { edge in
+            edge == 0 || edge == length || !(UTF16.isTrailSurrogate(character(at: edge)) && UTF16.isLeadSurrogate(character(at: edge - 1)))
+        }
     }
 }

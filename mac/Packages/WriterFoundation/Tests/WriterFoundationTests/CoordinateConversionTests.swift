@@ -322,4 +322,48 @@ final class CoordinateConversionTests: XCTestCase {
                 .errorDescription!.contains("9")
         )
     }
+
+    // MARK: - Counting eight bytes at a time
+
+    /// The fast lookup has to agree with reading scalar by scalar, wherever a
+    /// character falls within the eight bytes.
+    func testFastLookupAgreesWithReadingEveryScalar() throws {
+        let letters: [Unicode.Scalar] = ["a", " ", "\n", "\u{E9}", "\u{7FF}", "\u{800}", "\u{65E5}", "\u{FFFD}", "\u{1F58B}", "\u{10FFFF}", "\u{FEFF}"]
+        var random = SystemRandomNumberGenerator()
+        for length in 0..<120 {
+            var text = String.UnicodeScalarView()
+            for _ in 0..<length { text.append(Bool.random(using: &random) ? "x" : letters.randomElement(using: &random)!) }
+            let source = try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: Data(String(text).utf8))
+            var bytes = 0, units = 0, pairs = [0: 0]
+            for scalar in text {
+                bytes += SourceSnapshot.utf8Length(of: scalar); units += UTF16.width(scalar)
+                pairs[bytes] = units
+            }
+            XCTAssertEqual(source.utf16Count, units)
+            let back = Dictionary(uniqueKeysWithValues: pairs.map { ($1, $0) })
+            for offset in 0...bytes {
+                let found = try? source.nativeRange(for: ByteRange(lowerBound: offset, upperBound: offset)).location
+                XCTAssertEqual(found, pairs[offset], "byte \(offset) of \(String(text).debugDescription)")
+            }
+            for unit in 0...units {
+                let found = try? source.byteRange(for: NativeRange(location: unit, length: 0)).lowerBound
+                XCTAssertEqual(found, back[unit], "unit \(unit) of \(String(text).debugDescription)")
+            }
+        }
+    }
+
+    func testAnEditInABookIsQuick() throws {
+        let text = String(repeating: "The slow river carried \u{201E}every\u{201C} letter past the old mill. ", count: 10_000)
+        let source = try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: Data(text.utf8))
+        let middle = source.utf16Count / 2
+        let time = try ContinuousClock().measure {
+            for _ in 0..<20 {
+                let range = try source.byteRange(for: NativeRange(location: middle, length: 0))
+                _ = try EditCommand(id: UUID(), expectedRevision: source.revision, range: range, replacement: Data("x".utf8),
+                                    origin: .directNativeInput, undoGroup: UUID()).applying(to: source, completeness: .recordingOff)
+            }
+        }
+        print("PERFORMANCE bytes=\(source.byteCount) editInCoreMS=\(time / 20)")
+        XCTAssertLessThan(time / 20, .milliseconds(50))
+    }
 }

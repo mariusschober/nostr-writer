@@ -114,7 +114,11 @@ final class FocusCenter: ObservableObject {
         return nil
     }
 
-    func requestEnd() { send(.requestEnd) }
+    func requestEnd() {
+        send(.requestEnd)
+        // Starts the countdown now and not with the next full second.
+        tick()
+    }
     func cancelEnd() { send(.cancelPendingExit) }
 
     func resume() {
@@ -244,6 +248,7 @@ final class FocusCenter: ObservableObject {
             do { try system.protect(window) } catch {
                 _ = reducer.send(.recoverStaleSession)
                 system.release(); sound.stop()
+                defaults.removeObject(forKey: Self.intentKey)
                 return .problem(error.localizedDescription)
             }
         case .releaseShields, .restorePresentation: system.release()

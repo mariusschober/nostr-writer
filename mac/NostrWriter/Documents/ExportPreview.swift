@@ -234,8 +234,8 @@ private struct PagesView: NSViewRepresentable {
     let document: PDFDocument?
 
     func makeNSView(context: Context) -> PDFView {
-        let view = PDFView()
-        view.displayMode = .singlePageContinuous; view.autoScales = true
+        let view = PreviewPages()
+        view.displayMode = .singlePageContinuous
         view.backgroundColor = .underPageBackgroundColor
         view.setAccessibilityLabel("Page preview")
         PagesView.current = view
@@ -245,12 +245,36 @@ private struct PagesView: NSViewRepresentable {
         guard view.document !== document else { return }
         let index = view.currentPage.flatMap { view.document?.index(for: $0) }
         view.document = document
-        view.autoScales = true
+        view.needsLayout = true
         if let index, let document, let page = document.page(at: min(index, document.pageCount - 1)) { view.go(to: page) }
         PagesView.current = view
     }
     /// The thumbnails beside the pages follow and steer this view.
     static weak var current: PDFView?
+}
+
+/// Opens at the top of the first page, at a size like paper in the hand, and
+/// fits the pages to the window until the reader zooms.
+private final class PreviewPages: PDFView {
+    private var fittedScale: CGFloat?
+    private var hasShownTop = false
+
+    override func layout() {
+        super.layout()
+        guard document != nil, bounds.width > 100, scaleFactorForSizeToFit > 0 else { return }
+        let fitting = min(scaleFactorForSizeToFit, 1.35)
+        // A scale other than the last fitted one is the reader's own choice.
+        if fittedScale.map({ abs($0 - scaleFactor) < 0.001 }) ?? true, fittedScale != fitting {
+            scaleFactor = fitting
+            fittedScale = scaleFactor
+        }
+        guard !hasShownTop, let first = document?.page(at: 0) else { return }
+        hasShownTop = true
+        // After this pass, when the pages have their final places.
+        DispatchQueue.main.async { [weak self] in
+            self?.go(to: PDFDestination(page: first, at: NSPoint(x: 0, y: first.bounds(for: .cropBox).maxY)))
+        }
+    }
 }
 
 private struct PageList: NSViewRepresentable {

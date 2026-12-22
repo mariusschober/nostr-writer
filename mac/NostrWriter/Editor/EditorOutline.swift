@@ -23,12 +23,13 @@ struct EditorOutline {
         var scalarOffset = 0   // UTF-8 byte offset of the current line
         var inFence = false
         var fenceMarker: Character?
-        let text = source.string
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        // Lines are split as bytes: to a String, "\r\n" is one character and
+        // would hide every line break of a Windows file.
+        let lines = source.utf8.split(separator: 0x0A, omittingEmptySubsequences: false).map { bytes in
+            (text: String(decoding: bytes.last == 0x0D ? bytes.dropLast() : bytes, as: UTF8.self), length: bytes.count)
+        }
 
-        for (index, rawLine) in lines.enumerated() {
-            let line = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : String(rawLine)
-            let lineBytes = line.utf8.count + (rawLine.hasSuffix("\r") ? 1 : 0)
+        for (index, (line, lineBytes)) in lines.enumerated() {
             defer { scalarOffset += lineBytes + 1 /* newline */ }
 
             let trimmed = line.drop(while: { $0 == " " })
@@ -49,7 +50,7 @@ struct EditorOutline {
                 continue
             }
             // Setext heading: a non-empty line underlined by ===/---.
-            if index + 1 < lines.count, let next = lines[safe: index + 1] {
+            if index + 1 < lines.count, let next = lines[safe: index + 1]?.text {
                 let underline = next.trimmingCharacters(in: .whitespaces)
                 if !line.isEmpty, underline.allSatisfy({ $0 == "=" }) && !underline.isEmpty {
                     if let range = byteRange(of: line.trimmingCharacters(in: .whitespaces), in: line, lineStart: scalarOffset) {

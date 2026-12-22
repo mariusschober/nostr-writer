@@ -138,9 +138,10 @@ private struct HelpView: View {
             List(HelpTopic.allCases.filter { $0.matches(search) }, selection: $selection.topic) {
                 Label($0.title, systemImage: $0.symbol)
             }
-            .navigationSplitViewColumnWidth(min: 220, ideal: 240)
             .searchable(text: $search, placement: .sidebar, prompt: "Search Help")
             .overlay { if !HelpTopic.allCases.contains(where: { $0.matches(search) }) { ContentUnavailableView.search(text: search) } }
+            .frame(minWidth: 230)
+            .navigationSplitViewColumnWidth(min: 230, ideal: 250, max: 300)
         } detail: {
             if let topic = selection.topic {
                 ScrollView {

@@ -42,6 +42,10 @@ public struct SourceSnapshot: Hashable, Sendable {
     /// SHA-256 over `utf8`. Always exactly 32 bytes.
     public let digest: Data
 
+    /// Number of UTF-16 code units in the source. Counted once, because the
+    /// editor asks for it on every keystroke.
+    public let utf16Count: Int
+
     /// Creates a snapshot after strict UTF-8 validation and digest computation.
     ///
     /// Throws ``SourceSnapshotError/invalidUTF8(byteOffset:)`` if the bytes are
@@ -57,6 +61,7 @@ public struct SourceSnapshot: Hashable, Sendable {
         // Data slices may retain a nonzero startIndex; protocol offsets start at zero.
         self.utf8 = Data(utf8)
         self.digest = SourceSnapshot.sha256(utf8)
+        self.utf16Count = utf8.withUnsafeBytes { SourceSnapshot.utf16Count(in: $0, before: $0.count) }
     }
 
     // MARK: - Digests
@@ -81,15 +86,6 @@ public struct SourceSnapshot: Hashable, Sendable {
 
     /// Number of Unicode scalars in the source.
     public var scalarCount: Int { string.unicodeScalars.count }
-
-    /// Number of UTF-16 code units in the source.
-    public var utf16Count: Int {
-        var total = 0
-        for scalar in string.unicodeScalars {
-            total += SourceSnapshot.utf16Length(of: scalar)
-        }
-        return total
-    }
 
     /// The source text decoded from the exact stored bytes.
     ///
@@ -163,6 +159,11 @@ public struct SourceSnapshot: Hashable, Sendable {
             }
 
             while index < count {
+                // Most writing is plain ASCII, so look at eight bytes at once.
+                if index + 8 <= count, raw.loadUnaligned(fromByteOffset: index, as: UInt64.self) & SourceSnapshot.highBits == 0 {
+                    index += 8
+                    continue
+                }
                 let lead = bytes[index]
                 if lead < 0x80 {
                     index += 1
@@ -227,38 +228,61 @@ public struct SourceSnapshot: Hashable, Sendable {
         return 4
     }
 
-    /// UTF-16 encoding length of a scalar, in code units.
-    static func utf16Length(of scalar: Unicode.Scalar) -> Int {
-        scalar.value > 0xFFFF ? 2 : 1
+    // MARK: - Boundary lookup
+
+    // These read the validated bytes directly. In valid UTF-8 every scalar has
+    // exactly one lead byte, and only a lead byte of 0xF0 or more stands for
+    // two UTF-16 units. Eight bytes are counted at a time, so a book costs a
+    // fraction of a millisecond.
+
+    private static let highBits: UInt64 = 0x8080_8080_8080_8080
+
+    private static func isContinuation(_ byte: UInt8) -> Bool { byte & 0xC0 == 0x80 }
+
+    /// UTF-16 units begun by the lead bytes among eight bytes, in any order.
+    private static func utf16Units(in word: UInt64) -> Int {
+        let continuations = word & ~(word << 1) & highBits
+        let fourByteLeads = word & (word << 1) & (word << 2) & (word << 3) & highBits
+        return 8 - continuations.nonzeroBitCount + fourByteLeads.nonzeroBitCount
     }
 
-    // MARK: - Private boundary lookup
+    private static func utf16Units(of byte: UInt8) -> Int { isContinuation(byte) ? 0 : byte >= 0xF0 ? 2 : 1 }
+
+    private static func utf16Count(in bytes: UnsafeRawBufferPointer, before end: Int) -> Int {
+        var index = 0, total = 0
+        while index + 8 <= end {
+            total += utf16Units(in: bytes.loadUnaligned(fromByteOffset: index, as: UInt64.self))
+            index += 8
+        }
+        while index < end { total += utf16Units(of: bytes[index]); index += 1 }
+        return total
+    }
 
     /// UTF-16 offset for an exact UTF-8 scalar boundary, or `nil` if unaligned.
     private func utf16Offset(atUTF8Boundary target: Int) -> Int? {
-        if target == 0 { return 0 }
-        var utf8Offset = 0
-        var utf16Offset = 0
-        for scalar in string.unicodeScalars {
-            utf8Offset += SourceSnapshot.utf8Length(of: scalar)
-            utf16Offset += SourceSnapshot.utf16Length(of: scalar)
-            if utf8Offset == target { return utf16Offset }
-            if utf8Offset > target { return nil }
+        utf8.withUnsafeBytes { bytes in
+            guard target >= 0, target <= bytes.count, target == bytes.count || !SourceSnapshot.isContinuation(bytes[target]) else { return nil }
+            return SourceSnapshot.utf16Count(in: bytes, before: target)
         }
-        return nil
     }
 
     /// UTF-8 offset for an exact UTF-16 scalar boundary, or `nil` if unaligned.
     private func utf8Offset(atUTF16Boundary target: Int) -> Int? {
-        if target == 0 { return 0 }
-        var utf8Offset = 0
-        var utf16Offset = 0
-        for scalar in string.unicodeScalars {
-            utf8Offset += SourceSnapshot.utf8Length(of: scalar)
-            utf16Offset += SourceSnapshot.utf16Length(of: scalar)
-            if utf16Offset == target { return utf8Offset }
-            if utf16Offset > target { return nil }
+        utf8.withUnsafeBytes { bytes in
+            var index = 0, passed = 0
+            while index + 8 <= bytes.count {
+                let units = SourceSnapshot.utf16Units(in: bytes.loadUnaligned(fromByteOffset: index, as: UInt64.self))
+                guard passed + units < target else { break }
+                passed += units
+                index += 8
+            }
+            while index < bytes.count {
+                let units = SourceSnapshot.utf16Units(of: bytes[index])
+                if units > 0, passed >= target { return passed == target ? index : nil }
+                passed += units
+                index += 1
+            }
+            return passed == target ? index : nil
         }
-        return nil
     }
 }

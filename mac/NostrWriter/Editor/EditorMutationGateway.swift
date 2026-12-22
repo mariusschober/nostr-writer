@@ -136,7 +136,7 @@ final class EditorMutationGateway {
         guard !isReconciling, let editor, let snapshot = document.sessionSnapshot else { return }
         // Intermediate input-method composition is not a committed edit.
         if editor.hasMarkedText() { return }
-        let live = Data(editor.string.utf8)
+        let live = Self.bytes(of: editor)
         if live == snapshot.utf8 { pending = nil; return }
 
         // A predicted range is only usable when applying it reproduces the live
@@ -182,7 +182,15 @@ final class EditorMutationGateway {
         guard let editor, let snapshot = document.sessionSnapshot else { return }
         pending = nil
         unmappedOrigin = nil
-        reconcileWithWholeDocument(live: Data(editor.string.utf8), snapshot: snapshot, cause: origin)
+        reconcileWithWholeDocument(live: Self.bytes(of: editor), snapshot: snapshot, cause: origin)
+    }
+
+    /// The text view's string is not stored as UTF-8. Converting it once is far
+    /// quicker than reading it byte by byte through the bridge.
+    private static func bytes(of editor: MarkdownTextView) -> Data {
+        var text = editor.string
+        text.makeContiguousUTF8()
+        return Data(text.utf8)
     }
 
     private func reconcileWithWholeDocument(live: Data, snapshot: SourceSnapshot, cause: EditOrigin?) {

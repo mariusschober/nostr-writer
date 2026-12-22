@@ -205,8 +205,15 @@ public actor PrivateDrafts {
         let due = max(earliest, .now + timing.quiet)
         timers[id] = Task { [weak self] in
             guard (try? await Task.sleep(until: due, clock: .continuous)) != nil else { return }
-            await self?.sendPending(id)
+            await self?.timerFired(id)
         }
+    }
+
+    /// From here on the version is on its way: typing on must not cancel it.
+    private func timerFired(_ id: UUID) async {
+        guard !Task.isCancelled else { return }
+        timers[id] = nil
+        await sendPending(id)
     }
 
     /// Save Draft, closing and publishing don't wait for the timer.
@@ -235,6 +242,11 @@ public actor PrivateDrafts {
         guard let identity = await vault.identity(next.identityID) else { throw NostrKeyAccessError.missing }
         let author = try identity.publicKey
         let createdAt = try Clock.next(after: records[index].lastCreatedAt, now: Clock.now())
+        // What is typed while this version is on its way waits its turn as well.
+        let previouslySent = lastSent[id]
+        lastSent[id] = .now
+        var isKept = false
+        defer { if !isKept { lastSent[id] = previouslySent } }
         let inner = UnsignedEvent(author: author, createdAt: createdAt, kind: 30023, tags: next.metadata.tags,
                                   content: String(decoding: next.source.utf8, as: UTF8.self))
         let encrypted = try await vault.encryptToSelf(inner.json, as: next.identityID)
@@ -248,7 +260,7 @@ public actor PrivateDrafts {
         try commit(record)
         let item = try await publisher.enqueue(.draft, event: event, title: next.metadata.title, source: next.source,
                                                identityID: next.identityID, identifier: record.identifier, relays: relays)
-        lastSent[id] = .now
+        isKept = true
         // The newest version is durable now, so older ones no longer matter.
         for older in await publisher.all where older.purpose == .draft && older.identifier == record.identifier && older.id != item.id {
             try? await publisher.remove(older.id)

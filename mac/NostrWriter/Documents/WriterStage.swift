@@ -33,7 +33,8 @@ final class WritingPage: NSViewController {
         let foot = NSStackView(views: [warning, strip])
         foot.orientation = .vertical; foot.alignment = .leading; foot.spacing = 2
         for item in [scroll, placeholder, foot] { item.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(item) }
-        let scrollTop = scroll.topAnchor.constraint(equalTo: view.topAnchor)
+        // Text ends below the toolbar, which has no background of its own.
+        let scrollTop = scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
         let leading = placeholder.leadingAnchor.constraint(equalTo: scroll.leadingAnchor), top = placeholder.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
         self.scrollTop = scrollTop; placeholderLeading = leading; placeholderTop = top
         NSLayoutConstraint.activate([
@@ -68,7 +69,7 @@ final class WritingPage: NSViewController {
                 new.leadingAnchor.constraint(equalTo: view.leadingAnchor), new.trailingAnchor.constraint(equalTo: view.trailingAnchor)
             ])
             scrollTop = scroll.topAnchor.constraint(equalTo: new.bottomAnchor)
-        } else { scrollTop = scroll.topAnchor.constraint(equalTo: view.topAnchor) }
+        } else { scrollTop = scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor) }
         scrollTop?.isActive = true
         editor.onInsetChange?(editor.textContainerInset)
     }
