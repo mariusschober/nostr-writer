@@ -8,25 +8,23 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     let writerDocument: WriterDocument
     let editor = MarkdownTextView(usingTextLayoutManager: true)
     let gateway: EditorMutationGateway
-    private let split = NSSplitView()
-    private let sidebar: NSHostingView<WriterLibrarySidebar>
-    private let inspectorHosting: NSHostingView<EditorInspectorView>
+    private let stage: WriterStage
+    private let page: WritingPage
+    private let styler = MarkdownStyler()
+    private var chrome: QuietChrome?
     private let inspectorModel = EditorInspectorModel()
     private let wordCount = NSTextField(labelWithString: "0 words")
-    private let recoveryWarning = NSTextField(labelWithString: "")
     private let reviewDraft = NSButton(title: "Newer Draft on Relays…", target: nil, action: nil)
     private(set) var preview: ExportPreviewController?
     private var nostrPresenter: NostrPresenter?
     private let retryRecovery = NSButton(title: "Retry Recovery", target: nil, action: nil)
     private let reviewChanges = NSButton(title: "Review Changes", target: nil, action: nil)
     private let history = NSTextField(labelWithString: "Recording off")
-    private let placeholder = NSTextField(labelWithString: "Write what you think.")
+    private let headings = NSPopUpButton(frame: .zero, pullsDown: true)
     private let preferences = WritePreferences()
-    private var inspectorVisible = false
     private var isChromeHidden = false
-    private var splitTop: NSLayoutConstraint?
-    private var focusBar: NSView?
-    private var beforeFocus: (chromeHidden: Bool, inspector: Bool)?
+    private var beforeFocus: (chromeHidden: Bool, sidebar: Bool, inspector: Bool)?
+    private var sidebarBeforeHiding = false
     private var focusNotice: AnyCancellable?
     private var focus: FocusCenter? { writerDocument.focus }
     private weak var outlineMenu: NSMenu?
@@ -47,10 +45,15 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         self.gateway = EditorMutationGateway(document: writerDocument)
         let library = (NSApp.delegate as? AppDelegate)?.libraryModel
             ?? WriterLibraryModel(recovery: writerDocument.recoveryLibrary ?? RecoveryLibrary())
-        self.sidebar = NSHostingView(rootView: WriterLibrarySidebar(model: library, nostr: writerDocument.nostr ?? NostrCenter()))
-        self.inspectorHosting = NSHostingView(rootView: EditorInspectorView(model: inspectorModel))
+        let sidebar = NSHostingController(rootView: WriterLibrarySidebar(model: library, nostr: writerDocument.nostr ?? NostrCenter()))
+        let inspector = NSHostingController(rootView: EditorInspectorView(model: inspectorModel))
+        sidebar.sizingOptions = []; inspector.sizingOptions = []
+        sidebar.view.setAccessibilityLabel("Document sidebar")
+        inspector.view.setAccessibilityLabel("Passage inspector")
+        page = WritingPage(editor: editor)
+        stage = WriterStage(page: page, sidebar: sidebar, inspector: inspector)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 760),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.title = "Untitled"
         window.tabbingMode = .preferred
@@ -71,16 +74,16 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         window.initialFirstResponder = editor
         let toolbar = NSToolbar(identifier: "WriterToolbar")
         toolbar.delegate = self; toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = true; toolbar.autosavesConfiguration = true
         window.toolbar = toolbar; window.toolbarStyle = .unified
         window.center()
         window.contentView?.layoutSubtreeIfNeeded()
-        // AppKit ignores minSize with Auto Layout. Constrain the content to the
-        // required outer frame after accounting for the actual native toolbar.
-        let chromeHeight = window.frame.height - window.contentLayoutRect.height
+        // AppKit ignores minSize with Auto Layout. The content reaches under the
+        // toolbar, so its own size is the size of the window.
         if let content = window.contentView {
             NSLayoutConstraint.activate([
                 content.widthAnchor.constraint(greaterThanOrEqualToConstant: 760),
-                content.heightAnchor.constraint(greaterThanOrEqualToConstant: 520 - chromeHeight)
+                content.heightAnchor.constraint(greaterThanOrEqualToConstant: 520)
             ])
         }
         window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: 1120, height: 760)), display: false)
@@ -94,7 +97,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     func windowDidBecomeKey(_ notification: Notification) { writerDocument.lookForNewerDraft() }
 
-    func windowDidResignKey(_ notification: Notification) { writerDocument.checkpointForInterruption(.interruption) }
+    func windowDidResignKey(_ notification: Notification) { chrome?.show(); writerDocument.checkpointForInterruption(.interruption) }
 
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
@@ -103,31 +106,19 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
 
     private func setupContent(_ window: NSWindow) {
-        let root = NSView(); window.contentView = root
-        split.isVertical = true; split.dividerStyle = .thin
-        split.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(split)
-        sidebar.setAccessibilityLabel("Document sidebar")
-        sidebar.frame = NSRect(x: 0, y: 0, width: 232, height: 700)
-        split.addArrangedSubview(sidebar)
-        let writing = NSView(); writing.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        split.addArrangedSubview(writing)
-        inspectorHosting.setAccessibilityLabel("Passage inspector")
-        inspectorHosting.isHidden = true
-        split.addArrangedSubview(inspectorHosting)
-        let scroll = NSScrollView(); scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
-        scroll.drawsBackground = false; scroll.translatesAutoresizingMaskIntoConstraints = false
+        window.contentViewController = stage
+        window.backgroundColor = WriterColor.paper
+        window.titlebarSeparatorStyle = .automatic
+        chrome = QuietChrome(window: window, strip: page.strip)
+        stage.onMouseMove = { [weak self] in self?.chrome?.show() }
         editor.isRichText = false; editor.importsGraphics = false
         editor.allowsUndo = true; editor.isVerticallyResizable = true; editor.isHorizontallyResizable = false
         editor.autoresizingMask = [.width]; editor.minSize = NSSize(width: 0, height: 0)
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         editor.textContainer?.widthTracksTextView = true
-        editor.textContainer?.containerSize = NSSize(width: 720, height: CGFloat.greatestFiniteMagnitude)
-        editor.font = .monospacedSystemFont(ofSize: 18, weight: .regular)
-        editor.textColor = .textColor; editor.backgroundColor = .textBackgroundColor
-        editor.textContainerInset = NSSize(width: 40, height: 32)
-        let paragraph = NSMutableParagraphStyle(); paragraph.lineSpacing = 9
-        editor.defaultParagraphStyle = paragraph
+        editor.textContainer?.lineFragmentPadding = 0
+        editor.textColor = WriterColor.ink; editor.backgroundColor = WriterColor.paper
+        editor.insertionPointColor = WriterColor.caret
         editor.isContinuousSpellCheckingEnabled = true
         editor.isGrammarCheckingEnabled = true
         editor.isAutomaticSpellingCorrectionEnabled = false
@@ -142,55 +133,27 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         // Bytes were validated on import. The decoding initializer preserves an
         // initial U+FEFF rather than treating the UTF-8 BOM as a removable marker.
         editor.string = String(decoding: writerDocument.sourceBytes, as: UTF8.self)
+        editor.textStorage?.delegate = styler
         editor.delegate = self
         editor.onEscape = { [weak self] in self?.exitFocusIfNeeded() ?? false }
         editor.onRefusedCopy = { [weak self] in self?.focus?.explain(.copy) }
         gateway.onRefusal = { [weak self] in self?.focus?.explain(.externalInsertion) }
-        scroll.documentView = editor; writing.addSubview(scroll)
-        placeholder.font = .monospacedSystemFont(ofSize: 18, weight: .regular)
-        placeholder.textColor = .placeholderTextColor
-        placeholder.translatesAutoresizingMaskIntoConstraints = false
-        placeholder.setAccessibilityElement(false)
-        writing.addSubview(placeholder)
         retryRecovery.target = writerDocument; retryRecovery.action = #selector(WriterDocument.retryRecovery(_:))
         retryRecovery.bezelStyle = .inline; retryRecovery.isHidden = true
         reviewChanges.target = self; reviewChanges.action = #selector(reviewExternalChanges(_:))
         reviewChanges.bezelStyle = .inline; reviewChanges.isHidden = true
         reviewDraft.target = writerDocument; reviewDraft.action = #selector(WriterDocument.reviewNewerDraft(_:))
         reviewDraft.bezelStyle = .inline; reviewDraft.isHidden = true
-        let status = NSStackView(views: [wordCount, NSView(), reviewDraft, reviewChanges, retryRecovery, history])
-        status.orientation = .horizontal; status.spacing = 16; status.translatesAutoresizingMaskIntoConstraints = false
-        wordCount.font = .systemFont(ofSize: 12); wordCount.textColor = .secondaryLabelColor
-        history.font = .systemFont(ofSize: 12); history.textColor = .secondaryLabelColor
-        root.addSubview(status)
-        recoveryWarning.translatesAutoresizingMaskIntoConstraints = false
-        recoveryWarning.font = .systemFont(ofSize: 11)
-        recoveryWarning.textColor = .secondaryLabelColor
-        recoveryWarning.setAccessibilityIdentifier("recovery-warning")
-        root.addSubview(recoveryWarning)
-        let splitTop = split.topAnchor.constraint(equalTo: root.topAnchor)
-        self.splitTop = splitTop
-        NSLayoutConstraint.activate([
-            split.leadingAnchor.constraint(equalTo: root.leadingAnchor), split.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            splitTop, split.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -8),
-            status.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
-            status.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
-            status.bottomAnchor.constraint(equalTo: recoveryWarning.topAnchor, constant: -2), status.heightAnchor.constraint(equalToConstant: 20),
-            recoveryWarning.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
-            recoveryWarning.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
-            recoveryWarning.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -6),
-            sidebar.widthAnchor.constraint(greaterThanOrEqualToConstant: 180), sidebar.widthAnchor.constraint(lessThanOrEqualToConstant: 300),
-            inspectorHosting.widthAnchor.constraint(greaterThanOrEqualToConstant: 240),
-            inspectorHosting.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
-            scroll.leadingAnchor.constraint(equalTo: writing.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: writing.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: writing.topAnchor), scroll.bottomAnchor.constraint(equalTo: writing.bottomAnchor),
-            placeholder.leadingAnchor.constraint(equalTo: writing.leadingAnchor, constant: 45),
-            placeholder.topAnchor.constraint(equalTo: writing.topAnchor, constant: 32)
-        ])
-        split.setPosition(232, ofDividerAt: 0)
-        let preferredSidebar = sidebar.widthAnchor.constraint(equalToConstant: 232)
-        preferredSidebar.priority = .defaultHigh
-        preferredSidebar.isActive = true
+        headings.isBordered = false; headings.controlSize = .small
+        let header = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        header.image = NSImage(systemSymbolName: "list.bullet.indent", accessibilityDescription: "Headings")
+        headings.menu?.addItem(header)
+        headings.toolTip = "Headings"; headings.setAccessibilityLabel("Headings")
+        outlineMenu = headings.menu
+        for label in [wordCount, history] { label.font = .systemFont(ofSize: 11); label.textColor = .secondaryLabelColor }
+        wordCount.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        let space = NSView(); space.setContentHuggingPriority(.init(1), for: .horizontal)
+        page.strip.setViews([wordCount, space, reviewDraft, reviewChanges, retryRecovery, history, headings], in: .leading)
         // One synchronous pass so the first paint has emphasis, outline and a
         // word count; later edits coalesce through `schedulePresentationRefresh`.
         runPresentationRefresh()
@@ -253,32 +216,25 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     func textDidChange(_ notification: Notification) {
         gateway.didChange()
-        refreshStatus()
+        page.placeholder.isHidden = !editor.string.isEmpty
+        chrome?.typing()
         schedulePresentationRefresh()
     }
 
     // MARK: - Presentation
 
     private func applyPreferences() {
-        editor.font = preferences.fontChoice.font(ofSize: CGFloat(preferences.fontSize))
-        let paragraph = NSMutableParagraphStyle(); paragraph.lineSpacing = CGFloat(preferences.fontSize) * 0.5
-        editor.defaultParagraphStyle = paragraph
-        placeholder.font = editor.font
-        applyMeasure()
+        let font = preferences.fontChoice.font(ofSize: CGFloat(preferences.fontSize))
+        styler.use(font)
+        editor.font = font
+        editor.defaultParagraphStyle = styler.paragraphStyle
+        editor.typingAttributes = [.font: font, .foregroundColor: WriterColor.ink, .paragraphStyle: styler.paragraphStyle]
+        if let storage = editor.textStorage { styler.restyle(storage) }
+        page.placeholder.font = font
+        // An average letter, so that every typeface gives the same number per line.
+        let sample = "the quick brown fox jumps over the lazy dog"
+        editor.columnWidth = (CGFloat(preferences.measure) * sample.size(withAttributes: [.font: font]).width / CGFloat(sample.count)).rounded()
         applyFocusHighlight()
-    }
-
-    /// Centers the preferred character measure while preserving a generous
-    /// horizontal margin. It adapts as side panels consume space and never
-    /// forces clipping at the minimum window size.
-    private func applyMeasure() {
-        guard let scroll = editor.enclosingScrollView else { return }
-        let available = max(240, scroll.contentSize.width)
-        let characterWidth = editor.font?.maximumAdvancement.width ?? 10
-        let desired = CGFloat(preferences.measure) * characterWidth + editor.textContainerInset.width * 2
-        let width = min(max(desired, available - 56), available)
-        editor.textContainer?.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
-        editor.textContainer?.lineFragmentPadding = 0
     }
 
     private func applyFocusHighlight() {
@@ -301,14 +257,14 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
 
     private func setChromeHidden(_ hidden: Bool) {
+        guard hidden != isChromeHidden else { return }
         isChromeHidden = hidden
         window?.toolbar?.isVisible = !hidden
-        sidebar.isHidden = hidden
-        split.adjustSubviews()
+        if hidden { sidebarBeforeHiding = stage.showsSidebar; stage.showsSidebar = false }
+        else { stage.showsSidebar = sidebarBeforeHiding }
     }
 
-    /// Focus mode uses a background highlight on the active sentence or
-    /// paragraph; it never dims text below accessibility contrast.
+    /// Keeps the line being written at the same height.
     private func typewriterScroll() {
         guard let scroll = editor.enclosingScrollView else { return }
         let screenRect = editor.firstRect(forCharacterRange: editor.selectedRange(), actualRange: nil)
@@ -350,13 +306,16 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         retryRecovery.isHidden = !recoveryFailed
         reviewChanges.isHidden = writerDocument.fileLifecycle.conflict == nil
         retryRecovery.toolTip = writerDocument.recovery?.message
-        recoveryWarning.stringValue = writerDocument.fileLifecycle.issue ?? (recoveryFailed
+        let warning = writerDocument.fileLifecycle.issue ?? (recoveryFailed
             ? "Recovery unavailable. Save your document to a file; your text is still editable."
             : focus?.isRunning == true ? "" : focus?.notice ?? "")
-        recoveryWarning.toolTip = writerDocument.recovery?.message
+        page.showWarning(warning)
+        page.warning.toolTip = writerDocument.recovery?.message
+        // What needs the author is never hidden.
+        if !warning.isEmpty || writerDocument.saveFailed || writerDocument.fileLifecycle.conflict != nil { chrome?.show() }
         let willPopulate = recordingStatusText
         history.stringValue = willPopulate
-        placeholder.isHidden = !editor.string.isEmpty
+        page.placeholder.isHidden = !editor.string.isEmpty
         refreshInspector()
         preview?.model.sourceChanged(to: writerDocument.sessionSnapshot)
     }
@@ -395,6 +354,9 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
             inspectorModel.recordingDetail = "Detail is not continuous (\(reason)). Your writing is unchanged."
         }
         inspectorModel.notice = writerDocument.historyError ?? ""
+        let state = writerDocument.recordingState
+        inspectorModel.isPaused = state == .paused
+        inspectorModel.canPause = state == .paused || state == .observing
         inspectorModel.dictation = dictationStatusText
         inspectorModel.annotations = writerDocument.annotations.map { annotation in
             let kind = annotation.kind.rawValue.capitalized
@@ -442,22 +404,16 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     /// Clears the desk: only the text, and one line above it.
     func prepareForFocus() {
-        guard beforeFocus == nil, let focus, let root = window?.contentView else { return }
+        guard beforeFocus == nil, let focus else { return }
         closePreview()
         dictation.stop()
-        beforeFocus = (isChromeHidden, inspectorVisible)
-        inspectorVisible = false; inspectorHosting.isHidden = true
+        beforeFocus = (isChromeHidden, stage.showsSidebar, stage.showsInspector)
+        stage.showsInspector = false; stage.showsSidebar = false
         setChromeHidden(true)
         let bar = NSHostingView(rootView: FocusBar(center: focus, sound: focus.sound))
         bar.sizingOptions = []
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(bar)
-        NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: root.topAnchor), bar.heightAnchor.constraint(equalToConstant: 46),
-            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor), bar.trailingAnchor.constraint(equalTo: root.trailingAnchor)
-        ])
-        splitTop?.constant = 46
-        focusBar = bar
+        page.showBar(bar)
+        chrome?.show()
         window?.makeFirstResponder(editor)
     }
 
@@ -465,10 +421,9 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         applyFocusRules(WriterFoundation.FocusState())
         guard let before = beforeFocus else { return }
         beforeFocus = nil
-        focusBar?.removeFromSuperview(); focusBar = nil
-        splitTop?.constant = 0
-        inspectorVisible = before.inspector; inspectorHosting.isHidden = !before.inspector
+        page.showBar(nil)
         setChromeHidden(before.chromeHidden)
+        stage.showsInspector = before.inspector; stage.showsSidebar = before.sidebar
         refreshStatus()
         window?.makeFirstResponder(editor)
     }
@@ -490,13 +445,14 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     // MARK: - Commands
 
-    @objc func toggleSidebar(_ sender: Any?) { sidebar.isHidden.toggle(); split.adjustSubviews() }
+    @objc func toggleSidebar(_ sender: Any?) {
+        stage.showsSidebar.toggle()
+        ApplicationEnvironment.defaults.set(stage.showsSidebar, forKey: "showsLibrary")
+    }
 
     @objc func toggleInspector(_ sender: Any?) {
-        inspectorVisible.toggle()
-        inspectorHosting.isHidden = !inspectorVisible
-        split.adjustSubviews()
-        if inspectorVisible { window?.makeFirstResponder(editor) }
+        stage.showsInspector.toggle()
+        if stage.showsInspector { window?.makeFirstResponder(editor) }
         refreshStatus()
     }
 
@@ -526,9 +482,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
 
     @objc func showPassageInspector(_ sender: Any?) {
-        inspectorVisible = true
-        inspectorHosting.isHidden = false
-        split.adjustSubviews()
+        stage.showsInspector = true
         inspectorModel.notice = "Select a passage, choose a category, describe the source, then mark it."
         refreshStatus()
     }
@@ -646,12 +600,10 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     // MARK: - Toolbar
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.init("sidebar"), .init("outline"), .flexibleSpace, .init("formatting"), .init("dictation"),
-         .init("focus"), .init("inspector"), .init("preview"), .init("publish")]
+        toolbarDefaultItemIdentifiers(toolbar) + [.init("formatting"), .init("dictation"), .init("inspector"), .space]
     }
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.init("sidebar"), .init("outline"), .flexibleSpace, .init("formatting"), .init("dictation"),
-         .init("focus"), .init("inspector"), .init("preview"), .init("publish")]
+        [.init("sidebar"), .flexibleSpace, .init("focus"), .init("preview"), .init("publish")]
     }
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         let item = NSToolbarItem(itemIdentifier: identifier)
@@ -678,16 +630,6 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
                 entry.representedObject = formatting.rawValue; entry.target = self
                 button.menu?.addItem(entry)
             }
-            item.view = button
-        case "outline":
-            details = ("Headings", "list.bullet.indent")
-            let button = NSPopUpButton(frame: .zero, pullsDown: true)
-            button.bezelStyle = .texturedRounded
-            let header = NSMenuItem(title: "Headings", action: nil, keyEquivalent: "")
-            header.image = NSImage(systemSymbolName: "list.bullet.indent", accessibilityDescription: "Headings")
-            button.menu?.addItem(header)
-            outlineMenu = button.menu
-            rebuildOutlineMenu()
             item.view = button
         case "preview": details = ("Preview and Export", "doc.richtext"); item.target = self; item.action = #selector(togglePreview(_:))
         case "publish":
@@ -750,6 +692,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
+        if preferences.focusMode != .off { applyFocusHighlight() }
         if preferences.typewriterScrolling, editor.window?.firstResponder == editor { typewriterScroll() }
         updateInspectorSelection()
     }
@@ -764,7 +707,6 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     private func runPresentationRefresh() {
         cachedWordCount = editor.string.split(whereSeparator: \.isWhitespace).count
-        EditorPresentation.applySyntaxEmphasis(to: editor)
         applyFocusHighlight()
         rebuildOutlineMenu()
         refreshStatus()

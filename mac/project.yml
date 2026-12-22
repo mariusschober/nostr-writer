@@ -41,13 +41,14 @@ targets:
     settings:
       base:
         PRODUCT_NAME: NostrWriter
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   NostrWriterTests:
     type: bundle.unit-test
     platform: macOS
     sources:
       - path: NostrWriterTests
       - path: NostrWriter
-        excludes: [Application/AppMain.swift, Info.plist, NostrWriter.entitlements]
+        excludes: [Application/AppMain.swift, Resources, Info.plist, NostrWriter.entitlements]
     dependencies:
       - package: WriterFoundation
       # The unit tests compile the application sources and the ShellTests,

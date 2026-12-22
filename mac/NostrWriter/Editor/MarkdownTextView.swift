@@ -39,6 +39,22 @@ final class MarkdownTextView: NSTextView {
     /// Off while a session keeps text from outside away.
     var allowsServices = true
     var onRefusedCopy: (() -> Void)?
+
+    /// Width of the text column. The rest of the window is margin.
+    var columnWidth: CGFloat = 720 { didSet { centreColumn() } }
+    var onInsetChange: ((NSSize) -> Void)?
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        centreColumn()
+    }
+
+    private func centreColumn() {
+        let inset = NSSize(width: max(28, ((frame.width - columnWidth) / 2).rounded()), height: 56)
+        guard inset != textContainerInset else { return }
+        textContainerInset = inset
+        onInsetChange?(inset)
+    }
     private(set) var pendingDelivery: Delivery = .unknown
     /// Exact bytes captured by an in-app copy/cut, used to prove an internal
     /// paste carries a real source payload rather than merely identical text.

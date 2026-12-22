@@ -287,15 +287,14 @@ struct WriterLibrarySidebar: View {
     @ObservedObject var nostr: NostrCenter
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Button { NSDocumentController.shared.newDocument(nil) } label: { Label("New", systemImage: "square.and.pencil") }
-                Button { NSDocumentController.shared.openDocument(nil) } label: { Label("Open", systemImage: "folder") }
-                Button { model.chooseFolder() } label: { Image(systemName: "folder.badge.plus") }
-                    .help("Add Library Folder").accessibilityLabel("Add Library Folder")
-            }.buttonStyle(.borderless).padding(12)
-            TextField("Search documents", text: $model.query).textFieldStyle(.roundedBorder)
-                .padding(.horizontal, 12).padding(.bottom, 8)
-                .help("Search recent filenames and current locally stored text. Private writing history is not searched.")
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField("Search documents", text: $model.query).textFieldStyle(.plain)
+                    .help("Search recent filenames and current locally stored text. Private writing history is not searched.")
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(.quaternary.opacity(0.6), in: .capsule)
+            .padding(.horizontal, 12).padding(.vertical, 8)
             List {
                 if model.query.isEmpty, !model.openDocuments.isEmpty {
                     Section("Open") {
@@ -338,11 +337,17 @@ struct WriterLibrarySidebar: View {
                                 Button { model.openFolderEntry(entry, folderID: folder.id) } label: { Label(entry.relativePath, systemImage: "doc.text") }
                             }
                             if let notice = folder.notice { Text(notice).font(.caption).foregroundStyle(.secondary) }
+                        } header: {
                             HStack {
-                                Button("Locate…") { model.chooseFolder(replacing: folder.id) }
-                                Button("Remove") { model.removeFolder(folder) }
-                            }.font(.caption)
-                        } header: { Label(folder.record.title, systemImage: "folder") }
+                                Text(folder.record.title)
+                                Spacer()
+                                Menu {
+                                    Button("Locate…") { model.chooseFolder(replacing: folder.id) }
+                                    Button("Remove from Library") { model.removeFolder(folder) }
+                                } label: { Image(systemName: "ellipsis") }
+                                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Folder options")
+                            }
+                        }
                     }
                 }
                 if !model.recovered.isEmpty && model.query.isEmpty {
@@ -368,7 +373,16 @@ struct WriterLibrarySidebar: View {
                 }
                 if let notice = model.libraryNotice { Text(notice).font(.caption).foregroundStyle(.secondary) }
             }.listStyle(.sidebar).buttonStyle(.plain)
-            Button("Refresh") { model.refresh() }.buttonStyle(.borderless).padding(8)
+            HStack {
+                Button { NSDocumentController.shared.newDocument(nil) } label: { Label("New", systemImage: "square.and.pencil") }
+                Spacer()
+                Button { NSDocumentController.shared.openDocument(nil) } label: { Image(systemName: "doc") }
+                    .help("Open a Document").accessibilityLabel("Open a Document")
+                Button { model.chooseFolder() } label: { Image(systemName: "folder.badge.plus") }
+                    .help("Add a Folder to the Library").accessibilityLabel("Add Library Folder")
+            }
+            .buttonStyle(.borderless).padding(12)
         }.frame(minWidth: 180, idealWidth: 232).onAppear { model.refresh() }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in model.refresh() }
     }
 }

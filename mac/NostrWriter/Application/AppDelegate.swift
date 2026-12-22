@@ -161,6 +161,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSSpellChecker.shared.spellingPanel.orderFront(sender)
     }
 
+    /// Opens the public release page in the browser. The app itself never
+    /// looks for or installs updates.
+    @objc func checkForUpdates(_ sender: Any?) {
+        NSWorkspace.shared.open(URL(string: "https://github.com/mariusschober/nostr-writer/releases")!)
+    }
+
     @objc func showWriterHelp(_ sender: Any?) {
         let alert = NSAlert()
         alert.messageText = "Writing and writing history"

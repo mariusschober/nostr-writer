@@ -31,80 +31,28 @@ struct TypewriterScrollPlan: Equatable {
     }
 }
 
-/// Syntax emphasis and focus presentation for the live editor.
+/// Focus presentation for the live editor.
 ///
-/// Everything here is *presentation only*. It uses TextKit 2 rendering
-/// attributes, never source-string rewrites and never the legacy layout
-/// manager, so exact UTF-8 source bytes are untouched by display state.
+/// It uses TextKit 2 rendering attributes, which lie over the text and never
+/// touch the source or its layout.
 @MainActor
 enum EditorPresentation {
-    /// Applies restrained Markdown source emphasis for the EXPORT grammar.
-    /// Unsupported or malformed content is simply left unemphasised.
-    static func applySyntaxEmphasis(to editor: NSTextView) {
+    /// Lets everything but the active sentence or paragraph rest. Resting text
+    /// stays readable.
+    static func applyFocusHighlight(to editor: NSTextView, mode: EditorFocusMode) {
         guard let layout = editor.textLayoutManager, let content = layout.textContentManager else { return }
         layout.removeRenderingAttribute(.foregroundColor, for: layout.documentRange)
         let text = editor.string as NSString
-        guard text.length > 0 else { return }
-
-        func emphasise(_ range: NSRange, _ color: NSColor) {
-            guard range.location != NSNotFound, range.length > 0, NSMaxRange(range) <= text.length else { return }
-            guard let start = content.location(content.documentRange.location, offsetBy: range.location),
-                  let end = content.location(start, offsetBy: range.length),
-                  let textRange = NSTextRange(location: start, end: end) else { return }
-            layout.addRenderingAttribute(.foregroundColor, value: color, for: textRange)
-        }
-
-        let heading = NSColor.controlAccentColor
-        let quote = NSColor.systemTeal
-        let code = NSColor.systemPink
-
-        // Line-leading heading and blockquote markers.
-        var lineStart = 0
-        while lineStart < text.length {
-            let lineRange = text.lineRange(for: NSRange(location: lineStart, length: 0))
-            let line = text.substring(with: lineRange)
-            let trimmed = line.drop(while: { $0 == " " })
-            if trimmed.hasPrefix("#") {
-                let hashes = trimmed.prefix(while: { $0 == "#" }).count
-                emphasise(NSRange(location: lineRange.location, length: hashes), heading)
-            } else if trimmed.hasPrefix(">") {
-                let indent = line.count - trimmed.count
-                emphasise(NSRange(location: lineRange.location + indent, length: 1), quote)
-            }
-            lineStart = NSMaxRange(lineRange)
-        }
-
-        // Inline code spans.
-        var index = 0
-        while index < text.length {
-            let tick = text.range(of: "`", options: [], range: NSRange(location: index, length: text.length - index))
-            guard tick.location != NSNotFound else { break }
-            let close = text.range(of: "`", options: [],
-                                   range: NSRange(location: NSMaxRange(tick), length: text.length - NSMaxRange(tick)))
-            guard close.location != NSNotFound else { break }
-            emphasise(NSRange(location: NSMaxRange(tick), length: close.location - NSMaxRange(tick)), code)
-            index = NSMaxRange(close)
-        }
-    }
-
-    /// Highlights the active sentence or paragraph without reducing text
-    /// contrast. A background tint never dims the writing itself.
-    static func applyFocusHighlight(to editor: NSTextView, mode: EditorFocusMode) {
-        guard let layout = editor.textLayoutManager, let content = layout.textContentManager else { return }
-        layout.removeRenderingAttribute(.backgroundColor, for: layout.documentRange)
-        guard mode != .off else { return }
-        let text = editor.string as NSString
-        guard text.length > 0 else { return }
+        guard mode != .off, text.length > 0 else { return }
         let selection = editor.selectedRange()
         let range = mode == .paragraph
-            ? text.paragraphRange(for: NSRange(location: min(selection.location, max(0, text.length - 1)), length: 0))
+            ? text.paragraphRange(for: NSRange(location: min(selection.location, text.length), length: 0))
             : sentenceRange(in: text, around: selection)
-        guard range.length > 0,
-              let start = content.location(content.documentRange.location, offsetBy: range.location),
-              let end = content.location(start, offsetBy: range.length),
-              let textRange = NSTextRange(location: start, end: end) else { return }
-        let tint = NSColor.selectedTextBackgroundColor.withAlphaComponent(0.12)
-        layout.addRenderingAttribute(.backgroundColor, value: tint, for: textRange)
+        guard let start = content.location(content.documentRange.location, offsetBy: range.location),
+              let end = content.location(start, offsetBy: range.length) else { return }
+        for resting in [NSTextRange(location: content.documentRange.location, end: start), NSTextRange(location: end, end: content.documentRange.endLocation)] {
+            if let resting, !resting.isEmpty { layout.addRenderingAttribute(.foregroundColor, value: WriterColor.resting, for: resting) }
+        }
     }
 
     private static func sentenceRange(in text: NSString, around selection: NSRange) -> NSRange {

@@ -90,7 +90,8 @@ enum AppMenus {
         edit.addItem(spellingItem)
         let format = menu("Format")
         for formatting in EditorCommands.Formatting.allCases {
-            let value = NSMenuItem(title: formatting.title, action: #selector(WriterWindowController.applyFormatting(_:)), keyEquivalent: "")
+            let key = switch formatting { case .bold: "b"; case .italic: "i"; case .link: "k"; default: "" }
+            let value = NSMenuItem(title: formatting.title, action: #selector(WriterWindowController.applyFormatting(_:)), keyEquivalent: key)
             value.representedObject = formatting.rawValue
             format.addItem(value)
         }
@@ -125,6 +126,7 @@ enum AppMenus {
         item(window, "Bring All to Front", #selector(NSApplication.arrangeInFront(_:)))
         let help = menu("Help"); NSApp.helpMenu = help
         item(help, "Nostr Writer Help", #selector(AppDelegate.showWriterHelp(_:)))
+        item(help, "Check for Updates…", #selector(AppDelegate.checkForUpdates(_:)))
         return bar
     }
 
