@@ -344,22 +344,40 @@ public enum RelayTransportError: Error, Equatable, Sendable, LocalizedError {
     }
 }
 
-/// Keeps one session per relay.
+/// Keeps one session per relay and identity, so a login never covers someone else.
 public actor RelayPool {
+    private struct Key: Hashable { let relay: RelayURL, identityID: UUID? }
     private let transport: any RelayTransport
     private let timing: RelayTiming
-    private let authenticator: RelayAuthenticator?
-    private var sessions: [RelayURL: RelaySession] = [:]
+    private let authenticator: (@Sendable (UUID) -> RelayAuthenticator)?
+    private var sessions: [Key: RelaySession] = [:]
 
-    public init(transport: any RelayTransport, timing: RelayTiming = .init(), authenticator: RelayAuthenticator? = nil) {
+    public init(transport: any RelayTransport, timing: RelayTiming = .init(), authenticator: (@Sendable (UUID) -> RelayAuthenticator)? = nil) {
         self.transport = transport; self.timing = timing; self.authenticator = authenticator
     }
 
-    public func session(for relay: RelayURL) -> RelaySession {
-        if let session = sessions[relay] { return session }
-        let session = RelaySession(relay: relay, transport: transport, timing: timing, authenticator: authenticator)
-        sessions[relay] = session
+    public func session(for relay: RelayURL, identityID: UUID?) -> RelaySession {
+        let key = Key(relay: relay, identityID: identityID)
+        if let session = sessions[key] { return session }
+        let session = RelaySession(relay: relay, transport: transport, timing: timing, authenticator: identityID.flatMap { authenticator?($0) })
+        sessions[key] = session
         return session
+    }
+
+    /// Asks every relay at once and keeps what verified.
+    public func fetch(_ filter: RelayFilter, from relays: [RelayURL], identityID: UUID?) async -> (events: [NostrEvent], problems: [RelayURL: String]) {
+        await withTaskGroup(of: (RelayURL, RelayQueryResult).self) { group in
+            for relay in relays {
+                let session = session(for: relay, identityID: identityID)
+                group.addTask { (relay, await session.fetch(filter)) }
+            }
+            var events: [EventID: NostrEvent] = [:], problems: [RelayURL: String] = [:]
+            for await (relay, result) in group {
+                for event in result.events { events[event.id] = event }
+                problems[relay] = result.problem
+            }
+            return (Array(events.values), problems)
+        }
     }
 
     /// Closes every socket, for sign-out, sleep and quitting. Later work reconnects.
