@@ -150,12 +150,13 @@ final class FocusCenter: ObservableObject {
     }
 
     func explain(_ command: FocusCommand) {
-        show(switch command {
+        let reason = switch command {
         case .externalInsertion, .crossDocumentImport: "Text from outside is off for this session."
         case .dictation, .completion: "Only typing counts in this session."
         case .copy, .cut, .exportShare: "Copying is off for this session."
         default: "This waits until your session is over. You can end it early above."
-        })
+        }
+        show(reason)
     }
 
     private static let commands: [Selector: FocusCommand] = [
