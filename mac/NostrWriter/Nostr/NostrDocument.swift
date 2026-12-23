@@ -30,7 +30,8 @@ struct NostrDocumentStatus {
 
 extension WriterDocument {
     var articleTitle: String {
-        if let snapshot = sessionSnapshot, let heading = EditorOutline.items(in: snapshot).first?.title, !heading.isEmpty { return heading }
+        let heading = pageController.map(\.text.firstHeading) ?? sessionSnapshot.flatMap { EditorOutline.items(in: $0).first }
+        if let title = heading?.title, !title.isEmpty { return title }
         return fileURL?.deletingPathExtension().lastPathComponent ?? ""
     }
     var nostrLocation: String? { fileURL.map(Self.nostrLocation) }
@@ -88,10 +89,10 @@ extension WriterDocument {
     /// The text is in its file first; this only queues another copy.
     func sendEncryptedDraftIfEnabled(_ source: SourceSnapshot) {
         guard let identityID = nostrStatus.draftIdentity, let nostr else { return }
-        let metadata = nostrStatus.article?.metadata
-        Task { [weak self] in
-            guard let self, let services = try? await nostr.services() else { return }
-            await services.drafts.documentChanged(source, metadata: metadata ?? ArticleMetadata(title: self.articleTitle), identityID: identityID)
+        let metadata = nostrStatus.article?.metadata ?? ArticleMetadata(title: articleTitle)
+        Task {
+            guard let services = try? await nostr.services() else { return }
+            await services.drafts.documentChanged(source, metadata: metadata, identityID: identityID)
         }
     }
 

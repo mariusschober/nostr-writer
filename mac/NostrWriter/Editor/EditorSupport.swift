@@ -42,7 +42,7 @@ enum EditorPresentation {
     static func applyFocusHighlight(to editor: NSTextView, mode: EditorFocusMode) {
         guard let layout = editor.textLayoutManager, let content = layout.textContentManager else { return }
         layout.removeRenderingAttribute(.foregroundColor, for: layout.documentRange)
-        let text = editor.string as NSString
+        guard let text = editor.textStorage?.mutableString else { return }
         guard mode != .off, text.length > 0 else { return }
         let selection = editor.selectedRange()
         let range = mode == .paragraph

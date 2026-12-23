@@ -92,6 +92,29 @@ private final class PaperView: NSView {
     required init?(coder: NSCoder) { nil }
 }
 
+/// A place beside the page that is empty until somebody wants to see it.
+@MainActor
+final class LatePane: NSViewController {
+    private var make: (@MainActor () -> NSViewController)?
+
+    init(_ make: @escaping @MainActor () -> NSViewController) { self.make = make; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { nil }
+    override func loadView() { view = NSView() }
+
+    func fill() {
+        guard let make else { return }
+        self.make = nil
+        let pane = make()
+        addChild(pane)
+        pane.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(pane.view)
+        NSLayoutConstraint.activate([
+            pane.view.topAnchor.constraint(equalTo: view.topAnchor), pane.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            pane.view.leadingAnchor.constraint(equalTo: view.leadingAnchor), pane.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        ])
+    }
+}
+
 /// Library, page and passage inspector, side by side as the system draws them.
 @MainActor
 final class WriterStage: NSViewController {
@@ -102,7 +125,7 @@ final class WriterStage: NSViewController {
     /// The author moved the mouse, so everything is wanted back.
     var onMouseMove: (() -> Void)?
 
-    init(page: WritingPage, sidebar: NSViewController, inspector: NSViewController) {
+    init(page: WritingPage, sidebar: LatePane, inspector: LatePane) {
         self.page = page
         self.sidebar = NSSplitViewItem(sidebarWithViewController: sidebar)
         self.inspector = NSSplitViewItem(inspectorWithViewController: inspector)
@@ -111,6 +134,7 @@ final class WriterStage: NSViewController {
         self.sidebar.isCollapsed = !ApplicationEnvironment.defaults.bool(forKey: "showsLibrary")
         self.inspector.minimumThickness = 260; self.inspector.maximumThickness = 420
         self.inspector.isCollapsed = true
+        if !self.sidebar.isCollapsed { sidebar.fill() }
         let middle = NSSplitViewItem(viewController: page)
         middle.minimumThickness = 320
         split.splitViewItems = [self.sidebar, middle, self.inspector]
@@ -142,6 +166,7 @@ final class WriterStage: NSViewController {
 
     private func set(_ item: NSSplitViewItem, _ shown: Bool) {
         guard item.isCollapsed == shown else { return }
+        if shown { (item.viewController as? LatePane)?.fill() }
         if view.window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { item.animator().isCollapsed = !shown }
         else { item.isCollapsed = !shown }
     }

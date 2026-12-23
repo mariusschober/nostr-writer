@@ -196,9 +196,9 @@ final class MarkdownTextView: NSTextView {
     /// Words the author copied or cut in one of their own texts stay their own.
     private func pasting(_ body: () -> Void) {
         guard let own = OwnClipboard.current else { return delivering(.pasteExternal, body) }
-        let length = string.utf16.count
+        let length = (textStorage?.length ?? 0)
         delivering(own.originCategory == .internalMove ? .pasteInternalMove : .pasteInternalCopy, ancestry: own.sourceRecordID, body)
-        if string.utf16.count != length { OwnClipboard.wasPasted() }
+        if (textStorage?.length ?? 0) != length { OwnClipboard.wasPasted() }
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
@@ -209,8 +209,8 @@ final class MarkdownTextView: NSTextView {
 
     private var selectedWords: Data? {
         let range = selectedRange()
-        guard range.length > 0, let swiftRange = Range(range, in: string) else { return nil }
-        return Data(string[swiftRange].utf8)
+        guard range.length > 0, let text = textStorage?.mutableString, NSMaxRange(range) <= text.length else { return nil }
+        return Data(text.substring(with: range).utf8)
     }
 }
 

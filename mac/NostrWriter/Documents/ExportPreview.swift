@@ -54,7 +54,7 @@ final class ExportPreviewModel: ObservableObject {
         rendering?.cancel()
         isRendering = true
         rendering = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             self?.render()
         }

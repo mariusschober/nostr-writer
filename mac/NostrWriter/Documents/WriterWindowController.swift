@@ -4,13 +4,15 @@ import SwiftUI
 import WriterFoundation
 
 @MainActor
-final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTextViewDelegate, NSWindowDelegate, NSMenuItemValidation {
+final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTextViewDelegate, NSWindowDelegate, NSMenuItemValidation, NSMenuDelegate {
     let writerDocument: WriterDocument
     let editor = MarkdownTextView(usingTextLayoutManager: true)
     let gateway: EditorMutationGateway
     private let stage: WriterStage
     private let page: WritingPage
     private let styler = MarkdownStyler()
+    /// Words, headings and places of the text on the page.
+    let text = PageStorage()
     private var chrome: QuietChrome?
     private let inspectorModel = EditorInspectorModel()
     private let wordCount = NSTextField(labelWithString: "0 words")
@@ -25,17 +27,10 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     private var sidebarBeforeHiding = false
     private var focusNotice: AnyCancellable?
     private var focus: FocusCenter? { writerDocument.focus }
-    private weak var outlineMenu: NSMenu?
     private weak var publishItem: NSToolbarItem?
     private let dictationGate: DictationGate
     private lazy var dictation = DictationController(editor: editor, gateway: gateway, gate: dictationGate)
-    /// Cached product word count. The whole document is counted only on the
-    /// coalesced presentation pass, never inside a keystroke.
-    private var cachedWordCount = 0
-    /// Counts words and reads headings away from the keyboard, so a keystroke
-    /// in a long document never waits for a look at the whole text.
-    private var presentationWork: Task<Void, Never>?
-    private var outline: [OutlineItem]?
+    private var resting: Task<Void, Never>?
     private var showsFocusHighlight = false
 
     init(writerDocument: WriterDocument, dictationGate: DictationGate = .live) {
@@ -43,11 +38,16 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         self.dictationGate = dictationGate
         self.gateway = EditorMutationGateway(document: writerDocument)
         let library = (NSApp.delegate as? AppDelegate)?.libraryModel ?? WriterLibraryModel(desk: writerDocument.desk)
-        let sidebar = NSHostingController(rootView: WriterLibrarySidebar(model: library, nostr: writerDocument.nostr ?? NostrCenter()))
-        let inspector = NSHostingController(rootView: EditorInspectorView(model: inspectorModel))
-        sidebar.sizingOptions = []; inspector.sizingOptions = []
-        sidebar.view.setAccessibilityLabel("Document sidebar")
-        inspector.view.setAccessibilityLabel("Passage inspector")
+        let nostr = writerDocument.nostr
+        func pane<Content: View>(_ content: Content, _ label: String) -> NSViewController {
+            let pane = NSHostingController(rootView: content)
+            pane.sizingOptions = []; pane.view.setAccessibilityLabel(label)
+            return pane
+        }
+        let inspectorModel = self.inspectorModel
+        // Built when they are first shown. Most windows never show them.
+        let sidebar = LatePane { pane(WriterLibrarySidebar(model: library, nostr: nostr ?? NostrCenter()), "Document sidebar") }
+        let inspector = LatePane { pane(EditorInspectorView(model: inspectorModel), "Passage inspector") }
         page = WritingPage(editor: editor)
         stage = WriterStage(page: page, sidebar: sidebar, inspector: inspector)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 760),
@@ -60,7 +60,6 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         super.init(window: window)
         window.delegate = self
         setupContent(window)
-        gateway.attach(editor)
         configureInspector()
         for name in [Notification.Name.NSUndoManagerDidUndoChange, Notification.Name.NSUndoManagerDidRedoChange] {
             NotificationCenter.default.addObserver(self, selector: #selector(nativeUndoCompleted(_:)), name: name, object: writerDocument.undoManager)
@@ -131,7 +130,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         // Bytes were validated on import. The decoding initializer preserves an
         // initial U+FEFF rather than treating the UTF-8 BOM as a removable marker.
         editor.string = String(decoding: writerDocument.sourceBytes, as: UTF8.self)
-        editor.textStorage?.delegate = styler
+        gateway.attach(editor, page: text)
+        if let storage = editor.textStorage { text.listen(to: storage, gateway: gateway, styler: styler) }
         styler.editor = editor
         editor.delegate = self
         editor.onEscape = { [weak self] in self?.exitFocusIfNeeded() ?? false }
@@ -148,14 +148,13 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         header.image = NSImage(systemSymbolName: "list.bullet.indent", accessibilityDescription: "Headings")
         headings.menu?.addItem(header)
         headings.toolTip = "Headings"; headings.setAccessibilityLabel("Headings")
-        outlineMenu = headings.menu
+        headings.menu?.delegate = self
         wordCount.textColor = WriterColor.quiet
         wordCount.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         let space = NSView(); space.setContentHuggingPriority(.init(1), for: .horizontal)
         page.strip.setViews([wordCount, space, reviewDraft, draftLogin, headings], in: .leading)
-        // One synchronous pass so the first paint has emphasis, outline and a
-        // word count; later edits coalesce through `schedulePresentationRefresh`.
-        runPresentationRefresh()
+        showWords()
+        refreshStatus()
     }
 
     private func configureInspector() {
@@ -207,8 +206,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         // textDidChange callback. Admit the resulting exact bytes once; the
         // usual callback is harmless because identical bytes do not mutate.
         let origin: EditOrigin = notification.name == .NSUndoManagerDidRedoChange ? .redo(UUID()) : .undo(UUID())
-        gateway.commitWholeDocument(origin: origin)
-        refreshStatus()
+        gateway.commitWhatChanged(as: origin)
+        pageChanged()
     }
 
     func undoManager(for view: NSTextView) -> UndoManager? { writerDocument.undoManager }
@@ -216,9 +215,29 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     func textDidChange(_ notification: Notification) {
         if let storage = editor.textStorage { styler.dressChanges(in: storage) }
         gateway.didChange()
-        page.placeholder.isHidden = !editor.string.isEmpty
         chrome?.typing()
-        schedulePresentationRefresh()
+        pageChanged()
+    }
+
+    /// Everything a key may set off beyond the text itself.
+    private func pageChanged() {
+        page.placeholder.isHidden = text.length > 0
+        showWords()
+        preview?.model.sourceChanged(to: writerDocument.sessionSnapshot)
+        guard preferences.focusMode != .off else { return }
+        resting?.cancel()
+        resting = Task { [weak self] in
+            guard (try? await Task.sleep(for: .milliseconds(80))) != nil else { return }
+            self?.applyFocusHighlight()
+        }
+    }
+
+    /// The number of words, of the selection too while there is one.
+    private func showWords() {
+        let selection = editor.selectedRange(), all = text.words
+        let words = "\(all.formatted()) \(all == 1 ? "word" : "words")"
+        let shown = selection.length > 0 && NSMaxRange(selection) <= text.length ? "\(text.words(in: selection).formatted()) of \(words)" : words
+        if wordCount.stringValue != shown { wordCount.stringValue = shown }
     }
 
     // MARK: - Presentation
@@ -288,10 +307,9 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
-    /// The number of words, and a sentence only when something needs the author.
+    /// A sentence only when something needs the author. Called when a state
+    /// changes: saved, failed, conflict, session. Never for a key.
     func refreshStatus() {
-        let words = cachedWordCount
-        wordCount.stringValue = "\(words) \(words == 1 ? "word" : "words")"
         reviewDraft.isHidden = !writerDocument.nostrStatus.hasConflict
         draftLogin.isHidden = writerDocument.nostrStatus.loginRelay == nil
         let name = writerDocument.nostr?.active?.label ?? ""
@@ -303,7 +321,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         else { page.show(isRunning ? "" : focus?.notice ?? "", action: nil) }
         // What needs the author is never hidden.
         if notice?.isProblem == true { chrome?.show() }
-        page.placeholder.isHidden = !editor.string.isEmpty
+        page.placeholder.isHidden = text.length > 0
         refreshInspector()
         preview?.model.sourceChanged(to: writerDocument.sessionSnapshot)
     }
@@ -366,6 +384,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
 
     private func refreshInspector() {
+        guard stage.showsInspector else { return }
         switch writerDocument.recordingState {
         case .off:
             inspectorModel.recording = "Recording off"
@@ -398,8 +417,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
 
     private func updateInspectorSelection() {
+        guard stage.showsInspector, let text = editor.textStorage?.mutableString else { return }
         let selection = editor.selectedRange()
-        let text = editor.string as NSString
         let hasSelection = selection.length > 0 && NSMaxRange(selection) <= text.length
         inspectorModel.selectedText = hasSelection ? text.substring(with: selection) : ""
         inspectorModel.canAnnotate = hasSelection && writerDocument.sessionSnapshot != nil
@@ -652,23 +671,14 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     // MARK: - Outline
 
-    /// Revision-bound outline. A heading click moves the caret; it never edits
-    /// source and never reuses a stale parse of an older revision.
-    private func showOutline(_ items: [OutlineItem]) {
-        guard let menu = outlineMenu, items != outline else { return }
-        let hasSameHeadings = outline.map { $0.count == items.count && zip($0, items).allSatisfy { $0.level == $1.level && $0.title == $1.title } } ?? false
-        outline = items
-        if hasSameHeadings {
-            // Only their places moved.
-            for (entry, item) in zip(menu.items.dropFirst(), items) { entry.representedObject = item.byteRange.lowerBound }
-            return
-        }
+    /// The headings are read when somebody opens the menu.
+    func menuNeedsUpdate(_ menu: NSMenu) {
         while menu.items.count > 1 { menu.removeItem(at: menu.items.count - 1) }
+        let items = text.outline
         if items.isEmpty {
             let empty = NSMenuItem(title: "No headings", action: nil, keyEquivalent: "")
             empty.isEnabled = false
             menu.addItem(empty)
-            return
         }
         for item in items {
             let title = String(repeating: "  ", count: max(0, item.level - 1)) + item.title
@@ -680,11 +690,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
 
     @objc private func navigateToHeading(_ sender: Any?) {
-        guard let item = sender as? NSMenuItem, let offset = item.representedObject as? Int,
-              let snapshot = writerDocument.sessionSnapshot else { return }
-        guard let range = try? ByteRange(lowerBound: offset, upperBound: offset),
-              let native = try? snapshot.nativeRange(for: range) else { return }
-        editor.setSelectedRange(NSRange(location: native.location, length: 0))
+        guard let item = sender as? NSMenuItem, let byte = item.representedObject as? Int, let place = text.position(atByte: byte) else { return }
+        editor.setSelectedRange(NSRange(location: place, length: 0))
         editor.scrollRangeToVisible(editor.selectedRange())
         window?.makeFirstResponder(editor)
     }
@@ -694,11 +701,9 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         guard let replacementString else { return true }
         let text = (textView.textStorage?.mutableString ?? NSMutableString(string: textView.string)) as NSString
         guard text.canReplace(affectedCharRange) else { return false }
-        // A text of a million UTF-16 units is within both limits, so nearly
-        // every keystroke is settled by its length alone.
-        if text.length - affectedCharRange.length + replacementString.utf16.count > 1_000_000 {
-            let candidate = text.replacingCharacters(in: affectedCharRange, with: replacementString)
-            guard candidate.utf8.count <= 8 * 1024 * 1024 && candidate.unicodeScalars.count <= 1_000_000 else { return false }
+        // Nothing is counted before the text comes near what a file may hold.
+        if self.text.facts.utf8 + replacementString.utf8.count > 8 * 1024 * 1024 {
+            guard self.text.facts.utf8 - text.substring(with: affectedCharRange).utf8.count + replacementString.utf8.count <= 8 * 1024 * 1024 else { return false }
         }
         return gateway.shouldChange(in: affectedCharRange, replacement: replacementString)
     }
@@ -708,39 +713,15 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         if preferences.typewriterScrolling, !isTakingIn, editor.window?.firstResponder == editor { typewriterScroll() }
         clearMark()
         writerDocument.caretMoved()
+        showWords()
         updateInspectorSelection()
-    }
-
-    /// Runs the expensive presentation work once, shortly after the last change.
-    private func schedulePresentationRefresh() {
-        presentationWork?.cancel()
-        presentationWork = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
-            guard let self, let source = self.writerDocument.sessionSnapshot else { return }
-            let facts = await Task.detached(priority: .userInitiated) { PageFacts(source) }.value
-            // A newer keystroke has its own turn coming.
-            guard !Task.isCancelled, self.writerDocument.sessionSnapshot?.revision == source.revision else { return }
-            self.show(facts)
-        }
-    }
-
-    private func runPresentationRefresh() {
-        presentationWork?.cancel()
-        if let source = writerDocument.sessionSnapshot { show(PageFacts(source)) } else { refreshStatus() }
-    }
-
-    private func show(_ facts: PageFacts) {
-        cachedWordCount = facts.words
-        applyFocusHighlight()
-        showOutline(facts.outline)
-        refreshStatus()
     }
 
     func windowWillClose(_ notification: Notification) {
         // A closing document invalidates any in-flight dictation callbacks so a
         // late transcript can never land in another document.
         dictation.stop()
-        presentationWork?.cancel(); clearingMarks?.cancel()
+        resting?.cancel(); clearingMarks?.cancel()
         preview?.remove(); preview = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self, name: NSWorkspace.willSleepNotification,
                                                             object: nil)
@@ -754,17 +735,6 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     @objc private func preferencesChanged(_ notification: Notification) { applyPreferences() }
 
     @objc private func recordingStateChanged(_ notification: Notification) { refreshStatus() }
-}
-
-/// What the status line and the headings menu say about one version of the text.
-private struct PageFacts: Sendable {
-    let words: Int
-    let outline: [OutlineItem]
-
-    init(_ source: SourceSnapshot) {
-        words = source.string.split(whereSeparator: \.isWhitespace).count
-        outline = EditorOutline.items(in: source)
-    }
 }
 
 private extension NSString {

@@ -76,7 +76,7 @@ final class WriterDocument: NSDocument {
     private var caretMovedAt: Double?
     /// The one timer: it waits for the next thing to do and never repeats.
     private var timer: Task<Void, Never>?
-    private var timerDue = Double.infinity
+    private(set) var timerDue = Double.infinity
     /// A name the text came with, before it has a file.
     private var wantedName: String?
     /// A folder the text would like to live in, before it has a file.
@@ -123,9 +123,12 @@ final class WriterDocument: NSDocument {
     /// show real provenance categories rather than a verdict. A capture gap is
     /// counted as unsupported input, never as direct typing.
     private(set) var originTally: [EditOriginCategory: Int] = [:]
-    private var pendingHistory: [LocalEditRecord] = []
+    /// Edits wait here as they happened; they become records at the next save.
+    private var pendingHistory: [ObservedEdit] = []
     /// Edits made in the moment between turning recording on and the journal opening.
-    private var historyBeforeAttachment: [LocalEditRecord] = []
+    private var historyBeforeAttachment: [ObservedEdit] = []
+    /// Annotations moved with the text and are not written yet.
+    private var annotationsMoved = false
     /// The id of the most recent edit record that the journal acknowledged
     /// (transaction committed). Used to hand out a real durable boundary handle
     /// instead of a freshly invented UUID.
@@ -137,7 +140,7 @@ final class WriterDocument: NSDocument {
     private var hasBeganEpoch = false
 
     var sourceBytes: Data { session?.snapshot.utf8 ?? loadedBytes.withLock { $0 } }
-    private var pageController: WriterWindowController? { windowControllers.first as? WriterWindowController }
+    var pageController: WriterWindowController? { windowControllers.first as? WriterWindowController }
 
     // MARK: - What AppKit leaves to us
 
@@ -246,7 +249,6 @@ final class WriterDocument: NSDocument {
                 userInfo: [NSLocalizedDescriptionKey: "This file is not valid UTF-8.",
                            NSLocalizedRecoverySuggestionErrorKey: "Use File → Import Text Copy… to choose its encoding and review a new copy. The original file will stay unchanged."])
         }
-        guard String(decoding: data, as: UTF8.self).unicodeScalars.count <= 1_000_000 else { throw CocoaError(.fileReadTooLarge) }
         loadedBytes.withLock { $0 = data }
     }
 
@@ -297,6 +299,7 @@ final class WriterDocument: NSDocument {
     /// - Parameter evenEmpty: something wants to lie beside a text that has no words yet.
     @discardableResult
     func saveNow(evenEmpty: Bool = false) async -> Bool {
+        if needsSaving { await pageController?.gateway.checkWholePage() }
         for attempt in 0..<4 {
             while isSavingSource || lifecycleBusy {
                 await awaitSourceSaves()
@@ -306,6 +309,7 @@ final class WriterDocument: NSDocument {
             guard needsSaving || evenEmpty && fileURL == nil else {
                 if clock.hasUnsavedWords || clock.hasFailed { clock.began(); clock.saved(at: now) }
                 if isDocumentEdited { updateChangeCount(.changeCleared) }
+                writeWhatWaits()
                 return true
             }
             let isFirst = fileURL == nil && !hasHadFile
@@ -500,6 +504,8 @@ final class WriterDocument: NSDocument {
                 if wasUntitled { self.nostrDocumentWasSaved(source.documentID, as: self.documentID, at: place); self.wantedName = nil; self.wantedFolder = nil }
                 self.followHistoryToCurrentDocument()
                 self.desk.remember(self.documentID.rawValue, at: place, digest: source.digest)
+                self.writeWhatWaits()
+                if let current = self.session?.snapshot { self.sendEncryptedDraftIfEnabled(current) }
             }
             self.finishSaveState(error: error)
             completionHandler(error)
@@ -924,14 +930,16 @@ extension WriterDocument {
         // the file looking modified after every edit was undone.
         if case .undo = command.origin { updateChangeCount(.changeUndone) } else { updateChangeCount(.changeDone) }
         arm()
-        sendEncryptedDraftIfEnabled(receipt.post)
-        let observed = LocalEditRecord(epochID: historyEpoch?.id ?? CaptureEpochID(), receipt: receipt,
-                                       recordedAtEpochSeconds: Date().timeIntervalSince1970)
-        retainAnnotationLineage(through: observed)
+        retainAnnotationLineage(through: receipt)
         noteOrigin(receipt.command.origin, capture: capture)
         onReceipt?(receipt)
-        recordObservedEdit(observed, receipt: receipt, capture: capture)
-        refreshWindows()
+        recordObservedEdit(ObservedEdit(receipt: receipt, capture: capture, at: Date().timeIntervalSince1970, epoch: historyEpoch?.id ?? CaptureEpochID()))
+    }
+
+    /// Goes to the disk with the text and not with every key.
+    private func writeWhatWaits() {
+        flushHistoryIfNeeded()
+        if annotationsMoved { persistAnnotations() }
     }
 
     /// How many letters go or come, whichever are more. A change that names the
@@ -1014,7 +1022,7 @@ extension WriterDocument {
                 guard !Task.isCancelled else { return }
                 self.historyEpoch = epoch
                 self.hasBeganEpoch = true
-                self.pendingHistory += self.historyBeforeAttachment.map { $0.moved(to: epoch.id) }
+                self.pendingHistory += self.historyBeforeAttachment.map { var edit = $0; edit.epoch = epoch.id; return edit }
                 self.historyBeforeAttachment.removeAll()
                 self.annotations = (try? await journal.annotations(documentID: documentID)) ?? []
                 self.historyRetention = (try? await journal.retentionState()) ?? .healthy
@@ -1035,6 +1043,7 @@ extension WriterDocument {
     /// shared by all open documents and stays open for the others.
     private func finishHistory() {
         let attachment = historyAttachment
+        if annotationsMoved { persistAnnotations() }
         guard attachment != nil || historyEpoch != nil else { return }
         HistoryEndings.add { [self] in
             // A document can close before the journal has even opened.
@@ -1057,7 +1066,10 @@ extension WriterDocument {
         historyAttachment?.cancel(); historyAttachment = nil
         recordingPaused = pausing
         historyBeforeAttachment.removeAll()
-        historyFlush?.cancel(); historyFlush = nil
+        // A pause keeps what was written before it.
+        let unwritten = pausing ? pendingHistory : [], running = historyFlush
+        if !pausing { running?.cancel() }
+        historyFlush = nil
         pendingHistory.removeAll()
         historyEpoch = nil
         recordingState = pausing ? .paused : .off
@@ -1066,6 +1078,10 @@ extension WriterDocument {
             let reason: CaptureGapReason = pausing ? .userPaused : .recordingOff
             let revision = session?.snapshot.revision ?? Revision(0)
             Task {
+                if pausing {
+                    await running?.value
+                    try? await journal.append(ObservedEdit.records(unwritten))
+                }
                 if let documentID {
                     try? await journal.appendGap(CaptureGap(reason: reason, revision: revision,
                                                             recordedAtEpochSeconds: Date().timeIntervalSince1970),
@@ -1100,7 +1116,7 @@ extension WriterDocument {
         let running = historyFlush
         HistoryEndings.add {
             await running?.value
-            try? await journal.append(unwritten)
+            try? await journal.append(ObservedEdit.records(unwritten))
             try? await journal.endEpoch(epoch.id)
         }
         startRecordingIfConsented()
@@ -1136,23 +1152,24 @@ extension WriterDocument {
         enterGap(reason)
     }
 
-    private func recordObservedEdit(_ record: LocalEditRecord, receipt: MutationReceipt, capture: CaptureCompleteness) {
+    private func recordObservedEdit(_ edit: ObservedEdit) {
         guard case .observing = recordingState, let epoch = historyEpoch else {
-            if historyAttachment != nil { historyBeforeAttachment.append(record.withCause(of: capture)) }
+            if historyAttachment != nil { historyBeforeAttachment.append(edit) }
             return
         }
-        if case .gap = capture {
-            enqueueGap(CaptureGap(reason: .opaqueInput, revision: receipt.post.revision,
-                                  recordedAtEpochSeconds: record.recordedAtEpochSeconds), epoch: epoch)
+        if case .gap = edit.capture {
+            enqueueGap(CaptureGap(reason: .opaqueInput, revision: edit.receipt.post.revision,
+                                  recordedAtEpochSeconds: edit.at), epoch: epoch)
         }
         // The bytes of an unexplained change are known even though its cause
         // isn't. Keeping them as "unknown" preserves everything around them.
-        pendingHistory.append(record.withCause(of: capture))
-        flushHistoryIfNeeded()
+        pendingHistory.append(edit)
+        // Each holds a copy of the text, so not too many wait.
+        if pendingHistory.count >= 32 { flushHistoryIfNeeded() }
     }
 
     private func flushHistoryIfNeeded() {
-        guard historyFlush == nil else { return }
+        guard historyFlush == nil, !pendingHistory.isEmpty else { return }
         historyFlush = Task { [weak self] in
             guard let self else { return }
             while !self.pendingHistory.isEmpty {
@@ -1160,8 +1177,9 @@ extension WriterDocument {
                 self.pendingHistory.removeAll()
                 guard let journal = self.historyJournal else { break }
                 do {
-                    try await journal.append(batch)
-                    self.lastFlushedRecordID = batch.last?.id
+                    let records = await ObservedEdit.records(batch)
+                    try await journal.append(records)
+                    self.lastFlushedRecordID = records.last?.id
                     let retention = (try? await journal.retentionState()) ?? .healthy
                     self.historyRetention = retention
                     self.historyError = nil
@@ -1212,8 +1230,10 @@ extension WriterDocument {
 
     // MARK: Annotations
 
-    private func retainAnnotationLineage(through record: LocalEditRecord) {
+    private func retainAnnotationLineage(through receipt: MutationReceipt) {
         guard !annotations.isEmpty else { return }
+        let record = LocalEditRecord(epochID: CaptureEpochID(), revision: receipt.pre.revision, range: receipt.command.range, deleted: receipt.deleted,
+                                     inserted: receipt.inserted, originCategory: receipt.command.origin.category, postDigest: Data(), recordedAtEpochSeconds: 0)
         var survivors: [SourceAnnotation] = []
         for annotation in annotations {
             // Staleness is a review flag, not transient state: once the wording
@@ -1235,7 +1255,7 @@ extension WriterDocument {
             }
         }
         annotations = survivors
-        persistAnnotations()
+        annotationsMoved = true
     }
 
     private func rebound(_ annotation: SourceAnnotation, id: UUID? = nil,
@@ -1246,6 +1266,7 @@ extension WriterDocument {
     }
 
     private func persistAnnotations() {
+        annotationsMoved = false
         guard let journal = historyJournal, let id = session?.snapshot.documentID else { return }
         let current = annotations
         Task {
@@ -1302,13 +1323,20 @@ extension WriterDocument {
     }
 }
 
-private extension LocalEditRecord {
-    func moved(to epoch: CaptureEpochID) -> LocalEditRecord {
-        LocalEditRecord(id: id, epochID: epoch, revision: revision, range: range, deleted: deleted, inserted: inserted,
-                        originCategory: originCategory, assistanceKind: assistanceKind, postDigest: postDigest,
-                        recordedAtEpochSeconds: recordedAtEpochSeconds)
-    }
+/// One edit as it was seen. The record of it needs the digest of the text after
+/// it, which is worked out later and not on the main thread.
+private struct ObservedEdit: Sendable {
+    let receipt: MutationReceipt
+    let capture: CaptureCompleteness
+    let at: Double
+    var epoch: CaptureEpochID
 
+    static func records(_ edits: [ObservedEdit]) async -> [LocalEditRecord] {
+        await Task.detached { edits.map { LocalEditRecord(epochID: $0.epoch, receipt: $0.receipt, recordedAtEpochSeconds: $0.at).withCause(of: $0.capture) } }.value
+    }
+}
+
+private extension LocalEditRecord {
     /// A change the app couldn't fully observe never keeps a more specific label.
     func withCause(of capture: CaptureCompleteness) -> LocalEditRecord {
         guard case .gap = capture, originCategory != .unknown else { return self }

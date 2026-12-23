@@ -80,7 +80,7 @@ extension WritingRecord {
         self.title = title
         sourceSHA256 = source.digestHex; sourceBytes = source.byteCount
         characters = source.string.count
-        words = source.string.split(whereSeparator: \.isWhitespace).count
+        words = TextFacts(utf8: source.utf8).words
         self.createdAt = createdAt
         composition = replay.composition(of: source.string)
         charactersTyped = replay.typed; charactersPasted = replay.pasted; charactersRemoved = replay.removed

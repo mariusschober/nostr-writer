@@ -26,7 +26,7 @@ extension SourceSnapshotError: LocalizedError {
 /// The snapshot stores the bytes as supplied. It never re-encodes, trims,
 /// line-ending-normalises or Unicode-normalises them, so two spellings of the
 /// same visible text stay distinct values with distinct digests. Content
-/// identity is `utf8` byte equality and `digest`; Swift's canonically
+/// identity is `utf8` byte equality; Swift's canonically
 /// equivalent `String ==` is deliberately not used anywhere in this type.
 public struct SourceSnapshot: Hashable, Sendable {
 
@@ -39,14 +39,17 @@ public struct SourceSnapshot: Hashable, Sendable {
     /// Exact UTF-8 source bytes as supplied.
     public let utf8: Data
 
-    /// SHA-256 over `utf8`. Always exactly 32 bytes.
-    public let digest: Data
+    /// SHA-256 over `utf8`. Always exactly 32 bytes. Worked out when somebody
+    /// asks for the first time, because most revisions live for one keystroke.
+    public var digest: Data { digestOnce.value(of: utf8) }
+    private let digestOnce: DigestOnce
 
     /// Number of UTF-16 code units in the source. Counted once, because the
     /// editor asks for it on every keystroke.
     public let utf16Count: Int
 
-    /// Creates a snapshot after strict UTF-8 validation and digest computation.
+    /// Creates a snapshot after strict UTF-8 validation. For everything that
+    /// comes from outside.
     ///
     /// Throws ``SourceSnapshotError/invalidUTF8(byteOffset:)`` if the bytes are
     /// not well-formed UTF-8. Overlong encodings, surrogate code points and
@@ -60,11 +63,61 @@ public struct SourceSnapshot: Hashable, Sendable {
         self.revision = revision
         // Data slices may retain a nonzero startIndex; protocol offsets start at zero.
         self.utf8 = Data(utf8)
-        self.digest = SourceSnapshot.sha256(utf8)
+        self.digestOnce = DigestOnce()
         self.utf16Count = utf8.withUnsafeBytes { SourceSnapshot.utf16Count(in: $0, before: $0.count) }
     }
 
+    /// The next revision: `source` with one part replaced. It reads only what
+    /// changed, so an edit costs one copy of the text and nothing more.
+    init(_ source: SourceSnapshot, revision: Revision, replacing range: ByteRange, with replacement: Data) throws {
+        if let invalidOffset = SourceSnapshot.firstInvalidUTF8Offset(in: replacement) {
+            throw SourceSnapshotError.invalidUTF8(byteOffset: invalidOffset)
+        }
+        let old = source.utf8
+        guard range.upperBound <= old.count else { throw CoordinateError.outOfBounds(limit: old.count, requested: range.upperBound) }
+        // The replacement must never complete or cut a character of the text.
+        for edge in [range.lowerBound, range.upperBound] where edge < old.count && SourceSnapshot.isContinuation(old[edge]) {
+            throw CoordinateError.notScalarAligned(offset: edge, encoding: .utf8)
+        }
+        var bytes = Data(capacity: old.count - (range.upperBound - range.lowerBound) + replacement.count)
+        bytes.append(old[..<range.lowerBound]); bytes.append(replacement); bytes.append(old[range.upperBound...])
+        documentID = source.documentID
+        self.revision = revision
+        utf8 = bytes
+        digestOnce = DigestOnce()
+        utf16Count = source.utf16Count - SourceSnapshot.utf16Count(of: old[range.lowerBound..<range.upperBound]) + SourceSnapshot.utf16Count(of: replacement)
+    }
+
+    /// The same words under another number.
+    public func numbered(_ number: DocumentID) -> SourceSnapshot { SourceSnapshot(self, number: number) }
+
+    private init(_ source: SourceSnapshot, number: DocumentID) {
+        documentID = number; revision = source.revision; utf8 = source.utf8
+        utf16Count = source.utf16Count; digestOnce = source.digestOnce
+    }
+
+    // The digest follows from the bytes and says nothing new.
+    public static func == (one: SourceSnapshot, other: SourceSnapshot) -> Bool {
+        one.revision == other.revision && one.documentID == other.documentID && one.utf8 == other.utf8
+    }
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(documentID); hasher.combine(revision); hasher.combine(utf8.count)
+    }
+
     // MARK: - Digests
+
+    private final class DigestOnce: @unchecked Sendable {
+        private let lock = NSLock()
+        private var digest: Data?
+        func value(of bytes: Data) -> Data {
+            lock.withLock {
+                if let digest { return digest }
+                let fresh = SourceSnapshot.sha256(bytes)
+                digest = fresh
+                return fresh
+            }
+        }
+    }
 
     /// SHA-256 of `data`, as 32 raw bytes.
     public static func sha256(_ data: Data) -> Data {
@@ -247,6 +300,8 @@ public struct SourceSnapshot: Hashable, Sendable {
     }
 
     private static func utf16Units(of byte: UInt8) -> Int { isContinuation(byte) ? 0 : byte >= 0xF0 ? 2 : 1 }
+
+    private static func utf16Count(of bytes: Data) -> Int { bytes.withUnsafeBytes { utf16Count(in: $0, before: $0.count) } }
 
     private static func utf16Count(in bytes: UnsafeRawBufferPointer, before end: Int) -> Int {
         var index = 0, total = 0

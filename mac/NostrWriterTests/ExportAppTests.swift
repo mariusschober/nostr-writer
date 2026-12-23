@@ -27,9 +27,7 @@ final class ExportAppTests: XCTestCase {
 
     private func document(_ text: String, desk: WriterDesk) async throws -> WriterDocument {
         let document = try WriterDocument.forTests(desk: desk)
-        let snapshot = try XCTUnwrap(document.sessionSnapshot)
-        try document.applyObserved(EditCommand(id: UUID(), expectedRevision: snapshot.revision, range: try ByteRange(lowerBound: 0, upperBound: 0),
-            replacement: Data(text.utf8), origin: .pasteExternal, undoGroup: UUID()), capture: .observed)
+        try document.put(text, as: .pasteExternal)
         return document
     }
 
@@ -45,9 +43,7 @@ final class ExportAppTests: XCTestCase {
         XCTAssertEqual(model.pages?.pageCount, 1)
         XCTAssertEqual(PDFDocument(data: try XCTUnwrap(model.pdf))?.string, model.pages?.string)
 
-        let snapshot = try XCTUnwrap(document.sessionSnapshot)
-        try document.applyObserved(EditCommand(id: UUID(), expectedRevision: snapshot.revision, range: try ByteRange(lowerBound: snapshot.byteCount, upperBound: snapshot.byteCount),
-            replacement: Data(" Changed later.".utf8), origin: .directNativeInput, undoGroup: UUID()), capture: .observed)
+        try document.put(" Changed later.", as: .directNativeInput)
         model.sourceChanged(to: document.sessionSnapshot)
         XCTAssertTrue(model.isStale, "Old pages are never offered as current")
         let isReadyAgain = await model.settled()

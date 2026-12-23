@@ -33,7 +33,7 @@ final class PublishModel: ObservableObject {
         localImages = (try? MarkdownAssetReferences.relativeImagePaths(in: source).count) ?? 0
     }
 
-    var words: Int { source.string.split(whereSeparator: \.isWhitespace).count }
+    var words: Int { TextFacts(utf8: source.utf8).words }
 
     private var loading: Task<Void, Never>?
 

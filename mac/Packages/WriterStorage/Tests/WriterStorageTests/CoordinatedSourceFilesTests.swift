@@ -145,8 +145,10 @@ final class CoordinatedSourceFilesTests: XCTestCase {
         let handle = try FileHandle(forWritingTo: url)
         try handle.truncate(atOffset: UInt64(CoordinatedSourceFiles.maximumBytes + 1)); try handle.close()
         await reject(.sourceTooLarge) { _ = try await io.read(url) }
-        try Data(repeating: 65, count: CoordinatedSourceFiles.maximumScalars+1).write(to: url)
-        await reject(.sourceTooLarge) { _ = try await io.read(url) }
+        let long = Data(repeating: 65, count: 2_000_000)
+        try long.write(to: url)
+        let read = try await io.read(url)
+        XCTAssertEqual(read.bytes, long, "a book of 300,000 words is only a text")
     }
 
     func testCancellationBeforeReplaceDoesNotCreateOrOverwrite() async throws {

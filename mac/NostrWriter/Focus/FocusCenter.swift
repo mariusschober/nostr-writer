@@ -53,6 +53,7 @@ final class FocusCenter: ObservableObject {
     private let now: () -> Double
     private weak var controller: WriterWindowController?
     private var clock: Timer?
+    private var isTimed = false
     private var noticeRemoval: Task<Void, Never>?
     private var fresh: FreshWords?
     private var counting: Task<Void, Never>?
@@ -115,6 +116,8 @@ final class FocusCenter: ObservableObject {
     }
 
     func requestEnd() {
+        // Nothing has looked at the time since the last change on the screen.
+        tick()
         send(.requestEnd)
         // Starts the countdown now and not with the next full second.
         tick()
@@ -122,6 +125,7 @@ final class FocusCenter: ObservableObject {
     func cancelEnd() { send(.cancelPendingExit) }
 
     func resume() {
+        tick()
         send(.resume)
         if state.phase == .active, let sound = plan.sound { self.sound.play(sound) }
     }
@@ -228,7 +232,7 @@ final class FocusCenter: ObservableObject {
         state = reducer.state
         if state.isLocked != wasRestricted || state.phase == .active { controller?.applyFocusRules(state) }
         switch state.phase {
-        case .preparing, .active, .interrupted, .exiting: startClock()
+        case .preparing, .active, .interrupted, .exiting: windClock()
         case .completed: stopClock()
         case .idle, .ended: finish()
         }
@@ -272,17 +276,26 @@ final class FocusCenter: ObservableObject {
         ended?.leaveFocus()
     }
 
-    private func startClock() {
-        guard clock == nil else { return }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+    /// Sets the one timer for the next moment something on the screen changes:
+    /// the next second of a countdown. Where only words count, it stays still.
+    private func windClock() {
+        guard isTimed else { isTimed = true; tick(); return }
+        clock?.invalidate(); clock = nil
+        let left: Double? = switch state.phase {
+        case .exiting: state.exitCountdownRemaining
+        case .active where !state.isUnlockedContinuation: if case .time(let minutes) = state.goal { Double(minutes * 60) - state.accumulatedActiveSeconds } else { nil }
+        default: nil
+        }
+        guard let left else { return }
+        let part = left - left.rounded(.down)
+        let timer = Timer(timeInterval: isWriting ? (part < 0.05 ? part + 1 : part) : 1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         timer.tolerance = 0.1
         // Common modes keep the clock running while a menu is open.
         RunLoop.main.add(timer, forMode: .common)
         clock = timer
-        tick()
     }
 
-    private func stopClock() { clock?.invalidate(); clock = nil }
+    private func stopClock() { clock?.invalidate(); clock = nil; isTimed = false }
 
     /// Internal so tests can move time without waiting for it.
     func tick() {

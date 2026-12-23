@@ -23,12 +23,7 @@ final class WritingRecordAppTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private func append(_ text: String, to document: WriterDocument, as origin: EditOrigin, capture: CaptureCompleteness = .observed) throws {
-        let snapshot = try XCTUnwrap(document.sessionSnapshot)
-        try document.applyObserved(EditCommand(id: UUID(), expectedRevision: snapshot.revision,
-            range: try ByteRange(lowerBound: snapshot.byteCount, upperBound: snapshot.byteCount),
-            replacement: Data(text.utf8), origin: origin, undoGroup: UUID()), capture: capture)
-    }
+    private func append(_ text: String, to document: WriterDocument, as origin: EditOrigin) throws { try document.put(text, as: origin) }
 
     private func waitUntilObserving(_ document: WriterDocument) async throws {
         for _ in 0..<200 where document.recordingState != .observing { try await Task.sleep(for: .milliseconds(20)) }
@@ -55,7 +50,7 @@ final class WritingRecordAppTests: XCTestCase {
         try await document.save(to: file, ofType: "net.daringfireball.markdown", for: .saveAsOperation)
         XCTAssertEqual(document.sessionSnapshot?.documentID, id, "the first save keeps the text's identity")
         try append(" more", to: document, as: .directNativeInput)
-        try append("?", to: document, as: .directNativeInput, capture: .gap(CaptureGapReason.opaqueInput.rawValue))
+        try append("?", to: document, as: .unknown)
         let made = try await document.writingRecord()
         let first = try XCTUnwrap(made)
         XCTAssertEqual(first.composition, [.typed: 16, .pasted: 7, .unknown: 1])

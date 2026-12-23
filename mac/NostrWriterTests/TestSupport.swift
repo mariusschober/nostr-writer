@@ -48,6 +48,13 @@ extension WriterDocument {
         page.editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
     }
 
+    /// Puts words at the end as if they had come in this way.
+    func put(_ text: String, as origin: EditOrigin) throws {
+        let storage = try XCTUnwrap(page.editor.textStorage)
+        page.gateway.takeIn(as: origin) { storage.replaceCharacters(in: NSRange(location: storage.length, length: 0), with: text) }
+        XCTAssertEqual(sourceBytes, Data(page.editor.string.utf8))
+    }
+
     /// Replaces everything on the page.
     func write(_ text: String) throws {
         page.editor.insertText(text, replacementRange: NSRange(location: 0, length: page.editor.string.utf16.count))
