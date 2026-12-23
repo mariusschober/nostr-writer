@@ -51,6 +51,21 @@ final class ShellTests: XCTestCase {
         XCTAssertGreaterThan(controller.editor.enclosingScrollView!.contentSize.width, 400)
     }
 
+    func testTheWordCountFollowsTyping() async throws {
+        _ = NSApplication.shared
+        let controller = WriterWindowController(writerDocument: WriterDocument())
+        let editor = controller.editor
+        editor.insertText("Five words on a page", replacementRange: NSRange(location: 0, length: 0))
+        func labels(in view: NSView) -> [String] {
+            ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap { labels(in: $0) }
+        }
+        let root = try XCTUnwrap(controller.window?.contentView)
+        for _ in 0..<40 where !labels(in: root).contains(where: { $0.hasPrefix("5 words") }) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(labels(in: root).contains { $0.hasPrefix("5 words") }, "\(labels(in: root))")
+    }
+
     func testWindowOpensInTheMiddleOfTheScreen() throws {
         _ = NSApplication.shared
         let window = try XCTUnwrap(WriterWindowController(writerDocument: WriterDocument()).window)

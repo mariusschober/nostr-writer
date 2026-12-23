@@ -46,7 +46,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// The interface tests can only photograph and click reliably on the display
     /// with the menu bar.
     @objc private func keepTestWindowOnMainDisplay(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow, window.sheetParent == nil, window.level == .normal,
+        // A window that opens with a sheet, such as the first question, never
+        // becomes key itself.
+        guard let key = notification.object as? NSWindow, case let window = key.sheetParent ?? key, window.level == .normal,
               let main = NSScreen.screens.first, !main.frame.contains(window.frame) else { return }
         let space = main.visibleFrame, size = window.frame.size
         window.setFrameOrigin(NSPoint(x: space.midX - size.width / 2, y: max(space.minY, space.midY - size.height / 2)))
