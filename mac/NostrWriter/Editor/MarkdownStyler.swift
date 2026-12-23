@@ -229,7 +229,8 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
         if mark.length == 0 {
             dress(body, letters.count <= 2 && line.allSatisfy(\.isNewline) ? empty(after: above) : plain)
         } else {
-            let sign = String(decoding: letters[..<mark.length], as: UTF16.self), width = width(of: sign), head = gutter + CGFloat(mark.level) * Self.step
+            let sign = String(decoding: letters[..<mark.length], as: UTF16.self), width = width(of: sign.last == " " ? sign : sign + " "), head = gutter + CGFloat(mark.level) * Self.step
+            // The empty line of a quotation has no space behind its sign, and it stands below the others all the same.
             // A sign wider than the gutter moves the words right, never out of the window.
             dress(base, paragraph(base, first: max(0, head - width), head: max(head, width)))
             let hanging = NSRange(location: 0, length: mark.length)

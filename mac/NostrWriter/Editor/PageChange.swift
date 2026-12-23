@@ -99,5 +99,7 @@ extension MarkdownTextView {
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
             scroll.reflectScrolledClipView(clip)
         }
+        // Lines above that got their real height have moved the words below the caret's old place.
+        onLayout?()
     }
 }

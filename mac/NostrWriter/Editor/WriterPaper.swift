@@ -69,6 +69,14 @@ enum WriterColor {
     static var rest: NSColor { dynamic(\.rest) }
     static var select: NSColor { dynamic(\.select) }
 
+    /// What a raised paper throws on the one below. Light ink would make it glow at night.
+    static var shade: NSColor {
+        NSColor(name: nil) { appearance in
+            let choice = PaperChoice(rawValue: ApplicationEnvironment.defaults.string(forKey: WritePreferences.paperKey) ?? "") ?? .mac, paper = choice.paper(for: appearance)
+            return paper.isDark ? .black : paper.ink.colour
+        }
+    }
+
     private static func dynamic(_ part: KeyPath<Paper, Ink> & Sendable) -> NSColor {
         NSColor(name: nil) { appearance in
             let choice = PaperChoice(rawValue: ApplicationEnvironment.defaults.string(forKey: WritePreferences.paperKey) ?? "") ?? .mac

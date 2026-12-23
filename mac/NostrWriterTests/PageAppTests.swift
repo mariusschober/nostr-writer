@@ -118,7 +118,7 @@ final class PageAppTests: XCTestCase {
     }
 
     func testMarksHangOutsideTheColumn() throws {
-        let (document, page) = try page("Plain.\n# One\n## Two\n> Quote\n- List\n  - Deeper\n12. Twelve\n- [ ] To do\nLast.")
+        let (document, page) = try page("Plain.\n# One\n## Two\n> Quote\n>\n> Again\n- List\n  - Deeper\n12. Twelve\n- [ ] To do\nLast.")
         defer { document.close() }
         let editor = page.editor, layout = try XCTUnwrap(editor.textLayoutManager), content = try XCTUnwrap(layout.textContentManager), text = try XCTUnwrap(editor.textStorage?.mutableString)
         layout.ensureLayout(for: layout.documentRange)
@@ -138,11 +138,24 @@ final class PageAppTests: XCTestCase {
             }
             return .nan
         }
-        for word in ["Plain", "One", "Two", "Quote", "List", "Twelve", "To do", "Last"] { XCTAssertEqual(try start(of: word), editor.gutter, accuracy: 0.6, word) }
+        for word in ["Plain", "One", "Two", "Quote", "Again", "List", "Twelve", "To do", "Last"] { XCTAssertEqual(try start(of: word), editor.gutter, accuracy: 0.6, word) }
         XCTAssertEqual(try start(of: "Deeper"), editor.gutter + 28, accuracy: 0.6)
+        // Also where a quotation has an empty line.
+        XCTAssertEqual(try start(of: ">\n"), try start(of: "> Again"), accuracy: 0.6)
     }
 
     // MARK: What never changes a letter
+
+    func testTheCaretStaysOnItsLineWhenThePageIsMoved() throws {
+        let (document, page) = try page((1...60).map { "# Heading \($0)\n\nWords below it that go on for a while, so that the line is broken once or twice in the column.\n\n- one\n- two" }.joined(separator: "\n\n"))
+        defer { document.close() }
+        let editor = page.editor, end = editor.string.utf16.count
+        editor.setSelectedRange(NSRange(location: end, length: 0))
+        for (place, height) in [(end, 300.0), (0, 90), (end, 200)] {
+            editor.put(place, at: height)
+            XCTAssertEqual(page.look.caret.place.midY, try XCTUnwrap(editor.spot(of: end)).midY, accuracy: 4)
+        }
+    }
 
     func testNothingAboutTheLookTouchesTheText() async throws {
         let text = "# On bees\n\nThey *hum*. All **day**, `always`.\n\n- one\n- two [there](https://example.com)\n"

@@ -402,7 +402,8 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         keeper.begin()
         let model = OpenModel(window: self, keeper: keeper)
         opener = model
-        let host = NSHostingView.laid(OpenSheet(model: model, face: preferences.face, onClose: { [weak self] in self?.closeOpener() }).padding(60), label: "Open anything")
+        let host = NSHostingView.laid(OpenSheet(model: model, face: preferences.face, onClose: { [weak self] in self?.closeOpener() },
+                                                       onResize: { [weak self] in self?.frame.sheet?.needsLayout = true }).padding(60).frame(minHeight: 0, maxHeight: .infinity, alignment: .top), label: "Open anything")
         let over = Backdrop(host, width: 680, top: 60, shadow: 60)
         over.onClick = { [weak self] in self?.closeOpener() }
         frame.rest(true)
@@ -603,7 +604,7 @@ private final class Raised: NSView {
         wantsLayer = true
         layer?.cornerRadius = 12
         shadow = NSShadow()
-        shadow?.shadowColor = WriterColor.ink.withAlphaComponent(0.16); shadow?.shadowBlurRadius = 32; shadow?.shadowOffset = NSSize(width: 0, height: -10)
+        shadow?.shadowColor = WriterColor.shade.withAlphaComponent(0.16); shadow?.shadowBlurRadius = 32; shadow?.shadowOffset = NSSize(width: 0, height: -10)
         addSubview(content)
     }
     required init?(coder: NSCoder) { nil }
