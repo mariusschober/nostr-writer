@@ -25,6 +25,27 @@ final class PerformanceTests: XCTestCase {
         return Double(time.components.seconds) * 1_000 + Double(time.components.attoseconds) / 1e15
     }
 
+    /// The promise is 50 ms in the app people get, which `measure.sh` checks.
+    /// The same work without optimization only has to show big losses.
+    #if DEBUG
+    private let limit = 100.0
+    #else
+    private let limit = 50.0
+    #endif
+
+    /// Records what the program is busy with, to find the reason for a pause.
+    private func sampleThisProcess() throws -> Process? {
+        guard let path = ProcessInfo.processInfo.environment["NW_SAMPLE_OUT"] else { return nil }
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/sample")
+        process.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "3", "1", "-mayDie", "-file", path]
+        process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
+        try process.run()
+        // It needs a moment to look around before the first key.
+        Thread.sleep(forTimeInterval: 1)
+        return process
+    }
+
     func testABookOpensAndTypesWithoutWaiting() throws {
         _ = NSApplication.shared
         let words = Self.book.split(whereSeparator: \.isWhitespace).count
@@ -42,11 +63,14 @@ final class PerformanceTests: XCTestCase {
         defer { document.close() }
 
         let editor = controller.editor, length = editor.string.utf16.count
-        for (place, position) in [("start", 0), ("middle", length / 2), ("end", length)] {
+        // The last place is only watched, because watching slows the keys down.
+        let isWatched = ProcessInfo.processInfo.environment["NW_SAMPLE_OUT"] != nil
+        for (place, position) in [("start", 0), ("middle", length / 2), ("end", length)] + (isWatched ? [("watched", length / 4)] : []) {
             let location = (editor.string as NSString).paragraphRange(for: NSRange(location: position, length: 0)).location
             editor.setSelectedRange(NSRange(location: location, length: 0))
             editor.scrollRangeToVisible(editor.selectedRange())
             controller.window?.displayIfNeeded()
+            let sampler = place == "watched" ? try sampleThisProcess() : nil
             var keys: [Double] = [], parts: [(Double, Double, Double)] = []
             for letter in String(repeating: "writing ", count: 8) {
                 // Everything the keystroke set off, up to the drawn frame.
@@ -61,7 +85,7 @@ final class PerformanceTests: XCTestCase {
             keys.sort()
             let p95 = keys[keys.count * 95 / 100]
             print("PERFORMANCE words=\(words) place=\(place) openMS=\(Int(opening)) keyMedianMS=\(String(format: "%.1f", keys[keys.count / 2])) keyP95MS=\(String(format: "%.1f", p95)) keyMaxMS=\(String(format: "%.1f", keys.last!))")
-            XCTAssertLessThanOrEqual(p95, 50, "typing at the \(place)")
+            if let sampler { sampler.waitUntilExit() } else { XCTAssertLessThanOrEqual(p95, limit, "typing at the \(place)") }
         }
         // Where the time goes, to know what to look at when a number grows.
         let source = try XCTUnwrap(document.sessionSnapshot)

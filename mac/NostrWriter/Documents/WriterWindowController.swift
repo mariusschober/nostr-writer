@@ -101,7 +101,21 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     func windowDidBecomeKey(_ notification: Notification) {
         writerDocument.lookForNewerDraft()
         // A window that macOS brings back after a restart never passes `showWindow`.
-        DispatchQueue.main.async { [weak self] in self?.askForConsentIfNeeded() }
+        DispatchQueue.main.async { [weak self] in self?.nameToolbarMenu(); self?.askForConsentIfNeeded() }
+    }
+
+    /// AppKit draws the arrow beside Publish itself and leaves it without a
+    /// name, so VoiceOver would only say "menu button".
+    private func nameToolbarMenu() {
+        var next: [(element: Any, depth: Int)] = window.map { [($0, 0)] } ?? []
+        while let (element, depth) = next.popLast() {
+            guard let part = element as? any NSAccessibilityProtocol, depth < 12 else { continue }
+            if part.accessibilityRole() == .menuButton, (part.accessibilityLabel() ?? "").isEmpty {
+                part.setAccessibilityLabel("More ways to publish")
+            }
+            if element as AnyObject === editor { continue }
+            next += (part.accessibilityChildren() ?? []).map { ($0, depth + 1) }
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) { chrome?.show(); writerDocument.checkpointForInterruption(.interruption) }

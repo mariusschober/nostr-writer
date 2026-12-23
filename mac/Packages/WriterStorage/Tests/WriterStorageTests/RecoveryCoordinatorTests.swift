@@ -483,6 +483,10 @@ final class RecoveryCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(Set(results.map(\.recoveryCommit)).count, 1, "One commit for three waiters.")
         XCTAssertEqual(Set(results.map(\.source.revision)), [Revision(2)])
+        // The three may arrive in any order. One that comes after them says why it
+        // came, and still finds the revision written.
+        let last = try await coordinator.flush(target, atBoundary: .close)
+        XCTAssertEqual(last.recoveryCommit, results[0].recoveryCommit)
         let attempts = await store.attemptCount
         XCTAssertEqual(attempts, 2, "The concurrent flushes must not write the revision twice.")
         let boundary = await coordinator.state().lastBoundary

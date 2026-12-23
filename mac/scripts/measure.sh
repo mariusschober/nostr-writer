@@ -6,10 +6,14 @@ set -euo pipefail
 source "$(dirname "$0")/environment.sh"
 data="$WRITER_MAC_ROOT/.build/MeasureDerivedData"
 echo "MEASURE machine=$(sysctl -n hw.model) chip=$(sysctl -n machdep.cpu.brand_string) memoryGB=$(($(sysctl -n hw.memsize) / 1073741824)) macOS=$(sw_vers -productVersion)"
-"$DEVELOPER_DIR/usr/bin/xcodebuild" -project "$WRITER_MAC_ROOT/NostrWriter.xcodeproj" \
+sample="$WRITER_MAC_ROOT/.build/pause.txt"; rm -f "$sample"
+TEST_RUNNER_NW_SAMPLE_OUT="$sample" "$DEVELOPER_DIR/usr/bin/xcodebuild" -project "$WRITER_MAC_ROOT/NostrWriter.xcodeproj" \
   -scheme NostrWriter -configuration Release -derivedDataPath "$data" -destination 'platform=macOS' \
   -skipPackagePluginValidation ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES ENABLE_TESTABILITY=YES CODE_SIGN_IDENTITY=- \
   -only-testing:NostrWriterTests/PerformanceTests test
+if [[ -f "$sample" ]]; then
+  awk '/Call graph/ { on = 1 } /Total number/ { on = 0 } on && NF && ++n <= 400 { print "SAMPLE " substr($0, 1, 260) }' "$sample"
+fi
 
 app="$data/Build/Products/Release/NostrWriter.app"
 "$WRITER_MAC_ROOT/scripts/scan_release.sh" "$app"
