@@ -51,7 +51,7 @@ public enum FileName {
 
     /// The first line with words, as a reader sees it. Of a whole paragraph it is
     /// the first sentence.
-    static func firstLine(of text: String) -> String? {
+    public static func firstLine(of text: String) -> String? {
         for raw in text.split(whereSeparator: \.isNewline) {
             let line = raw.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "\u{FEFF}")))
             if line.hasPrefix("```") || line.hasPrefix("~~~") { continue }
