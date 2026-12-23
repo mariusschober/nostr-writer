@@ -108,8 +108,14 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     /// name, so VoiceOver would only say "menu button".
     func nameToolbarMenu() {
         guard !hasNamedToolbarMenu else { return }
-        for part in titleBarParts() where part.role == .menuButton && part.label.isEmpty {
-            (part.element as? any NSAccessibilityProtocol)?.setAccessibilityLabel("More ways to publish")
+        for part in titleBarParts() {
+            // AppKit makes new parts for every question, so a name only stays
+            // on parts that are kept.
+            guard let cell = part.element as? NSCell, let parts = cell.accessibilityChildren(),
+                  let arrow = parts.lazy.compactMap({ $0 as? any NSAccessibilityProtocol })
+                      .first(where: { $0.accessibilityRole() == .menuButton && ($0.accessibilityLabel() ?? "").isEmpty }) else { continue }
+            arrow.setAccessibilityLabel("More ways to publish")
+            cell.setAccessibilityChildren(parts)
             hasNamedToolbarMenu = true
         }
     }

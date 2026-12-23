@@ -38,11 +38,11 @@ final class PerformanceTests: XCTestCase {
         guard let path = ProcessInfo.processInfo.environment["NW_SAMPLE_OUT"] else { return nil }
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/sample")
-        process.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "4", "1", "-mayDie", "-file", path]
+        process.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "12", "1", "-mayDie", "-file", path]
         process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
         try process.run()
-        // It needs a moment to look around before the first key.
-        Thread.sleep(forTimeInterval: 3)
+        // It needs some seconds to look around before the first key.
+        Thread.sleep(forTimeInterval: 9)
         return process
     }
 

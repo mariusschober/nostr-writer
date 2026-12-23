@@ -59,7 +59,6 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(window.frame.midX, room.midX, accuracy: 2)
     }
 
-    /// macOS brings windows back after a restart without `showWindow`.
     /// VoiceOver must not meet a bare "menu button" beside Publish.
     func testTheMenuBesidePublishHasAName() throws {
         _ = NSApplication.shared
@@ -74,11 +73,15 @@ final class ShellTests: XCTestCase {
         controller.nameToolbarMenu()
         let parts = controller.titleBarParts()
         for part in parts { print("TITLEBAR \(part.depth) \(type(of: part.element)) \(part.role?.rawValue ?? "-") '\(part.label)'") }
+        for case let control as NSSegmentedControl in parts.map(\.element) {
+            for segment in 0..<control.segmentCount { print("TITLEBAR segment \(segment) \(control.label(forSegment: segment) ?? "-") image=\(String(describing: control.image(forSegment: segment)))") }
+        }
         let menus = parts.filter { $0.role == .menuButton }
         XCTAssertFalse(menus.isEmpty)
         XCTAssertTrue(menus.allSatisfy { !$0.label.isEmpty })
     }
 
+    /// macOS brings windows back after a restart without `showWindow`.
     func testAWindowBroughtBackAfterARestartAsksForConsentToo() throws {
         _ = NSApplication.shared
         let name = "com.mariusschober.nostrwriter.tests.\(UUID())"
