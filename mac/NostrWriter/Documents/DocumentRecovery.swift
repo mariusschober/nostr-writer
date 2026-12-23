@@ -249,7 +249,7 @@ actor RecoveryLibrary {
     private func openStore() async throws -> DocumentStore {
         // UI automation uses isolated fixtures. It must never provision a key
         // or write into the normal user's private library.
-        guard ProcessInfo.processInfo.environment["NW_TEST_DEFAULTS"] == nil else {
+        guard ApplicationEnvironment.testSuite == nil else {
             throw RecoveryKeyError.unavailable("Recovery is disabled in this isolated interface test.")
         }
         guard let task = SecTaskCreateFromSelf(nil) else {
@@ -295,7 +295,7 @@ actor RecoveryLibrary {
     }
 
     private func openHistory() async throws -> HistoryJournal {
-        guard ProcessInfo.processInfo.environment["NW_TEST_DEFAULTS"] == nil else {
+        guard ApplicationEnvironment.testSuite == nil else {
             throw RecoveryKeyError.unavailable("Recording is disabled in this isolated interface test.")
         }
         guard let task = SecTaskCreateFromSelf(nil) else {

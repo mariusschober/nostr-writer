@@ -62,6 +62,12 @@ public struct ExportDocument: Equatable, Sendable {
     /// Things the reader of the export will not see as the author wrote them.
     public var warnings: [String] = []
 
+    /// cmark-gfm takes a bracket and a "^" for a footnote even when the "^" does
+    /// not come straight from the text, and then reads past the end of its own
+    /// memory. A character that no text uses keeps the two apart. It is taken
+    /// out again wherever the parser's text is read.
+    private static let separator = Unicode.Scalar(0xFDD0 as UInt32)!
+
     public init(source: SourceSnapshot) { self.init(markdown: source.string) }
 
     public init(markdown: String) {
@@ -72,6 +78,9 @@ public struct ExportDocument: Equatable, Sendable {
             if let found = cmark_find_syntax_extension(name) { cmark_parser_attach_syntax_extension(parser, found) }
         }
         var text = markdown.first == "\u{FEFF}" ? String(markdown.dropFirst()) : markdown
+        for opening in ["[^[", "[&", "[\\^"] where text.contains(opening) {
+            text = text.replacingOccurrences(of: opening, with: "[\(Self.separator)" + opening.dropFirst())
+        }
         text.withUTF8 { bytes in
             bytes.withMemoryRebound(to: CChar.self) { cmark_parser_feed(parser, $0.baseAddress, $0.count) }
         }
@@ -126,7 +135,12 @@ public struct ExportDocument: Equatable, Sendable {
             while let child = next { result.append(child); next = cmark_node_next(child) }
             return result
         }
-        private static func string(_ pointer: UnsafePointer<CChar>?) -> String { pointer.map { String(cString: $0) } ?? "" }
+        private static func string(_ pointer: UnsafePointer<CChar>?) -> String {
+            guard let pointer else { return "" }
+            let text = String(cString: pointer)
+            guard text.unicodeScalars.contains(ExportDocument.separator) else { return text }
+            return String(String.UnicodeScalarView(text.unicodeScalars.filter { $0 != ExportDocument.separator }))
+        }
         private static func typeName(_ node: Node) -> String { string(cmark_node_get_type_string(node)) }
 
         mutating func blocks(in node: Node) -> [Block] {

@@ -51,9 +51,14 @@ struct ZipReader {
             var isStuck = 0
             do {
                 _ = try Data.decompress(size: Int64(packed.count), bufferSize: 64 * 1024, skipCRC32: true) { position, size in
-                    let from = min(Int(position), packed.count), next = packed.subdata(in: from..<min(from + size, packed.count))
-                    isStuck = next.isEmpty ? isStuck + 1 : 0
+                    let from = min(Int(position), packed.count), isAtEnd = from == packed.count
+                    var next = packed.subdata(in: from..<min(from + size, packed.count))
+                    isStuck = isAtEnd ? isStuck + 1 : 0
                     guard isStuck < 4 else { throw ArchiveError.damaged }
+                    #if !canImport(Compression)
+                    // Away from the Mac the library always reads a full buffer, whatever it was given.
+                    next.append(Data(count: size - next.count))
+                    #endif
                     return next
                 } consumer: { part in
                     if !part.isEmpty { isStuck = 0 }

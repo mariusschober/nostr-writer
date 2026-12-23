@@ -20,7 +20,7 @@ struct PrivateData {
         var data = PrivateData(folder: URL.applicationSupportDirectory.appending(path: "NostrWriter/\(environment)", directoryHint: .isDirectory),
                                recoveryService: "\(services).recovery", nostrService: "\(services).nostr-identity")
         #if DEBUG
-        if let suite = ProcessInfo.processInfo.environment["NW_TEST_DEFAULTS"] {
+        if let suite = ApplicationEnvironment.testSuite {
             data = PrivateData(folder: FileManager.default.temporaryDirectory.appending(path: "private-\(suite)"), recoveryService: "", nostrService: "", deleteKeys: { _ in })
         }
         #endif

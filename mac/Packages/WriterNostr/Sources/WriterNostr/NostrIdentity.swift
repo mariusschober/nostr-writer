@@ -136,6 +136,7 @@ public actor NostrIdentityVault {
     }
 }
 
+#if DEBUG
 /// For tests and previews.
 public final class MemoryKeyStore: NostrKeyStoring, @unchecked Sendable {
     private let lock = NSLock()
@@ -153,3 +154,4 @@ public final class MemoryKeyStore: NostrKeyStoring, @unchecked Sendable {
     public func save(_ key: [UInt8], account: String) throws { try lock.withLock { if let failure { throw failure }; values[account] = key } }
     public func remove(account: String) throws { lock.withLock { values[account] = nil } }
 }
+#endif

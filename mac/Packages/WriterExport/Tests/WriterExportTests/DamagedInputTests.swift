@@ -12,7 +12,7 @@ final class DamagedInputTests: XCTestCase {
     private var dice = Dice(state: 20_261_223)
 
     func testScrambledMarkdownAlwaysGivesValidWordFiles() throws {
-        let signs = ["*", "_", "**", "`", "```\n", "\n", "\n\n", "> ", "- ", "1. ", "# ", "[", "](", ")", "![", "[^1]", "[^1]: ", "|", "|---|\n", "<div>", "&", "\\", "\t", "    ", "\r\n", "\u{0}", "👩‍💻", "e\u{301}", "ש", "https://a.b/"]
+        let signs = ["*", "_", "**", "`", "```\n", "\n", "\n\n", "> ", "- ", "1. ", "# ", "[", "](", ")", "![", "[^1]", "[^1]: ", "[^[", "^[", "[&#94;", "[\\^", "|", "|---|\n", "<div>", "&", "\\", "\t", "    ", "\r\n", "\u{0}", "👩‍💻", "e\u{301}", "ש", "https://a.b/"]
         let source = Array(Fixture.torture.unicodeScalars)
         for round in 0..<300 {
             let start = dice.next(source.count - 600)
@@ -25,6 +25,16 @@ final class DamagedInputTests: XCTestCase {
             for (name, part) in try ZipFiles.unpack(word) where name.hasSuffix(".xml") || name.hasSuffix(".rels") {
                 XCTAssertTrue(XMLParser(data: part).parse(), "round \(round), \(name)")
             }
+        }
+    }
+
+    /// Each of these made the parser read memory that was not its own.
+    func testOddFootnoteSignsStayWhatTheyAre() {
+        for (text, shown) in [("A [^[a]b] z", "A [^[a]b] z"), ("A [&#94;abc def] z", "A [^abc def] z"), ("A [&Hat;x] z", "A [^x] z"),
+                              ("A [\\^abc] z", "A [^abc] z"), ("A `[^[a]` [&amp;](https://example.com) z", "A [^[a] & z"), ("A [^1] [R&D] z", "A  [R&D] z")] {
+            let document = ExportDocument(markdown: text + "\n\n[^1]: note [^1]")
+            guard case .paragraph(let runs) = document.blocks.first else { XCTFail(text); continue }
+            XCTAssertEqual(ExportDocument.plainText(runs), shown, text)
         }
     }
 

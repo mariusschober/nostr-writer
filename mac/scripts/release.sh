@@ -44,6 +44,7 @@ PLIST
   -exportPath "$out/App" -exportOptionsPlist "$out/export.plist" -allowProvisioningUpdates
 app="$out/App/NostrWriter.app"
 python3 "$WRITER_MAC_ROOT/scripts/inspect_app.py" "$app" --release-team "$WRITER_DEVELOPMENT_TEAM" > "$out/inspection.json"
+"$WRITER_MAC_ROOT/scripts/scan_release.sh" "$app"
 
 notarize() { xcrun notarytool submit "$1" --keychain-profile "$WRITER_NOTARY_PROFILE" --wait --output-format json | tee "$2"
   grep -q '"status" *: *"Accepted"' "$2" || { echo "Apple did not accept $1; see $2." >&2; exit 1; }; }

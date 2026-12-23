@@ -4,9 +4,19 @@ enum RecordingChoice: String, Sendable { case off, requested }
 
 @MainActor
 enum ApplicationEnvironment {
+    /// Set by interface tests to keep them away from real data. The released
+    /// app never looks, so nobody can switch its protections off from outside.
+    nonisolated static var testSuite: String? {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["NW_TEST_DEFAULTS"]
+        #else
+        nil
+        #endif
+    }
+
     static var defaults: UserDefaults {
         #if DEBUG
-        if let suite = ProcessInfo.processInfo.environment["NW_TEST_DEFAULTS"],
+        if let suite = testSuite,
            suite.hasPrefix("com.mariusschober.nostrwriter.tests."),
            let defaults = UserDefaults(suiteName: suite) { return defaults }
         #endif

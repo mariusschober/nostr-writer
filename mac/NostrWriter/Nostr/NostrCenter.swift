@@ -39,11 +39,10 @@ final class NostrCenter: ObservableObject {
 
     init(folder: URL? = nil, keys: (any NostrKeyStoring)? = nil, transport: (any RelayTransport)? = nil) {
         let folder = folder ?? Self.defaultFolder
-        let isIsolated = ProcessInfo.processInfo.environment["NW_TEST_DEFAULTS"] != nil
         make = {
             var keys = keys, transport = transport
             #if DEBUG
-            if isIsolated { keys = keys ?? MemoryKeyStore(); transport = transport ?? RehearsalTransport() }
+            if ApplicationEnvironment.testSuite != nil { keys = keys ?? MemoryKeyStore(); transport = transport ?? RehearsalTransport() }
             #endif
             let root = try DurableFolder(folder)
             let vault = try NostrIdentityVault(folder: root, keys: keys ?? KeychainKeyStore(service: Self.keyService))
@@ -65,7 +64,7 @@ final class NostrCenter: ObservableObject {
     }
 
     private static var defaultFolder: URL {
-        if let suite = ProcessInfo.processInfo.environment["NW_TEST_DEFAULTS"] {
+        if let suite = ApplicationEnvironment.testSuite {
             return FileManager.default.temporaryDirectory.appending(path: "nostr-\(suite)", directoryHint: .isDirectory)
         }
         #if DEBUG
@@ -150,7 +149,7 @@ final class NostrCenter: ObservableObject {
 
     private var startingRelays: RelaySettings {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["NW_TEST_DEFAULTS"] != nil { return RelaySettings(publicRelays: RehearsalTransport.relays) }
+        if ApplicationEnvironment.testSuite != nil { return RelaySettings(publicRelays: RehearsalTransport.relays) }
         #endif
         return RelaySettings()
     }
@@ -171,7 +170,7 @@ final class NostrCenter: ObservableObject {
 
     private func settle(_ identity: NostrIdentity, _ services: Services) async {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["NW_TEST_DEFAULTS"] != nil { try? await services.settings.save(startingRelays, for: identity.id) }
+        if ApplicationEnvironment.testSuite != nil { try? await services.settings.save(startingRelays, for: identity.id) }
         #endif
         await refresh(services)
         await services.publisher.resume()

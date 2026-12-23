@@ -52,6 +52,13 @@ jobs:
       - name: Measure the optimized app
         if: always()
         run: mac/scripts/measure.sh
+      - name: Look for memory errors and data races in the storage
+        if: always()
+        env:
+          NW_COORDINATED_WRITER: ${{ github.workspace }}/mac/.build/TestTools/coordinated-writer
+        run: |
+          xcrun --sdk macosx swift test --package-path mac/Packages/WriterStorage --scratch-path "$RUNNER_TEMP/address" --sanitize=address
+          xcrun --sdk macosx swift test --package-path mac/Packages/WriterStorage --scratch-path "$RUNNER_TEMP/thread" --sanitize=thread
       - name: Recheck frozen inputs
         if: always()
         run: python3 tools/bootstrap_protocol.py

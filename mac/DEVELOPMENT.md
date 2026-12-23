@@ -5,8 +5,8 @@ project builds without a generator. Regenerate after changing `mac/project.yml` 
 XcodeGen 2.46.0: `xcodegen generate --spec mac/project.yml`.
 
 This guide consolidates the former `mac/docs/DEVELOPMENT.md` build/test guidance and
-owner-signing instructions. Current acceptance is in the stage ledgers, not in a
-build result: Stages 01–02 are recorded as accepted; Stage 03 remains blocked.
+owner-signing instructions. Current acceptance is in the
+[stage ledgers](../product/mac/evidence/README.md), not in a build result.
 
 ## Build and check
 
@@ -22,10 +22,11 @@ To run the optional protocol suite, recreate `.venv-hwp` using
 [the pinned verification instructions](../docs/VERIFICATION.md).
 
 WriterFoundation provides tested contract helpers; WriterStorage implements local
-storage, recovery and consented history. WriterHWP, WriterExport and WriterNostr
-retain later-stage scaffolding. `hwp-verify --help` describes an eventual interface;
-verification exits with unsupported status 69 until Stage 04 implements the protocol.
-This is not conformance. Production HWP approvals remain empty.
+storage, recovery and consented history; WriterExport reads Markdown and writes PDF,
+Word and archives; WriterNostr holds keys, events, relays and encryption. All but
+WriterStorage also build and test on Linux with `swift test`. WriterHWP is still a
+scaffold: 1.0 ships an honest writing record in place of the HWP proof. `hwp-verify`
+exits with unsupported status 69, and production HWP approvals remain empty.
 
 Native unit tests compile implementation sources into a standalone XCTest bundle,
 excluding the executable entry point. UI tests exercise the app. Runtime tests build
@@ -72,12 +73,22 @@ behavior, HWP authority, Developer ID distribution or notarization. Use the
 ## CI and release
 
 The checked-in native workflow uses a `macos-26` runner and an explicit Xcode 26.6 path.
+It builds both architectures, runs every test, measures the optimized app
+(`scripts/measure.sh`), checks that a release carries nothing from the tests
+(`scripts/scan_release.sh`) and opens the built app on an Intel Mac with macOS 15
+(`scripts/launch_elsewhere.sh`).
 Its [runner inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)
 is a reference; inspect actual availability before changing the workflow. CI has read-only
 repository permissions and no signing credentials. Release signing/notarization belongs
 to the owner-controlled Stage 08 process.
 
-The manual distribution workflow fails explicitly until Stage 08 supplies `release.sh`.
-It names the `macos-release` environment; the owner must configure required reviewers and
+`scripts/release.sh` archives, signs, notarizes, staples and packages the app on the
+owner's Mac. It needs a Developer ID Application certificate in the Keychain, a
+notarytool profile made with `xcrun notarytool store-credentials`, and two variables:
+`WRITER_DEVELOPMENT_TEAM` (the team identifier) and `WRITER_NOTARY_PROFILE` (the
+profile's name).
+
+The manual distribution workflow runs the same script and stops with an explanation when
+the two variables are missing. It names the `macos-release` environment; the owner must configure required reviewers and
 signing credentials before distribution. The repository does not establish that these
 hosted protections already exist. Pull-request workflows reference no signing secrets.

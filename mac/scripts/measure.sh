@@ -12,6 +12,7 @@ echo "MEASURE machine=$(sysctl -n hw.model) chip=$(sysctl -n machdep.cpu.brand_s
   -only-testing:NostrWriterTests/PerformanceTests test
 
 app="$data/Build/Products/Release/NostrWriter.app"
+"$WRITER_MAC_ROOT/scripts/scan_release.sh" "$app"
 "$app/Contents/MacOS/NostrWriter" -recordingChoice off -ApplePersistenceIgnoreState YES &
 pid=$!
 trap 'kill $pid 2>/dev/null || true' EXIT
