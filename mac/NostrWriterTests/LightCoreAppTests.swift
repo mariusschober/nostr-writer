@@ -9,6 +9,7 @@ final class LightCoreAppTests: XCTestCase {
     private var root: URL!
 
     override func setUp() async throws {
+        PrivateClipboard.use()
         setenv("NW_TEST_DEFAULTS", suite, 1)
         UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
         UserDefaults(suiteName: suite)?.set("off", forKey: "recordingChoice")
@@ -24,6 +25,7 @@ final class LightCoreAppTests: XCTestCase {
     }
 
     /// Stands between the page and the app and measures what the app does.
+    @MainActor
     private final class Stopwatch: NSObject, @preconcurrency NSTextStorageDelegate, @preconcurrency NSTextViewDelegate {
         let controller: WriterWindowController
         var spent = Duration.zero
@@ -64,8 +66,8 @@ final class LightCoreAppTests: XCTestCase {
             let text = Self.book(words: words)
             let document = WriterDocument()
             document.desk = .forTests(root.appending(path: "\(words)"))
-            let opening = ContinuousClock().measure {
-                XCTAssertNoThrow(try document.read(from: Data(text.utf8), ofType: WriterDocument.markdown))
+            let opening = try ContinuousClock().measure {
+                try document.read(from: Data(text.utf8), ofType: WriterDocument.markdown)
                 document.makeWindowControllers()
             }
             defer { document.close() }

@@ -89,7 +89,8 @@ final class EditorMutationGateway {
     /// The text storage changed. Nothing is published before the change is over.
     func pageChanged(_ new: Range<Int>, delta: Int) {
         if changed == nil { changed = EditSpan(new, delta: delta); reports = 1 } else { changed?.add(new, delta: delta); reports += 1 }
-        pending?.isConfirmed = pending?.fits(new, delta: delta) == true
+        let isConfirmed = pending?.fits(new, delta: delta) == true
+        pending?.isConfirmed = isConfirmed
     }
 
     /// Runs `body` with an explicit, declared cause so programmatic edits keep
