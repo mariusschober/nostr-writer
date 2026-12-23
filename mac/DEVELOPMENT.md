@@ -72,7 +72,9 @@ behavior, HWP authority, Developer ID distribution or notarization. Use the
 
 ## CI and release
 
-The checked-in native workflow uses a `macos-26` runner and an explicit Xcode 26.6 path.
+The tests run on the owner's Mac with `mac/scripts/test.sh` and `mac/scripts/measure.sh`.
+The checked-in native workflow is an optional second look, started by hand. It uses a
+`macos-26` runner and an explicit Xcode 26.6 path.
 It builds both architectures, runs every test, measures the optimized app
 (`scripts/measure.sh`), checks that a release carries nothing from the tests
 (`scripts/scan_release.sh`) and opens the built app on an Intel Mac with macOS 15

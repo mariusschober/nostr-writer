@@ -11,51 +11,54 @@ concurrency:
   group: native-mac-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # The tests normally run on the owner's Mac (mac/scripts/test.sh and measure.sh).
+  # This hosted run is only started by hand.
   # A free Mac is not always found in time, so ask again before giving up. The
   # speed limits are promised for an M1, so the full tests need Apple silicon.
   first:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     uses: ./.github/workflows/macos-native.yml
     with:
       runner: macos-26
   second:
     needs: [first]
-    if: ${{ !cancelled() && needs.first.outputs.started != 'yes' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' }}
     uses: ./.github/workflows/macos-native.yml
     with:
       runner: macos-26
   third:
     needs: [first, second]
-    if: ${{ !cancelled() && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' }}
     uses: ./.github/workflows/macos-native.yml
     with:
       runner: macos-26
   fourth:
     needs: [first, second, third]
-    if: ${{ !cancelled() && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' }}
     uses: ./.github/workflows/macos-native.yml
     with:
       runner: macos-26
   fifth:
     needs: [first, second, third, fourth]
-    if: ${{ !cancelled() && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' }}
     uses: ./.github/workflows/macos-native.yml
     with:
       runner: macos-26
   sixth:
     needs: [first, second, third, fourth, fifth]
-    if: ${{ !cancelled() && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' && needs.fifth.outputs.started != 'yes' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' && needs.fifth.outputs.started != 'yes' }}
     uses: ./.github/workflows/macos-native.yml
     with:
       runner: macos-26
   seventh:
     needs: [first, second, third, fourth, fifth, sixth]
-    if: ${{ !cancelled() && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' && needs.fifth.outputs.started != 'yes' && needs.sixth.outputs.started != 'yes' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' && needs.fifth.outputs.started != 'yes' && needs.sixth.outputs.started != 'yes' }}
     uses: ./.github/workflows/macos-native.yml
     with:
       runner: macos-26
   eighth:
     needs: [first, second, third, fourth, fifth, sixth, seventh]
-    if: ${{ !cancelled() && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' && needs.fifth.outputs.started != 'yes' && needs.sixth.outputs.started != 'yes' && needs.seventh.outputs.started != 'yes' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' && needs.fifth.outputs.started != 'yes' && needs.sixth.outputs.started != 'yes' && needs.seventh.outputs.started != 'yes' }}
     uses: ./.github/workflows/macos-native.yml
     with:
       runner: macos-26
