@@ -16,8 +16,12 @@ performance() {
 sample="$WRITER_MAC_ROOT/.build/pause.txt"; rm -f "$sample"
 TEST_RUNNER_NW_SAMPLE_OUT="$sample" performance test
 if [[ -f "$sample" ]]; then
-  # What the main thread spent at least 60 ms on.
-  awk '/Call graph/ { on = 1; next } /Total number/ { on = 0 } on && NF { line = $0; gsub(/^[ +!:|]*/, ""); if ($1 >= 60 && ++n <= 400) print "SAMPLE " substr(line, 1, 280) }' "$sample"
+  # What the test itself spent at least 20 ms on, without the lines above it.
+  awk '/Call graph/ { on = 1; next } /Total number/ { on = 0 } !on || !NF { next }
+    { line = $0; gsub(/^[ +!:|]*/, ""); depth = length(line) - length($0) }
+    / PerformanceTests\.test/ { top = depth; inside = 1; next }
+    inside && depth <= top { inside = 0 }
+    inside && $1 >= 20 && ++n <= 400 { sub(/ +\[0x.*/, ""); printf "SAMPLE %d %s\n", depth - top, substr($0, 1, 200) }' "$sample"
 fi
 performance test-without-building
 

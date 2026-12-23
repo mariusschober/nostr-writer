@@ -60,6 +60,25 @@ final class ShellTests: XCTestCase {
     }
 
     /// macOS brings windows back after a restart without `showWindow`.
+    /// VoiceOver must not meet a bare "menu button" beside Publish.
+    func testTheMenuBesidePublishHasAName() throws {
+        _ = NSApplication.shared
+        let document = WriterDocument()
+        document.consent.choose(.off)
+        document.makeWindowControllers()
+        defer { document.close() }
+        let controller = try XCTUnwrap(document.windowControllers.first as? WriterWindowController)
+        controller.showWindow(nil)
+        controller.window?.displayIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        controller.nameToolbarMenu()
+        let parts = controller.titleBarParts()
+        for part in parts { print("TITLEBAR \(part.depth) \(type(of: part.element)) \(part.role?.rawValue ?? "-") '\(part.label)'") }
+        let menus = parts.filter { $0.role == .menuButton }
+        XCTAssertFalse(menus.isEmpty)
+        XCTAssertTrue(menus.allSatisfy { !$0.label.isEmpty })
+    }
+
     func testAWindowBroughtBackAfterARestartAsksForConsentToo() throws {
         _ = NSApplication.shared
         let name = "com.mariusschober.nostrwriter.tests.\(UUID())"

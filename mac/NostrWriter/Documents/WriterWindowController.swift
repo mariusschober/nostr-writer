@@ -105,23 +105,33 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
 
     /// AppKit draws the arrow beside Publish itself and leaves it without a
-    /// name, so VoiceOver would only say "menu button". Only the views of the
-    /// title bar are looked at: following accessibility children further can
-    /// lead back to where it began.
-    private func nameToolbarMenu() {
-        guard !hasNamedToolbarMenu, let content = window?.contentView, let frame = content.superview else { return }
-        var next = frame.subviews.filter { $0 !== content }
-        while let view = next.popLast() {
-            next += view.subviews
-            let parts = [view as Any] + (view.accessibilityChildren() ?? [])
-            for case let part as any NSAccessibilityProtocol in parts
-            where part.accessibilityRole() == .menuButton && (part.accessibilityLabel() ?? "").isEmpty {
-                part.setAccessibilityLabel("More ways to publish")
-                hasNamedToolbarMenu = true
-            }
+    /// name, so VoiceOver would only say "menu button".
+    func nameToolbarMenu() {
+        guard !hasNamedToolbarMenu else { return }
+        for part in titleBarParts() where part.role == .menuButton && part.label.isEmpty {
+            (part.element as? any NSAccessibilityProtocol)?.setAccessibilityLabel("More ways to publish")
+            hasNamedToolbarMenu = true
         }
     }
     private var hasNamedToolbarMenu = false
+
+    /// What VoiceOver finds in the title bar. Accessibility children can lead
+    /// back to where the search began, so each part is visited once, a few
+    /// steps from its view, and never the page itself.
+    func titleBarParts() -> [(element: Any, role: NSAccessibility.Role?, label: String, depth: Int)] {
+        guard let content = window?.contentView, let frame = content.superview else { return [] }
+        var views = frame.subviews.filter { $0 !== content }, next: [(Any, Int)] = []
+        while let view = views.popLast() { next.append((view, 0)); views += view.subviews }
+        var seen: Set<ObjectIdentifier> = [ObjectIdentifier(content), ObjectIdentifier(frame)]
+        var found: [(element: Any, role: NSAccessibility.Role?, label: String, depth: Int)] = []
+        while let (element, depth) = next.popLast(), found.count < 400 {
+            guard seen.insert(ObjectIdentifier(element as AnyObject)).inserted, !(element is NSWindow),
+                  let part = element as? any NSAccessibilityProtocol else { continue }
+            found.append((element, part.accessibilityRole(), part.accessibilityLabel() ?? "", depth))
+            if depth < 4 { next += (part.accessibilityChildren() ?? []).map { ($0, depth + 1) } }
+        }
+        return found
+    }
 
     func windowDidResignKey(_ notification: Notification) { chrome?.show(); writerDocument.checkpointForInterruption(.interruption) }
 
