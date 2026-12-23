@@ -71,6 +71,16 @@ public struct TextFacts: Sendable {
         return sum
     }
 
+    /// The byte every word begins at, of just the words that `words` counts.
+    public static func wordStarts(in text: [UInt16]) -> [Int] {
+        var out: [Int] = [], byte = 0
+        TextFacts(text).walk { _, one, start, inCode in
+            if !inCode, !one.isFence, one.words > 0 { _ = count(text[start..<(start + one.utf16)]) { out.append(byte + $0) } }
+            byte += one.utf8
+        }
+        return out
+    }
+
     public var headings: [Heading] {
         var out: [Heading] = [], byte = 0
         walk { number, one, start, inCode in
@@ -172,7 +182,7 @@ public struct TextFacts: Sendable {
 
     /// A word is a run of letters and digits, with ’ ' and - inside it. So "#", "-" and "**"
     /// are none, and neither is the address of a link. Scripts without spaces count by sign.
-    private static func count(_ line: ArraySlice<UInt16>) -> Paragraph {
+    private static func count(_ line: ArraySlice<UInt16>, onWord: ((Int) -> Void)? = nil) -> Paragraph {
         var out = Paragraph(utf16: line.count)
         var inWord = false, joins = false, before: Unicode.Scalar = " ", inAddress = false
         var iterator = line.makeIterator(), decoder = UTF16()
@@ -188,8 +198,8 @@ public struct TextFacts: Sendable {
             out.utf8 += UTF8.width(scalar)
             if inAddress { inAddress = scalar != ")"; continue }
             if scalar == "(", before == "]" { inAddress = true; inWord = false; joins = false; continue }
-            if !scalar.isASCII, scalar.properties.isIdeographic || (0x3040...0x30FF).contains(scalar.value) { out.words += 1; inWord = false; joins = false; continue }
-            if isWord(scalar) { if !inWord && !joins { out.words += 1 }; inWord = true; joins = false }
+            if !scalar.isASCII, scalar.properties.isIdeographic || (0x3040...0x30FF).contains(scalar.value) { out.words += 1; onWord?(out.utf8 - UTF8.width(scalar)); inWord = false; joins = false; continue }
+            if isWord(scalar) { if !inWord && !joins { out.words += 1; onWord?(out.utf8 - UTF8.width(scalar)) }; inWord = true; joins = false }
             else if inWord, scalar == "'" || scalar == "’" || scalar == "-" { inWord = false; joins = true }
             else { inWord = false; joins = false }
         }
