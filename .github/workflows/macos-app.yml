@@ -35,9 +35,33 @@ jobs:
     uses: ./.github/workflows/macos-native.yml
     with:
       runner: macos-26
+  fifth:
+    needs: [first, second, third, fourth]
+    if: ${{ !cancelled() && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' }}
+    uses: ./.github/workflows/macos-native.yml
+    with:
+      runner: macos-26
+  sixth:
+    needs: [first, second, third, fourth, fifth]
+    if: ${{ !cancelled() && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' && needs.fifth.outputs.started != 'yes' }}
+    uses: ./.github/workflows/macos-native.yml
+    with:
+      runner: macos-26
+  seventh:
+    needs: [first, second, third, fourth, fifth, sixth]
+    if: ${{ !cancelled() && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' && needs.fifth.outputs.started != 'yes' && needs.sixth.outputs.started != 'yes' }}
+    uses: ./.github/workflows/macos-native.yml
+    with:
+      runner: macos-26
+  eighth:
+    needs: [first, second, third, fourth, fifth, sixth, seventh]
+    if: ${{ !cancelled() && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' && needs.fifth.outputs.started != 'yes' && needs.sixth.outputs.started != 'yes' && needs.seventh.outputs.started != 'yes' }}
+    uses: ./.github/workflows/macos-native.yml
+    with:
+      runner: macos-26
   older-mac:
     # The oldest macOS GitHub still offers, on an Intel processor.
-    needs: [first, second, third, fourth]
+    needs: [first, second, third, fourth, fifth, sixth, seventh, eighth]
     if: ${{ !cancelled() && contains(needs.*.result, 'success') }}
     runs-on: macos-15-intel
     timeout-minutes: 10
