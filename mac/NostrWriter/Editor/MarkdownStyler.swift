@@ -71,6 +71,8 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
     private var unfinished: [Int] = []
     private weak var unfinishedStorage: NSTextStorage?
     private var edits = 0
+    /// Paragraphs dressed so far, for tests that watch how far a key reaches.
+    private(set) var dressed = 0
     var hasUnfinishedWork: Bool { !unfinished.isEmpty }
 
     func restyle(_ storage: NSTextStorage) {
@@ -129,6 +131,7 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
             }
             let line = text.substring(with: range)
             dress(line, range, isInside, storage)
+            dressed += 1
             if Self.isFence(line) { isInside.toggle() }
             location = NSMaxRange(range)
         }
