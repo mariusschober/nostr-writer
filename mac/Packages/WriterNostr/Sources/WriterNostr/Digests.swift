@@ -27,16 +27,16 @@ enum Digests {
     }
 }
 
-enum SecureRandom {
-    static func bytes(_ count: Int) -> [UInt8] {
+public enum SecureRandom {
+    public static func bytes(_ count: Int) -> [UInt8] {
         // SystemRandomNumberGenerator is the platform CSPRNG on macOS and Linux.
         var generator = SystemRandomNumberGenerator()
         return (0..<count).map { _ in UInt8.random(in: .min ... .max, using: &generator) }
     }
 }
 
-enum Hex {
-    static func encode(_ bytes: some Sequence<UInt8>) -> String {
+public enum Hex {
+    public static func encode(_ bytes: some Sequence<UInt8>) -> String {
         let digits = Array("0123456789abcdef".utf8)
         var output: [UInt8] = []
         for byte in bytes { output.append(digits[Int(byte >> 4)]); output.append(digits[Int(byte & 15)]) }
