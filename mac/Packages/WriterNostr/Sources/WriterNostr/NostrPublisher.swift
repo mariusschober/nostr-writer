@@ -128,14 +128,13 @@ public actor NostrPublisher {
 
     private func stopObserving(_ id: UUID) { observers[id] = nil }
 
-    /// Matched by document. A file at the place of a published one counts as the
-    /// same article only if it still has that article's title or exact text.
-    public func article(documentID: UUID, location: String?, title: String, digest: String, identityID: UUID) -> ArticleRecord? {
+    /// Matched by the text's number. A file at the place of a published one counts
+    /// as the same article only if it still holds exactly that article's words.
+    public func article(documentID: UUID, location: String?, digest: String, identityID: UUID) -> ArticleRecord? {
         let mine = articles.filter { $0.identityID == identityID }
         if let record = mine.last(where: { $0.documentID == documentID }) { return record }
         guard let location else { return nil }
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return mine.last { $0.location == location && ($0.lastDigest == digest || (!title.isEmpty && $0.metadata.title == title)) }
+        return mine.last { $0.location == location && $0.lastDigest == digest }
     }
 
     // MARK: Publishing
@@ -161,7 +160,7 @@ public actor NostrPublisher {
 
         let now = now ?? Clock.now()
         let known: ArticleRecord? = switch target {
-        case .automatic: article(documentID: source.documentID.rawValue, location: location, title: metadata.title,
+        case .automatic: article(documentID: source.documentID.rawValue, location: location,
                                  digest: source.digestHex, identityID: identityID)
         case .newArticle: nil
         case .revision(let identifier): articles.first { $0.identifier == identifier && $0.identityID == identityID }

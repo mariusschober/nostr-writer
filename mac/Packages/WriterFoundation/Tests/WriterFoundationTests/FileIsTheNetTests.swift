@@ -205,3 +205,19 @@ final class TextNumberTests: XCTestCase {
     }
     #endif
 }
+
+final class VersionMomentsTests: XCTestCase {
+    func testMoments() {
+        var moments = VersionMoments()
+        XCTAssertNil(moments.restDue)
+        XCTAssertEqual(moments.changes(at: 10, size: 1), .begin)
+        XCTAssertNil(moments.changes(at: 11, size: 200))
+        XCTAssertEqual(moments.changes(at: 12, size: 201), .big)
+        XCTAssertEqual(moments.restDue, 132)
+        moments.rested()
+        XCTAssertNil(moments.restDue)
+        XCTAssertNil(moments.changes(at: 1_811, size: 1))
+        XCTAssertEqual(moments.changes(at: 3_611, size: 900), .begin, "half an hour later")
+        XCTAssertTrue(moments.leavesSentence(at: 1)); XCTAssertFalse(moments.leavesSentence(at: 20)); XCTAssertTrue(moments.leavesSentence(at: 21))
+    }
+}

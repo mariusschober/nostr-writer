@@ -123,20 +123,24 @@ final class PublisherTests: XCTestCase {
     func testANewTextAtTheOldPlaceOfAnArticleIsAnArticleOfItsOwn() async throws {
         let harness = try Harness(relays: ["one"]), place = "file:///essay.md"
         let identity = try await harness.vault.add(.generate(), label: "")
-        func publish(_ text: String, _ title: String, target: NostrPublisher.ArticleTarget = .automatic) async throws -> String? {
-            try await harness.publisher.publishArticle(source(text), location: place, metadata: .init(title: title), relays: harness.urls,
+        func publish(_ text: String, _ title: String, as id: DocumentID = DocumentID(), target: NostrPublisher.ArticleTarget = .automatic) async throws -> String? {
+            try await harness.publisher.publishArticle(source(text, id: id), location: place, metadata: .init(title: title), relays: harness.urls,
                                                        identityID: identity.id, target: target).identifier
         }
         let first = try await publish("First text.", "Bees")
         let other = try await publish("Something else.", "Wasps")
         XCTAssertNotEqual(first, other)
-        // The same text under a new title, and a changed text under the same title, are still the article.
-        let renamed = try await publish("First text.", "On bees")
+        // The same words under a new title are still the article, and so is whatever becomes of that text.
+        let essay = DocumentID()
+        let renamed = try await publish("First text.", "On bees", as: essay)
         XCTAssertEqual(first, renamed)
-        let revised = try await publish("First text, longer.", "On bees")
+        let revised = try await publish("First text, longer.", "On bees", as: essay)
         XCTAssertEqual(first, revised)
+        // Another text is another article, even under the same title.
+        let namesake = try await publish("Quite another text.", "On bees")
+        XCTAssertNotEqual(first, namesake)
         // What the author was told wins over every guess.
-        let told = try await publish("First text, longer.", "On bees", target: .newArticle)
+        let told = try await publish("First text, longer.", "On bees", as: essay, target: .newArticle)
         XCTAssertNotEqual(first, told)
         let chosen = try await publish("A third text.", "Hornets", target: .revision(XCTUnwrap(other)))
         XCTAssertEqual(other, chosen)

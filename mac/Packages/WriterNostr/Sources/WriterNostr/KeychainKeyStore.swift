@@ -86,11 +86,15 @@ public struct KeychainKeyStore: NostrKeyStoring {
 import Security
 
 extension KeychainKeyStore {
-    public init(service: String = "com.mariusschober.nostrwriter.nostr-identity") { self.init(calls: SystemKeychain(service: service)) }
+    /// - Parameter label: what the Mac calls the item when it asks about it.
+    public init(service: String = "com.mariusschober.nostrwriter.nostr-identity", label: String = "Nostr Writer identity") {
+        self.init(calls: SystemKeychain(service: service, label: label))
+    }
 }
 
 private struct SystemKeychain: KeychainCalls {
     let service: String
+    let label: String
 
     private func query(_ account: String, _ place: KeychainPlace) -> [String: Any] {
         var query: [String: Any] = [
@@ -115,7 +119,7 @@ private struct SystemKeychain: KeychainCalls {
     func add(_ key: [UInt8], _ account: String, to place: KeychainPlace) throws {
         var item = query(account, place)
         item[kSecValueData as String] = Data(key)
-        item[kSecAttrLabel as String] = "Nostr Writer identity"
+        item[kSecAttrLabel as String] = label
         if place == .protected { item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly }
         try check(SecItemAdd(item as CFDictionary, nil))
     }

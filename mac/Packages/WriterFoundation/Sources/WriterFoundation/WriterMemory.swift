@@ -16,8 +16,10 @@ public struct WriterMemory: Sendable {
         public var title: String?
         public var openedAt: Double?
         public var isPinned: Bool?
-        public init(path: String, bookmark: Data? = nil, title: String? = nil, openedAt: Double? = nil, isPinned: Bool? = nil) {
-            self.path = path; self.bookmark = bookmark; self.title = title; self.openedAt = openedAt; self.isPinned = isPinned
+        /// SHA-256 of the text as it was seen there.
+        public var digest: Data?
+        public init(path: String, bookmark: Data? = nil, title: String? = nil, openedAt: Double? = nil, isPinned: Bool? = nil, digest: Data? = nil) {
+            self.path = path; self.bookmark = bookmark; self.title = title; self.openedAt = openedAt; self.isPinned = isPinned; self.digest = digest
         }
     }
 
@@ -27,12 +29,15 @@ public struct WriterMemory: Sendable {
         public var folders: [Folder] = []
         /// Where each text was last seen, by its number.
         public var texts: [String: Known] = [:]
+        /// Texts and settings from the encrypted store of earlier builds are here.
+        public var hasOldStore: Bool?
         public init() {}
     }
 
     public struct Selection: Codable, Equatable, Sendable {
         public var location: Int, length: Int
         public init(location: Int, length: Int) { self.location = location; self.length = length }
+        public init(_ range: NSRange) { self.init(location: range.location, length: range.length) }
     }
 
     /// The side file of one text.
@@ -47,6 +52,8 @@ public struct WriterMemory: Sendable {
         public var pictures: Data?
         public var pictureFolder: Data?
         public var exportOptions: Data?
+        /// The encoding a text was imported with.
+        public var textImport: Data?
         public var parent: UUID?
         public init() {}
     }
