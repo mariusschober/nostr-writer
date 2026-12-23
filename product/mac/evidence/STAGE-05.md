@@ -2,7 +2,7 @@
 
 Status: **BLOCKED**. Everything is built. One look at the Word files in Word and Pages is missing.
 
-Tested commit `b52af92` on the owner's MacBook Pro (MacBookPro18,1, Apple M1 Pro, 16 GB), macOS 27.3.1 (26C91), Xcode 27.3, on 2026-12-23. The tests that click through the app on commit `fa0ddbf` all passed in a [hosted run](https://github.com/mariusschober/nostr-writer/actions/runs/51275568996) on macOS 26. On this commit, on macOS 27 with two displays, 4 of 9 passed. The 5 in `ShellUITests` failed: the tests looked for the settings tabs under their old type, and taking pictures of single windows failed, probably because they stood on the second display. The tests are corrected but have not run again yet. Texts and keys are synthetic.
+Tested commit `b52af92` on the owner's MacBook Pro (MacBookPro18,1, Apple M1 Pro, 16 GB), macOS 27.3.1 (26C91), Xcode 27.3, on 2026-12-23. The tests that click through the app on commit `fa0ddbf` all passed in a [hosted run](https://github.com/mariusschober/nostr-writer/actions/runs/51275568996) on macOS 26. On macOS 27, 7 of 9 passed on commit `d42b485`, which differs from the tested commit only in tests and in debug code for them. The other 2 stopped at faults in the tests themselves: one resized the window but let go 2 to 3 points too early, and in the other the test runner crashed before it could take a picture. Both are corrected but have not run again yet. Texts and keys are synthetic.
 
 | Criterion | Status | What was observed | Still open |
 | --- | --- | --- | --- |

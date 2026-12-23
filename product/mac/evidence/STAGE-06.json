@@ -10,7 +10,7 @@
     "commit": "fa0ddbf",
     "run": "https://github.com/mariusschober/nostr-writer/actions/runs/51275568996",
     "result": "PASS",
-    "on_tested_commit": "4 of 9 passed; the 5 tests in ShellUITests failed"
+    "on_macos_27": "d42b485: 7 of 9 passed; testShellAppearanceAndWindowSizes and testFirstLaunchConsentAndKeyboardEscape failed"
   },
   "environment": {
     "machine": "MacBook Pro (MacBookPro18,1, Apple M1 Pro, 16 GB)",
@@ -24,7 +24,7 @@
     "WriterFoundation": "155 tests, 0 failures",
     "WriterStorage": "127 tests, 0 failures, 1 skipped (needs a second volume)",
     "WriterExport": "31 tests, 0 failures",
-    "app": "67 tests, 0 failures",
+    "app": "67 tests, 0 failures; 68 tests on b3f94cc and d42b485, 0 failures, 1 skipped (needs a second process that writes the file)",
     "packages_tested_on": "ea9e80b; no package code changed since"
   },
   "criteria": [
