@@ -272,7 +272,8 @@ private struct Rail: View {
                     HStack(alignment: .top, spacing: 14) {
                         Circle().fill(Color(nsColor: isChosen || stop.id == nil ? WriterColor.ink : WriterColor.paper))
                             .overlay(Circle().strokeBorder(Color(nsColor: isChosen || stop.id == nil ? WriterColor.ink : WriterColor.rest), lineWidth: 1))
-                            .frame(width: 11, height: 11).padding(.top, 4)
+                            // The chosen one is told by its size too, around the same middle.
+                            .frame(width: isChosen ? 13 : 11, height: isChosen ? 13 : 11).frame(width: 11, height: 11).padding(.top, 4)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(stop.title).fontWeight(isChosen ? .semibold : .regular).foregroundStyle(Color(nsColor: WriterColor.ink))
                             if let note = stop.note { Text(note).foregroundStyle(.quiet) }

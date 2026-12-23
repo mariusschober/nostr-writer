@@ -80,7 +80,12 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
 
     func restyle(_ storage: NSTextStorage) {
         unfinished = []; changed = nil
-        dress(storage) { self.style(storage, covering: NSRange(location: 0, length: storage.length), isNew: true) }
+        dress(storage) {
+            // Undressed first: then every stretch is added at the end of the list of stretches,
+            // and none of those behind it has to move.
+            storage.setAttributes([:], range: NSRange(location: 0, length: storage.length))
+            self.style(storage, covering: NSRange(location: 0, length: storage.length), isNew: true)
+        }
     }
 
     /// Only notes what changed. Dressing here would widen the edit to the whole

@@ -64,7 +64,9 @@ final class LightCoreAppTests: XCTestCase {
         // `TEST_RUNNER_WRITER_LIGHT=sentence` measures with the light on.
         if let light = ProcessInfo.processInfo.environment["WRITER_LIGHT"].flatMap(PageLight.Mode.init) { WritePreferences.shared.light = light }
         var ends: [Double] = []
-        for words in [2_000, 20_000, 100_000, 300_000] {
+        // `TEST_RUNNER_WRITER_WORDS=300000` looks at one length only.
+        let only = ProcessInfo.processInfo.environment["WRITER_WORDS"].flatMap { Int($0) }
+        for words in only.map({ [$0] }) ?? [2_000, 20_000, 100_000, 300_000] {
             let text = Self.book(words: words)
             let document = WriterDocument()
             document.desk = .forTests(root.appending(path: "\(words)"))
@@ -98,7 +100,7 @@ final class LightCoreAppTests: XCTestCase {
             #endif
         }
         #if !DEBUG
-        XCTAssertLessThanOrEqual(ends[2], ends[0] * 2, "a novel costs at most twice a note")
+        if only == nil { XCTAssertLessThanOrEqual(ends[2], ends[0] * 2, "a novel costs at most twice a note") }
         #endif
     }
 
