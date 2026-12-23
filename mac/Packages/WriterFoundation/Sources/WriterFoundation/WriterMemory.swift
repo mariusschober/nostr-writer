@@ -57,6 +57,13 @@ public struct WriterMemory: Sendable {
         public var parent: UUID?
         /// What the author wants to write next.
         public var nextLine: NextLine?
+        /// What the author looked at and wants just so.
+        public var meant: [Meant]?
+        /// Where the words came from that weren't typed here. Nil: nobody has looked yet.
+        public var sources: SourceMarks?
+        public var aside: SetAside?
+        /// The way of revising that was used last.
+        public var lens: String?
         public init() {}
     }
 
