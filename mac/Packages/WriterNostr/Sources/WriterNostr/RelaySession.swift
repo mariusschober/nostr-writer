@@ -267,7 +267,8 @@ public actor RelaySession {
         switch message {
         case .ok(let id, let accepted, let message):
             guard publications[id] != nil else { return }
-            if accepted { return resolve(id, .accepted(message)) }
+            // "duplicate:" means the relay has the event, whatever the flag says.
+            if accepted || (message.hasPrefix("duplicate:") && publications[id]?.verb == "EVENT") { return resolve(id, .accepted(message)) }
             if message.hasPrefix("auth-required:"), publications[id]?.verb == "EVENT" {
                 guard publications[id]?.retriedAfterAuthentication == false, authenticator != nil else {
                     return resolve(id, .authenticationRequired(message))

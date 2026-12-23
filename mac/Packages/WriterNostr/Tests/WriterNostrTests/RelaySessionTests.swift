@@ -77,6 +77,13 @@ final class RelaySessionTests: XCTestCase {
         XCTAssertEqual(connections, 2)
     }
 
+    func testARelayThatAlreadyHasTheEventAcceptedIt() async throws {
+        let relay = FakeRelay()
+        await relay.set { $0.answers = [.reject("duplicate: already have this event")] }
+        let outcome = await session(relay).publish(try note("a", key))
+        XCTAssertEqual(outcome, .accepted("duplicate: already have this event"))
+    }
+
     func testRefusedConnectionAndShutdown() async throws {
         let relay = FakeRelay()
         await relay.set { $0.refusesConnections = true }
