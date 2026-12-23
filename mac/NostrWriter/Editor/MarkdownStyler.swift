@@ -34,7 +34,7 @@ extension ShapeStyle where Self == Color {
 ///
 /// Work is bounded by the edited paragraph, so a keystroke costs the same in a
 /// note and in a book. Opening or closing a code block changes what follows:
-/// the next page at once, the rest of a long text in small steps between keys.
+/// the next page at once, the rest of a long text in small steps once the hands rest.
 @MainActor
 final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
     private var body = NSFont.systemFont(ofSize: 18)
@@ -70,7 +70,7 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
     /// Where paragraphs may still wear the clothes of an older code block.
     private var unfinished: [Int] = []
     private weak var unfinishedStorage: NSTextStorage?
-    private var isContinuing = false
+    private var edits = 0
     var hasUnfinishedWork: Bool { !unfinished.isEmpty }
 
     func restyle(_ storage: NSTextStorage) {
@@ -85,23 +85,24 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
         let oldEnd = NSMaxRange(range) - delta
         unfinished = unfinished.map { $0 >= oldEnd ? $0 + delta : min($0, range.location) }
         style(storage, covering: range)
-        continueLater(storage)
+        edits += 1
+        continueLater(storage, after: 0.3)
     }
 
-    private func continueLater(_ storage: NSTextStorage) {
-        guard !unfinished.isEmpty, !isContinuing else { return }
-        isContinuing = true
+    /// Every key starts the wait again, so this work never comes between keys.
+    private func continueLater(_ storage: NSTextStorage, after pause: TimeInterval) {
+        guard !unfinished.isEmpty else { return }
         unfinishedStorage = storage
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            isContinuing = false
-            guard let storage = unfinishedStorage, let next = unfinished.min() else { return }
+        let edit = edits
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause) { [weak self] in
+            guard let self, edit == edits, let storage = unfinishedStorage, let next = unfinished.min() else { return }
             unfinished.removeAll { $0 == next }
-            guard next < storage.length else { return continueLater(storage) }
-            storage.beginEditing()
-            style(storage, covering: NSRange(location: next, length: 0))
-            storage.endEditing()
-            continueLater(storage)
+            if next < storage.length {
+                storage.beginEditing()
+                style(storage, covering: NSRange(location: next, length: 0))
+                storage.endEditing()
+            }
+            continueLater(storage, after: 0)
         }
     }
 

@@ -23,7 +23,7 @@ final class Stage03EditorTests: XCTestCase {
             (storage.attribute(.font, at: location, effectiveRange: nil) as? NSFont)?.fontDescriptor.symbolicTraits.contains(.monoSpace) == true
         }
         func finish() {
-            for _ in 0..<500 where styler.hasUnfinishedWork { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+            for _ in 0..<1_000 where styler.hasUnfinishedWork { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
             XCTAssertFalse(styler.hasUnfinishedWork)
         }
         storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "```\n")
