@@ -22,6 +22,21 @@ public protocol SourceBookmarkProviding: Sendable {
     func start(_ url: URL) -> Bool
     func stop(_ url: URL)
 }
+public extension SourceBookmarkProviding {
+    /// Resolves a saved bookmark and starts its access; the caller stops it.
+    /// An aged bookmark still names its place. It is made anew while access is
+    /// open, and the caller keeps `renewed` instead of the old one. The author
+    /// is asked only when the place can't be reached any more.
+    func open(_ bookmark: Data) throws -> (url: URL, renewed: Data?) {
+        let resolved = try resolve(bookmark)
+        guard resolved.url.isFileURL, resolved.url.path.hasPrefix("/"), !resolved.url.path.utf8.contains(0),
+              resolved.url.host == nil || resolved.url.host == "" || resolved.url.host == "localhost" else { throw SourceFileError.invalidLocation }
+        guard start(resolved.url) else { throw resolved.isStale ? SourceAccessError.staleBookmark : .permissionDenied }
+        guard resolved.isStale, let new = try? create(for: resolved.url),
+              !new.isEmpty, new.count <= ScopedSourceFiles.maximumBookmarkBytes else { return (resolved.url, nil) }
+        return (resolved.url, new)
+    }
+}
 public struct NativeSourceBookmarks: SourceBookmarkProviding {
     public init() {}
     public func create(for selectedURL: URL) throws -> Data {
@@ -39,15 +54,17 @@ public struct NativeSourceBookmarks: SourceBookmarkProviding {
     public func stop(_ url: URL) { url.stopAccessingSecurityScopedResource() }
 }
 
-/// Owns access only for the duration of each separate file operation. A stale
-/// bookmark requires a new explicit selection; resolving it never auto-renews
-/// or overwrites stored metadata. Raw bookmark bytes should remain app-private.
+/// Owns access only for the duration of each separate file operation. A renewed
+/// bookmark goes to `onRenewal`, whose owner stores it. Raw bookmark bytes should
+/// remain app-private.
 public actor ScopedSourceFiles {
     public static let maximumBookmarkBytes = 1024 * 1024
     private let bookmarks: any SourceBookmarkProviding
     private let files: CoordinatedSourceFiles
-    public init(bookmarks: any SourceBookmarkProviding = NativeSourceBookmarks(), files: CoordinatedSourceFiles = CoordinatedSourceFiles()) {
-        self.bookmarks = bookmarks; self.files = files
+    private let onRenewal: (@Sendable (_ old: Data, _ new: Data) -> Void)?
+    public init(bookmarks: any SourceBookmarkProviding = NativeSourceBookmarks(), files: CoordinatedSourceFiles = CoordinatedSourceFiles(),
+                onRenewal: (@Sendable (_ old: Data, _ new: Data) -> Void)? = nil) {
+        self.bookmarks = bookmarks; self.files = files; self.onRenewal = onRenewal
     }
     public func bookmarkForExplicitSelection(_ url: URL) throws -> Data {
         try Self.validate(url); try Task.checkCancellation()
@@ -80,10 +97,9 @@ public actor ScopedSourceFiles {
             return (url, bookmarks.start(url))
         case .bookmark(let data):
             guard !data.isEmpty, data.count <= Self.maximumBookmarkBytes else { throw SourceAccessError.invalidBookmark }
-            let result = try bookmarks.resolve(data); try Self.validate(result.url)
-            guard !result.isStale else { throw SourceAccessError.staleBookmark }
-            guard bookmarks.start(result.url) else { throw SourceAccessError.permissionDenied }
-            return (result.url, true)
+            let grant = try bookmarks.open(data)
+            if let new = grant.renewed { onRenewal?(data, new) }
+            return (grant.url, true)
         }
     }
     private static func validate(_ url: URL) throws {

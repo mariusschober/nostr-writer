@@ -80,13 +80,12 @@ final class DocumentAssets {
         }.value
         let selected = records.filter { referenced.contains($0.relativePath) }
         guard !selected.isEmpty else { return PreparedSave(records: [], folderBookmark: nil) }
-        let original = try bookmarks.resolve(folderBookmark)
-        guard !original.isStale, bookmarks.start(original.url) else { throw SourceAccessError.permissionDenied }
-        defer { bookmarks.stop(original.url) }
+        let original = try openFolder(folderBookmark)
+        defer { bookmarks.stop(original) }
         let target = url.deletingLastPathComponent()
-        if original.url.standardizedFileURL.resolvingSymlinksInPath().path == target.standardizedFileURL.resolvingSymlinksInPath().path {
-            try await files.verify(selected, in: original.url)
-            return PreparedSave(records: selected, folderBookmark: folderBookmark)
+        if original.standardizedFileURL.resolvingSymlinksInPath().path == target.standardizedFileURL.resolvingSymlinksInPath().path {
+            try await files.verify(selected, in: original)
+            return PreparedSave(records: selected, folderBookmark: self.folderBookmark)
         }
         if grantedFolder == nil {
             let alert = NSAlert(); alert.messageText = "Copy linked images with this document?"
@@ -96,7 +95,7 @@ final class DocumentAssets {
         }
         let folder = try await folderGrant(for: target, explicit: grantedFolder)
         defer { if folder.started { bookmarks.stop(folder.url) } }
-        try await files.copy(selected, from: original.url, to: folder.url)
+        try await files.copy(selected, from: original, to: folder.url)
         return PreparedSave(records: selected, folderBookmark: try await ScopedSourceFiles(bookmarks: bookmarks).bookmarkForExplicitSelection(folder.url))
     }
 
@@ -114,11 +113,11 @@ final class DocumentAssets {
         let paths = await Task.detached { (try? MarkdownAssetReferences.relativeImagePaths(in: source)) ?? [] }.value
         guard !paths.isEmpty else { return result }
         guard let fileURL = document?.fileURL else { result.missing = paths.count; return result }
-        guard let folderBookmark, let folder = try? bookmarks.resolve(folderBookmark), !folder.isStale, bookmarks.start(folder.url) else {
+        guard let folderBookmark, let folder = try? openFolder(folderBookmark) else {
             result.missing = paths.count; result.needsFolder = true; return result
         }
-        defer { bookmarks.stop(folder.url) }
-        let root = folder.url.standardizedFileURL.resolvingSymlinksInPath()
+        defer { bookmarks.stop(folder) }
+        let root = folder.standardizedFileURL.resolvingSymlinksInPath()
         guard root.path == fileURL.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path else {
             result.missing = paths.count; result.needsFolder = true; return result
         }
@@ -144,16 +143,28 @@ final class DocumentAssets {
         folderBookmark = bookmark
     }
 
+    /// Starts access to the images' folder; the caller stops it. A bookmark that
+    /// had aged is replaced, here and in the library.
+    private func openFolder(_ bookmark: Data) throws -> URL {
+        let grant = try bookmarks.open(bookmark)
+        if let renewed = grant.renewed {
+            folderBookmark = renewed
+            if let library = document?.recoveryLibrary, let id = document?.session?.snapshot.documentID, !records.isEmpty {
+                Task { [records] in try? await library.recordAssets(id, assets: records, folderBookmark: renewed) }
+            }
+        }
+        return grant.url
+    }
+
     // A simple operation-owned grant. Do not use SelectedSourceLease here:
     // this method balances access explicitly before returning from its caller.
     private struct Grant { let url: URL; let started: Bool }
     private func folderGrant(for expected: URL, explicit: URL?) async throws -> Grant {
         let canonical = expected.standardizedFileURL.resolvingSymlinksInPath().path
         if explicit == nil, let folderBookmark,
-           let resolved = try? bookmarks.resolve(folderBookmark), !resolved.isStale,
-           resolved.url.standardizedFileURL.resolvingSymlinksInPath().path == canonical,
-           bookmarks.start(resolved.url) {
-            return Grant(url: resolved.url, started: true)
+           let url = try? openFolder(folderBookmark) {
+            if url.standardizedFileURL.resolvingSymlinksInPath().path == canonical { return Grant(url: url, started: true) }
+            bookmarks.stop(url)
         }
         let selected: URL
         if let explicit { selected = explicit }

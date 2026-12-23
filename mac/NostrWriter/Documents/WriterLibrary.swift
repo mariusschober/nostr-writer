@@ -101,6 +101,7 @@ final class WriterLibraryModel: ObservableObject {
                     guard let bookmark = record.bookmark else { continue }
                     do {
                         let listing = try await self.folderAccess.list(.bookmark(bookmark), query: searchText)
+                        self.keep(listing.renewedBookmark, for: record.id)
                         guard !Task.isCancelled, self.query == searchText else { return }
                         self.folderMatches += listing.entries.map { FolderMatch(folderID: record.id, entry: $0) }
                         if listing.limited || listing.unreadableCount > 0 {
@@ -194,7 +195,9 @@ final class WriterLibraryModel: ObservableObject {
         folderTasks[record.id] = Task { [weak self, folderAccess] in
             do {
                 let listing = try await folderAccess.list(.bookmark(bookmark))
-                guard let self, !Task.isCancelled, let index = self.folders.firstIndex(where: { $0.id == record.id }) else { return }
+                guard let self else { return }
+                self.keep(listing.renewedBookmark, for: record.id)
+                guard !Task.isCancelled, let index = self.folders.firstIndex(where: { $0.id == record.id }) else { return }
                 self.folders[index].entries = listing.entries
                 self.folders[index].notice = listing.limited ? "Folder listing is limited. Select a smaller folder to see more." : nil
             } catch {
@@ -203,6 +206,13 @@ final class WriterLibraryModel: ObservableObject {
             }
             self?.folderTasks[record.id] = nil
         }
+    }
+
+    /// A folder the author once allowed stays allowed while macOS renews its bookmark.
+    private func keep(_ renewed: Data?, for id: UUID) {
+        guard let renewed, let index = folders.firstIndex(where: { $0.id == id }) else { return }
+        folders[index].record.bookmark = renewed
+        Task { [recovery, record = folders[index].record] in try? await recovery.rememberFolder(record) }
     }
 
     func removeFolder(_ folder: Folder) {
@@ -216,10 +226,10 @@ final class WriterLibraryModel: ObservableObject {
     func openFolderEntry(_ entry: LibraryFileEntry, folderID: UUID) {
         guard let folder = folders.first(where: { $0.id == folderID }), let bookmark = folder.record.bookmark else { return }
         do {
-            let resolved = try NativeSourceBookmarks().resolve(bookmark)
-            guard !resolved.isStale, LibraryFolders.contains(entry.url, in: resolved.url),
-                  resolved.url.startAccessingSecurityScopedResource() else { throw SourceAccessError.permissionDenied }
-            let lease = SelectedSourceLease(acquired: resolved.url)
+            let grant = try NativeSourceBookmarks().open(bookmark)
+            let lease = SelectedSourceLease(acquired: grant.url)
+            keep(grant.renewed, for: folderID)
+            guard LibraryFolders.contains(entry.url, in: grant.url) else { throw SourceAccessError.permissionDenied }
             NSDocumentController.shared.openDocument(withContentsOf: entry.url, display: true) { document, _, error in
                 if let document = document as? WriterDocument { document.retainSelectedScope(lease) }
                 if let error { NSApp.presentError(error) }
@@ -243,16 +253,15 @@ final class WriterLibraryModel: ObservableObject {
         if record.location != nil && !recovering {
             do {
                 guard let bookmark = record.bookmark else { throw SourceAccessError.invalidBookmark }
-                let resolved = try NativeSourceBookmarks().resolve(bookmark)
-                guard !resolved.isStale else { throw SourceAccessError.staleBookmark }
-                guard resolved.url.startAccessingSecurityScopedResource() else { throw SourceAccessError.permissionDenied }
-                let lease = SelectedSourceLease(acquired: resolved.url)
+                // An aged bookmark is made anew by `relocateReference` below.
+                let url = try NativeSourceBookmarks().open(bookmark).url
+                let lease = SelectedSourceLease(acquired: url)
                 Task {
-                    do { try await recovery.relocateReference(record.documentID, to: resolved.url) }
+                    do { try await recovery.relocateReference(record.documentID, to: url) }
                     catch { libraryNotice = "Private metadata could not follow the file. The source file remains available." }
-                    NSDocumentController.shared.openDocument(withContentsOf: resolved.url, display: true) { document, _, error in
+                    NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { document, _, error in
                         if let document = document as? WriterDocument { document.retainSelectedScope(lease) }
-                        if error != nil { self.offerLocate(resolved.url) }
+                        if error != nil { self.offerLocate(url) }
                     }
                 }
             } catch {

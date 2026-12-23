@@ -7,9 +7,9 @@ import os
 final class LibraryFoldersTests: XCTestCase {
     private final class Grant: SourceBookmarkProviding, Sendable {
         let root: URL, stale: Bool, allowed: Bool
-        let counts = OSAllocatedUnfairLock(initialState: (starts: 0, stops: 0))
+        let counts = OSAllocatedUnfairLock(initialState: (starts: 0, stops: 0, creates: 0))
         init(_ root: URL, stale: Bool = false, allowed: Bool = true) { self.root = root; self.stale = stale; self.allowed = allowed }
-        func create(for selectedURL: URL) throws -> Data { XCTFail("Listing must not renew grants"); return Data() }
+        func create(for selectedURL: URL) throws -> Data { counts.withLock { $0.creates += 1 }; return Data([2]) }
         func resolve(_ bookmark: Data) throws -> ResolvedSourceBookmark { .init(url: root, isStale: stale) }
         func start(_ url: URL) -> Bool { counts.withLock { $0.starts += 1 }; return allowed }
         func stop(_ url: URL) { counts.withLock { $0.stops += 1 } }
@@ -56,14 +56,29 @@ final class LibraryFoldersTests: XCTestCase {
         XCTAssertFalse(limited.entries.contains { $0.relativePath.hasSuffix("deep.md") })
     }
 
-    func testStaleOrDeniedGrantNeverListsAndNeverRenews() async throws {
+    func testDeniedGrantNeverListsAndNeverRenews() async throws {
         let missing = URL(fileURLWithPath: "/nonexistent-synthetic-folder")
         for stale in [true, false] {
             let grant = Grant(missing, stale: stale, allowed: false)
             do { _ = try await LibraryFolders(bookmarks: grant).list(.bookmark(Data([1]))); XCTFail("Unusable grant listed") }
             catch { XCTAssertEqual(error as? SourceAccessError, stale ? .staleBookmark : .permissionDenied) }
-            XCTAssertEqual(grant.counts.withLock { $0.starts }, stale ? 0 : 1)
+            XCTAssertEqual(grant.counts.withLock { $0.starts }, 1)
             XCTAssertEqual(grant.counts.withLock { $0.stops }, 0)
+            XCTAssertEqual(grant.counts.withLock { $0.creates }, 0)
         }
+    }
+
+    func testAnAgedBookmarkIsMadeAnewAndTheFolderStaysListed() async throws {
+        let workspace = try TempWorkspace(); defer { workspace.remove() }
+        let root = workspace.url("selected").standardizedFileURL.resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("source".utf8).write(to: root.appendingPathComponent("A.md"))
+        let aged = Grant(root, stale: true)
+        let listing = try await LibraryFolders(bookmarks: aged).list(.bookmark(Data([1])))
+        XCTAssertEqual(listing.entries.map(\.relativePath), ["A.md"])
+        XCTAssertEqual(listing.renewedBookmark, Data([2]))
+        XCTAssertTrue(aged.counts.withLock { $0 == (1, 1, 1) })
+        let fresh = try await LibraryFolders(bookmarks: Grant(root)).list(.bookmark(Data([2])))
+        XCTAssertNil(fresh.renewedBookmark)
     }
 }

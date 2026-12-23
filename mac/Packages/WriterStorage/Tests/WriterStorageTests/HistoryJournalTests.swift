@@ -123,6 +123,45 @@ final class HistoryJournalTests: XCTestCase {
         await journal.close()
     }
 
+    /// A letter in a text with a long history costs what it cost in a new one.
+    func testALongHistoryIsAsQuickAsANewOne() async throws {
+        let workspace = try TempWorkspace(); defer { workspace.remove() }
+        let id = DocumentID(), other = DocumentID()
+        let journal = try makeJournal(workspace)
+        let initial = try makeSnapshot(id, 0, "body")
+        let epoch = try await journal.beginEpoch(documentID: id, atRevision: initial.revision, priorTextCompleteness: .descriptiveOnly)
+        let otherEpoch = try await journal.beginEpoch(documentID: other, atRevision: Revision(0), priorTextCompleteness: .descriptiveOnly)
+        func typicalCost() async throws -> Duration {
+            var costs: [Duration] = []
+            for _ in 0..<200 {
+                let record = try insertRecord(epoch: epoch, source: initial, text: "a")
+                costs.append(try await ContinuousClock().measure { try await journal.append([record]) })
+            }
+            return costs.sorted()[100]
+        }
+        func keptSum(_ journal: HistoryJournal) async throws -> Int {
+            // The state names the sum once it is past the smallest warning.
+            guard case .warning(let bytes, _) = try await journal.retentionState() else { return 0 }
+            return bytes
+        }
+        let atStart = try await typicalCost()
+        for round in 0..<40 {
+            try await journal.append(try (0..<500).map { try insertRecord(epoch: round == 7 ? otherEpoch : epoch, source: initial, text: "word \($0)") })
+        }
+        let later = try await typicalCost()
+        XCTAssertLessThanOrEqual(later, atStart * 2)
+        await journal.close()
+
+        let tiny = HistoryCapacity(warnBytes: 1, pauseBytes: Int.max)
+        let reopened = try makeJournal(workspace, capacity: tiny)
+        var kept = try await keptSum(reopened), stored = try await reopened.ciphertextBytes(documentID: nil)
+        XCTAssertGreaterThan(stored, 0); XCTAssertEqual(kept, stored)
+        try await reopened.deleteLocalHistory(documentID: other)
+        kept = try await keptSum(reopened); stored = try await reopened.ciphertextBytes(documentID: nil)
+        XCTAssertEqual(kept, stored)
+        await reopened.close()
+    }
+
     func testDeleteLocalHistoryLeavesRecoveryIntact() async throws {
         let workspace = try TempWorkspace(); defer { workspace.remove() }
         let store = try makeStore(workspace)

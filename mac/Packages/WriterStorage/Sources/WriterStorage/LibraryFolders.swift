@@ -11,6 +11,8 @@ public struct LibraryFolderListing: Sendable {
     public let entries: [LibraryFileEntry]
     public let limited: Bool
     public let unreadableCount: Int
+    /// The folder's bookmark had aged. Keep this one in its place.
+    public let renewedBookmark: Data?
 }
 
 /// An explicitly selected folder only; no disk-wide discovery, Spotlight index,
@@ -74,7 +76,7 @@ public actor LibraryFolders {
             catch { unreadable += 1 }
         }
         entries.sort { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }
-        return LibraryFolderListing(root: root, entries: entries, limited: limited, unreadableCount: unreadable)
+        return LibraryFolderListing(root: root, entries: entries, limited: limited, unreadableCount: unreadable, renewedBookmark: access.renewed)
     }
 
     public nonisolated static func contains(_ candidate: URL, in root: URL) -> Bool {
@@ -86,19 +88,15 @@ public actor LibraryFolders {
         return canonical.path.hasPrefix(base == "/" ? "/" : base + "/") && canonical.path != base
     }
 
-    private func acquire(_ location: SourceLocation) throws -> (root: URL, started: Bool) {
-        let root: URL, requiresAccess: Bool
+    private func acquire(_ location: SourceLocation) throws -> (root: URL, started: Bool, renewed: Data?) {
         switch location {
-        case .selectedURL(let url): root = url; requiresAccess = false
+        case .selectedURL(let url):
+            guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost" else { throw SourceFileError.invalidLocation }
+            return (url, bookmarks.start(url), nil)
         case .bookmark(let data):
             guard !data.isEmpty, data.count <= ScopedSourceFiles.maximumBookmarkBytes else { throw SourceAccessError.invalidBookmark }
-            let resolved = try bookmarks.resolve(data)
-            guard !resolved.isStale else { throw SourceAccessError.staleBookmark }
-            root = resolved.url; requiresAccess = true
+            let grant = try bookmarks.open(data)
+            return (grant.url, true, grant.renewed)
         }
-        guard root.isFileURL, root.host == nil || root.host == "" || root.host == "localhost" else { throw SourceFileError.invalidLocation }
-        let started = bookmarks.start(root)
-        guard started || !requiresAccess else { throw SourceAccessError.permissionDenied }
-        return (root, started)
     }
 }
