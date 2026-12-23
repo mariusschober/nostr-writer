@@ -21,6 +21,18 @@ final class Harness {
     }()
     private let pace: DraftTiming
 
+    /// Another Mac with its own files and the same relays, wired like the app: it
+    /// logs in only where the author allowed it.
+    func anotherMac(_ name: String, key: NostrSecretKey) async throws -> (drafts: PrivateDrafts, settings: RelaySettingsStore, pool: RelayPool, me: NostrIdentity) {
+        let folder = try folder.folder(name)
+        let vault = try NostrIdentityVault(folder: folder, keys: MemoryKeyStore()), settings = try RelaySettingsStore(folder: folder)
+        let pool = RelayPool(transport: FakeTransport(relays: relays), timing: .fast, authenticator: settings.authenticator(vault: vault))
+        let publisher = try NostrPublisher(folder: folder, vault: vault, pool: pool)
+        let drafts = try PrivateDrafts(folder: folder, vault: vault, publisher: publisher, pool: pool, timing: pace)
+        await drafts.use(privateRelays: urls)
+        return (drafts, settings, pool, try await vault.add(key, label: ""))
+    }
+
     init(relays names: [String] = ["one", "two"], pace: DraftTiming = Harness.pace) throws {
         self.pace = pace
         folder = try DurableFolder(FileManager.default.temporaryDirectory.appending(path: "writer-nostr-\(UUID())"))
@@ -106,6 +118,37 @@ final class PublisherTests: XCTestCase {
         let otherDocument = try await publish(DocumentID(), "file:///b.md", one)
         XCTAssertEqual(first, sameFileNewID)
         XCTAssertEqual(Set([first, otherIdentity, otherDocument]).count, 3)
+    }
+
+    func testANewTextAtTheOldPlaceOfAnArticleIsAnArticleOfItsOwn() async throws {
+        let harness = try Harness(relays: ["one"]), place = "file:///essay.md"
+        let identity = try await harness.vault.add(.generate(), label: "")
+        func publish(_ text: String, _ title: String, target: NostrPublisher.ArticleTarget = .automatic) async throws -> String? {
+            try await harness.publisher.publishArticle(source(text), location: place, metadata: .init(title: title), relays: harness.urls,
+                                                       identityID: identity.id, target: target).identifier
+        }
+        let first = try await publish("First text.", "Bees")
+        let other = try await publish("Something else.", "Wasps")
+        XCTAssertNotEqual(first, other)
+        // The same text under a new title, and a changed text under the same title, are still the article.
+        let renamed = try await publish("First text.", "On bees")
+        XCTAssertEqual(first, renamed)
+        let revised = try await publish("First text, longer.", "On bees")
+        XCTAssertEqual(first, revised)
+        // What the author was told wins over every guess.
+        let told = try await publish("First text, longer.", "On bees", target: .newArticle)
+        XCTAssertNotEqual(first, told)
+        let chosen = try await publish("A third text.", "Hornets", target: .revision(XCTUnwrap(other)))
+        XCTAssertEqual(other, chosen)
+    }
+
+    func testReadersSeeTheTitleOnce() async throws {
+        let harness = try Harness(relays: ["one"]), identity = try await harness.vault.add(.generate(), label: "")
+        let item = try await harness.publisher.publishArticle(source("# On bees\n\nThey hum.\n"), location: nil, metadata: .init(title: "On bees"),
+                                                              relays: harness.urls, identityID: identity.id)
+        let sent = try await settled(harness, item.id).event
+        XCTAssertEqual(sent?.content, "They hum.\n")
+        XCTAssertEqual(sent?.unsigned.uniqueTag("title"), "On bees")
     }
 
     func testMistakesAreCaughtBeforeAnythingIsSaved() async throws {

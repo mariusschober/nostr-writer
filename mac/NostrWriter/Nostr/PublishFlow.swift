@@ -16,7 +16,9 @@ final class PublishModel: ObservableObject {
     @Published var chosenRelays: Set<String> = []
     @Published var problem: String?
     @Published private(set) var isPublishing = false
-    @Published private(set) var isRevision = false
+    /// The article this publication revises; nil makes a new one. The sheet says which.
+    @Published private(set) var revisedIdentifier: String?
+    var isRevision: Bool { revisedIdentifier != nil }
 
     let center: NostrCenter
     /// Captured once. Later typing can't change what this pass publishes.
@@ -55,10 +57,11 @@ final class PublishModel: ObservableObject {
     }
 
     private func prepareReview(for identity: NostrIdentity) async throws {
-        let record = try await center.services().publisher.article(documentID: source.documentID.rawValue, location: location, identityID: identity.id)
+        let record = try await center.services().publisher.article(documentID: source.documentID.rawValue, location: location,
+                                                                                title: metadata.title, digest: source.digestHex, identityID: identity.id)
         chosenRelays = Set(center.relays.publicRelays)
         if let record {
-            isRevision = true
+            revisedIdentifier = record.identifier
             metadata = record.metadata
             chosenRelays = Set(record.relays).intersection(center.relays.publicRelays)
             publishesDirectly = record.publishesDirectly
@@ -85,11 +88,12 @@ final class PublishModel: ObservableObject {
         isPublishing = true; problem = nil
         metadata.topics = ArticleMetadata.topics(from: topics)
         let relays = RelaySettings.urls(center.relays.publicRelays.filter(chosenRelays.contains))
+        let target = revisedIdentifier.map(NostrPublisher.ArticleTarget.revision) ?? .newArticle
         Task {
             defer { isPublishing = false }
             do {
                 let item = try await center.services().publisher.publishArticle(source, location: location, metadata: metadata, relays: relays,
-                                                                              identityID: identity.id, publishesDirectly: publishesDirectly)
+                                                                              identityID: identity.id, target: target, publishesDirectly: publishesDirectly)
                 step = .delivery(item.id)
             } catch { problem = error.localizedDescription }
         }
@@ -180,7 +184,7 @@ private struct PublishReview: View {
 
     private var subtitle: String {
         let words = model.words == 1 ? "1 word" : "\(model.words.formatted()) words"
-        return model.isRevision ? "\(words) · replaces the version you published" : words
+        return model.isRevision ? "\(words) · replaces the version you published" : "\(words) · a new article"
     }
 }
 
@@ -324,14 +328,29 @@ enum Pasteboard {
 
     /// Marks the text as secret for clipboard managers and removes it after a minute.
     static func copySecret(_ text: String) {
-        let board = NSPasteboard.general
-        board.clearContents()
+        copySecret(text, to: .general)
+        Task {
+            let copied = secret?.change
+            try? await Task.sleep(for: .seconds(60))
+            // A key copied again in the meantime has a minute of its own.
+            if secret?.change == copied { forgetSecret() }
+        }
+    }
+
+    private static var secret: (board: NSPasteboard, change: Int)?
+
+    static func copySecret(_ text: String, to board: NSPasteboard) {
+        // Universal Clipboard would hand it to every device nearby.
+        board.prepareForNewContents(with: .currentHostOnly)
         board.setString(text, forType: .string)
         board.setString("", forType: .init("org.nspasteboard.ConcealedType"))
-        let change = board.changeCount
-        Task {
-            try? await Task.sleep(for: .seconds(60))
-            if board.changeCount == change { board.clearContents() }
-        }
+        secret = (board, board.changeCount)
+    }
+
+    /// Also when the app quits. Something copied since then stays.
+    static func forgetSecret() {
+        guard let (board, change) = secret else { return }
+        secret = nil
+        if board.changeCount == change { board.clearContents() }
     }
 }

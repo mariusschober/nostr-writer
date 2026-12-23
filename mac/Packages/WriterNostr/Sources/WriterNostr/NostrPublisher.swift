@@ -16,7 +16,11 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
         public var message = ""
         public var attempts = 0
         public var lastAttempt: Date?
+        /// For drafts: what happened when the relay was asked for the event it accepted.
+        public var readBack: ReadBack?
     }
+    /// A copy nobody can fetch is no copy.
+    public enum ReadBack: String, Codable, Sendable { case returned, needsLogin, absent, noAnswer }
     public enum State: Equatable, Sendable {
         case waitingForKey(String), sending, delivered(accepted: Int, total: Int), failed, cancelled
     }
@@ -124,27 +128,44 @@ public actor NostrPublisher {
 
     private func stopObserving(_ id: UUID) { observers[id] = nil }
 
-    /// Matched by document, or by file when the document's private record is gone.
-    public func article(documentID: UUID, location: String?, identityID: UUID) -> ArticleRecord? {
-        articles.first { $0.documentID == documentID && $0.identityID == identityID }
-            ?? articles.first { location != nil && $0.location == location && $0.identityID == identityID }
+    /// Matched by document. A file at the place of a published one counts as the
+    /// same article only if it still has that article's title or exact text.
+    public func article(documentID: UUID, location: String?, title: String, digest: String, identityID: UUID) -> ArticleRecord? {
+        let mine = articles.filter { $0.identityID == identityID }
+        if let record = mine.last(where: { $0.documentID == documentID }) { return record }
+        guard let location else { return nil }
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return mine.last { $0.location == location && ($0.lastDigest == digest || (!title.isEmpty && $0.metadata.title == title)) }
     }
 
     // MARK: Publishing
 
+    /// What the author was told this publication would be.
+    public enum ArticleTarget: Hashable, Sendable {
+        case automatic, newArticle
+        /// The `d` of the article it revises.
+        case revision(String)
+    }
+
     /// Publishes exactly this revision. Returns once it is safely in the outbox.
     @discardableResult
     public func publishArticle(_ source: SourceSnapshot, location: String?, metadata: ArticleMetadata, relays: [RelayURL],
-                               identityID: UUID, publishesDirectly: Bool = false, now: Int64? = nil) async throws -> OutboxItem {
+                               identityID: UUID, target: ArticleTarget = .automatic, publishesDirectly: Bool = false,
+                               now: Int64? = nil) async throws -> OutboxItem {
         let metadata = try metadata.validated()
         guard let identity = await vault.identity(identityID) else { throw NostrKeyAccessError.missing }
         guard identity.canSign else { throw NostrKeyAccessError.readOnly }
-        let text = String(decoding: source.utf8, as: UTF8.self)
+        let text = PublicText.make(source: String(decoding: source.utf8, as: UTF8.self), title: metadata.title)
         guard text.contains(where: { !$0.isWhitespace }) else { throw PublishError.emptyText }
         guard !relays.isEmpty else { throw PublishError.noRelays }
 
         let now = now ?? Clock.now()
-        let known = article(documentID: source.documentID.rawValue, location: location, identityID: identityID)
+        let known: ArticleRecord? = switch target {
+        case .automatic: article(documentID: source.documentID.rawValue, location: location, title: metadata.title,
+                                 digest: source.digestHex, identityID: identityID)
+        case .newArticle: nil
+        case .revision(let identifier): articles.first { $0.identifier == identifier && $0.identityID == identityID }
+        }
         let createdAt = try Clock.next(after: known?.lastCreatedAt, now: now)
         let record = ArticleRecord(
             documentID: source.documentID.rawValue, location: location ?? known?.location, identityID: identityID,
@@ -326,8 +347,7 @@ public actor NostrPublisher {
     }
 
     private func deliver(_ event: NostrEvent, of id: UUID, to relay: String) async {
-        // Saved addresses were normalized when chosen; developer ones may be loopback.
-        guard let address = try? RelayURL(normalizing: relay, configuration: .developer), let identityID = items[id]?.identityID else { return }
+        guard let address = RelaySettings.urls([relay]).first, let identityID = items[id]?.identityID else { return }
         while !Task.isCancelled {
             let outcome = await pool.session(for: address, identityID: identityID).publish(event)
             guard !Task.isCancelled, var item = items[id], let index = item.deliveries.firstIndex(where: { $0.relay == relay }) else { return }
@@ -335,7 +355,9 @@ public actor NostrPublisher {
             delivery.attempts += 1; delivery.lastAttempt = Date()
             var again = false
             switch outcome {
-            case .accepted(let message): delivery.status = .accepted; delivery.message = message
+            case .accepted(let message):
+                delivery.status = .accepted; delivery.message = message
+                if item.purpose == .draft { delivery.readBack = await readBack(event, from: address, identityID: identityID) }
             case .rejected(let message, let retryable): delivery.status = .rejected; delivery.message = message; again = retryable
             case .authenticationRequired(let message): delivery.status = .needsLogin; delivery.message = message
             case .unreachable(let message): delivery.status = .unreachable; delivery.message = message; again = true
@@ -344,9 +366,33 @@ public actor NostrPublisher {
             }
             again = again && delivery.attempts < timing.attempts
             if again { delivery.status = .waiting }
+            // Reading back took a moment, in which the entry may have been cancelled or removed.
+            guard let current = items[id], !Task.isCancelled else { return }
+            item = current
             item.deliveries[index] = delivery
             note(item)
             guard again, (try? await Task.sleep(for: timing.delay(afterAttempts: delivery.attempts))) != nil else { return }
+        }
+    }
+
+    private func readBack(_ event: NostrEvent, from relay: RelayURL, identityID: UUID) async -> OutboxItem.ReadBack {
+        let answer = await pool.session(for: relay, identityID: identityID).fetch(.init(ids: [event.id], limit: 1))
+        if answer.events.contains(where: { $0.id == event.id }) { return .returned }
+        if answer.isComplete { return .absent }
+        return answer.problem?.hasPrefix("auth-required:") == true ? .needsLogin : .noAnswer
+    }
+
+    /// Asks again for drafts that a relay kept to itself, after the author allowed the login.
+    func readBackAgain() async {
+        for item in items.values where item.purpose == .draft {
+            guard let event = item.event else { continue }
+            for delivery in item.deliveries where delivery.status == .accepted && delivery.readBack != .returned {
+                guard let relay = RelaySettings.urls([delivery.relay]).first else { continue }
+                let answer = await readBack(event, from: relay, identityID: item.identityID)
+                guard var current = items[item.id], let index = current.deliveries.firstIndex(where: { $0.relay == delivery.relay }) else { continue }
+                current.deliveries[index].readBack = answer
+                note(current)
+            }
         }
     }
 }

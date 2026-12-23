@@ -98,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationWillTerminate(_ notification: Notification) {
         focus.endNow()
+        Pasteboard.forgetSecret()
         // The detailed-history journal is application-scoped: only termination
         // closes it, so closing one document never stops recording in others.
         let library = recoveryLibrary

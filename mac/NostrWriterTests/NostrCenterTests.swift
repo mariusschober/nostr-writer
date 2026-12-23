@@ -1,6 +1,6 @@
 // The rehearsal transport these tests publish to is not part of the released app.
 #if DEBUG
-import Foundation
+import AppKit
 import WriterFoundation
 import WriterNostr
 import XCTest
@@ -41,7 +41,7 @@ final class NostrCenterTests: XCTestCase {
         model.publish()
         let id = try await delivered(model, center)
         let item = try XCTUnwrap(center.item(id))
-        XCTAssertEqual(item.event?.content, source.string)
+        XCTAssertEqual(item.event?.content, "Words.", "readers see the title once")
         XCTAssertEqual(item.deliveries.first { $0.relay == "wss://refuses.example" }?.status, .rejected)
 
         let again = PublishModel(center: center, source: source, location: nil, suggestedTitle: "Other")
@@ -59,12 +59,45 @@ final class NostrCenterTests: XCTestCase {
         await model.load(); model.publishesDirectly = true; model.publish()
         _ = try await delivered(model, center)
         let active = try XCTUnwrap(center.active)
-        let found = try await center.services().publisher.article(documentID: source.documentID.rawValue, location: nil, identityID: active.id)
+        let found = try await center.services().publisher.article(documentID: source.documentID.rawValue, location: nil, title: "T", digest: "", identityID: active.id)
         let record = try XCTUnwrap(found)
         try await center.save(RelaySettings(publicRelays: ["wss://accepts.example"]))
         let direct = PublishModel(center: center, source: source, location: nil, suggestedTitle: "T")
         await direct.publishDirectly(record)
         XCTAssertEqual(direct.step, .review)
+    }
+
+    func testTheReviewSaysWhetherItIsANewArticle() async throws {
+        let center = center(); try await setUp(center)
+        let place = "file:///synthetic/essay.md"
+        let model = PublishModel(center: center, source: try source("First."), location: place, suggestedTitle: "Bees")
+        await model.load(); model.publish()
+        let first = try await delivered(model, center)
+        let other = PublishModel(center: center, source: try source("Something else."), location: place, suggestedTitle: "Wasps")
+        await other.load()
+        XCTAssertFalse(other.isRevision)
+        // Not even the old title turns an announced new article into a revision.
+        other.metadata.title = "Bees"
+        other.publish()
+        let second = try await delivered(other, center)
+        XCTAssertNotEqual(center.item(first)?.identifier, center.item(second)?.identifier)
+        let revision = PublishModel(center: center, source: try source("First, longer."), location: place, suggestedTitle: "Bees")
+        await revision.load()
+        XCTAssertTrue(revision.isRevision)
+    }
+
+    func testACopiedKeyStaysOnThisMacAndLeavesTheClipboard() {
+        let board = NSPasteboard(name: .init("nostr-writer-tests-\(UUID())"))
+        defer { board.releaseGlobally() }
+        Pasteboard.copySecret("synthetic", to: board)
+        XCTAssertEqual(board.string(forType: .string), "synthetic")
+        XCTAssertTrue(board.types?.contains(.init("org.nspasteboard.ConcealedType")) == true)
+        Pasteboard.forgetSecret()
+        XCTAssertNil(board.string(forType: .string))
+        Pasteboard.copySecret("synthetic", to: board)
+        board.clearContents(); board.setString("copied since", forType: .string)
+        Pasteboard.forgetSecret()
+        XCTAssertEqual(board.string(forType: .string), "copied since")
     }
 
     func testReadOnlyIdentityCannotReachTheReview() async throws {

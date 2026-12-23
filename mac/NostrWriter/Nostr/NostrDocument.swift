@@ -20,8 +20,12 @@ struct NostrDocumentStatus {
         case .accepted(let count, let total): count == total ? "Encrypted on \(count) \(count == 1 ? "relay" : "relays")" : "Encrypted on \(count) of \(total) relays"
         case .failed(let reason): "Encrypted draft not saved: \(reason)"
         case .conflict: "Newer draft found"
+        case .newerVersionWaiting: "A newer version is waiting for you"
+        case .needsLogin(let relay): "Kept by \(relay.host), which gives it back only to people it knows"
         }
     }
+    /// The relay that wants to know the author before it gives a draft back.
+    var loginRelay: RelayURL? { if case .needsLogin(let relay) = draft { relay } else { nil } }
 }
 
 extension WriterDocument {
@@ -48,12 +52,12 @@ extension WriterDocument {
 
     func refreshNostr() {
         guard let nostr, nostr.isInUse, let id = sessionSnapshot?.documentID.rawValue else { return }
-        let location = nostrLocation
+        let location = nostrLocation, title = articleTitle, digest = sessionSnapshot?.digestHex ?? ""
         Task { [weak self] in
             guard let services = try? await nostr.services() else { return }
             var status = NostrDocumentStatus()
             if let identity = nostr.active {
-                status.article = await services.publisher.article(documentID: id, location: location, identityID: identity.id)
+                status.article = await services.publisher.article(documentID: id, location: location, title: title, digest: digest, identityID: identity.id)
                 if await services.drafts.isEnabled(documentID: id, location: location, identityID: identity.id) {
                     status.draftIdentity = identity.id
                     status.draft = await services.drafts.state(documentID: id, identityID: identity.id)
@@ -158,6 +162,14 @@ extension WriterDocument {
         Task { [weak self] in
             _ = try? await nostr.services().drafts.fetch(identityID: identityID)
             self?.refreshNostr()
+        }
+    }
+
+    @objc func allowDraftLogin(_ sender: Any?) {
+        guard let nostr, let relay = nostrStatus.loginRelay else { return }
+        Task {
+            do { try await nostr.allowDraftLogin(relay: relay.description); refreshNostr() }
+            catch { presentError(error) }
         }
     }
 

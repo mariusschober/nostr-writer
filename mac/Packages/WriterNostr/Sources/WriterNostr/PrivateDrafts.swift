@@ -25,14 +25,22 @@ public enum DraftSyncState: Equatable, Sendable {
     case failed(String)
     /// Another device saved something newer. Nothing local was touched.
     case conflict(RemoteDraft)
+    /// The same, known from before a restart. The relays are asked for it again.
+    case newerVersionWaiting
+    /// The relay took the draft and gives it back only after a login.
+    case needsLogin(RelayURL)
 }
 
 public enum PrivateDraftError: Error, Equatable, Sendable, LocalizedError {
-    case notEnabled, noPrivateRelays
+    case notEnabled, noPrivateRelays, noAnswer, unreadableVersion
+    case needsLogin(RelayURL)
     public var errorDescription: String? {
         switch self {
         case .notEnabled: "Encrypted relay drafts are off for this document."
         case .noPrivateRelays: "Choose at least one relay for private drafts first."
+        case .noAnswer: "Your relays don't answer. Your text is safe on this Mac and goes out as soon as they do."
+        case .unreadableVersion: "Your relays hold a version this app can't read, so nothing was sent over it."
+        case .needsLogin(let relay): "\(relay.host) gives drafts back only to people it knows."
         }
     }
 }
@@ -65,6 +73,8 @@ enum DraftWrapper {
 public struct DraftTiming: Sendable {
     public var quiet: Duration = .seconds(2)
     public var betweenVersions: Duration = .seconds(30)
+    /// Whoever types without a pause still gets a copy this often.
+    public var longestWait: Duration = .seconds(30)
     public init() {}
 }
 
@@ -100,7 +110,12 @@ public actor PrivateDrafts {
     private var records: [Record]
     private var relays: [RelayURL] = []
     private var pending: [UUID: Pending] = [:]
-    private var timers: [UUID: Task<Void, Never>] = [:]
+    private var timers: [UUID: (due: ContinuousClock.Instant, task: Task<Void, Never>)] = [:]
+    private var waitingSince: [UUID: ContinuousClock.Instant] = [:]
+    /// Relays whose newest version of a draft this launch has seen, by the draft's address.
+    private var seen: [String: Set<RelayURL>] = [:]
+    private var loginNeeded: [UUID: RelayURL] = [:]
+    private var unanswered: [UUID: Int] = [:]
     private var lastSent: [UUID: ContinuousClock.Instant] = [:]
     private var problems: [UUID: String] = [:]
     private var conflicts: [UUID: RemoteDraft] = [:]
@@ -142,9 +157,16 @@ public actor PrivateDrafts {
         guard !relays.isEmpty else { throw PrivateDraftError.noPrivateRelays }
         var record = index(documentID, identityID).map { records[$0] }
             ?? records.first { location != nil && $0.location == location && $0.identityID == identityID }
-            ?? Record(documentID: documentID, location: location, identityID: identityID, identifier: Hex.encode(SecureRandom.bytes(16)))
+            ?? newRecord(documentID: documentID, location: location, identityID: identityID)
         record.documentID = documentID; record.location = location; record.isEnabled = true
         try commit(record)
+    }
+
+    /// Nobody else can have written to an address that was made up this moment.
+    private func newRecord(documentID: UUID, location: String?, identityID: UUID) -> Record {
+        let record = Record(documentID: documentID, location: location, identityID: identityID, identifier: Hex.encode(SecureRandom.bytes(16)))
+        seen[record.identifier] = Set(relays)
+        return record
     }
 
     /// See `NostrPublisher.documentWasSaved`.
@@ -154,23 +176,15 @@ public actor PrivateDrafts {
             try commit(record)
         }
         if let conflict = conflicts.removeValue(forKey: old) { conflicts[new] = conflict }
-        timers.removeValue(forKey: old)?.cancel(); pending[old] = nil
+        forgetPending(old)
     }
 
-    /// Continues a draft from another device under its own address.
+    /// Continues a draft from another device as a draft of this Mac. It gets an
+    /// address of its own: two Macs never write to the same one.
     public func adopt(_ draft: RemoteDraft, documentID: UUID, identityID: UUID) throws {
-        var record = records.first { $0.identifier == draft.identifier && $0.identityID == identityID }
-            ?? Record(documentID: documentID, location: nil, identityID: identityID, identifier: draft.identifier)
-        // The file that used this address before, if any, stays a separate local text.
-        record.documentID = documentID; record.location = nil; record.isEnabled = true
-        record.lastCreatedAt = max(record.lastCreatedAt, draft.createdAt)
-        record.lastEventID = draft.eventID.hex
-        record.lastDigest = ""
-        record.conflictEventID = nil
-        record.settledEventIDs.append(draft.eventID.hex)
-        if !record.sentEventIDs.contains(draft.eventID.hex) { record.sentEventIDs.append(draft.eventID.hex) }
+        var record = index(documentID, identityID).map { records[$0] } ?? newRecord(documentID: documentID, location: nil, identityID: identityID)
+        record.isEnabled = true
         try commit(record)
-        conflicts[documentID] = nil
     }
 
     /// The author keeps both versions and goes on with the local one.
@@ -190,7 +204,12 @@ public actor PrivateDrafts {
         var record = records[index]
         record.isEnabled = false
         try commit(record)
-        timers.removeValue(forKey: documentID)?.cancel(); pending[documentID] = nil
+        forgetPending(documentID)
+    }
+
+    private func forgetPending(_ id: UUID) {
+        timers.removeValue(forKey: id)?.task.cancel()
+        pending[id] = nil; waitingSince[id] = nil; problems[id] = nil; loginNeeded[id] = nil; unanswered[id] = nil
     }
 
     // MARK: Sending
@@ -200,13 +219,22 @@ public actor PrivateDrafts {
         let id = source.documentID.rawValue
         guard let index = index(id, identityID), records[index].isEnabled, records[index].lastDigest != Self.digest(source, metadata) else { return }
         pending[id] = Pending(source: source, metadata: metadata, identityID: identityID)
-        timers[id]?.cancel()
-        let earliest = (lastSent[id] ?? .now - timing.betweenVersions) + timing.betweenVersions
-        let due = max(earliest, .now + timing.quiet)
-        timers[id] = Task { [weak self] in
+        let now = ContinuousClock.now
+        let since = waitingSince[id] ?? now
+        waitingSince[id] = since
+        let earliest = lastSent[id].map { $0 + timing.betweenVersions } ?? now
+        schedule(id, at: max(earliest, min(now + timing.quiet, since + timing.longestWait)))
+    }
+
+    private func schedule(_ id: UUID, at due: ContinuousClock.Instant) {
+        if let timer = timers[id] {
+            if timer.due == due { return }
+            timer.task.cancel()
+        }
+        timers[id] = (due, Task { [weak self] in
             guard (try? await Task.sleep(until: due, clock: .continuous)) != nil else { return }
             await self?.timerFired(id)
-        }
+        })
     }
 
     /// From here on the version is on its way: typing on must not cancel it.
@@ -218,8 +246,19 @@ public actor PrivateDrafts {
 
     /// Save Draft, closing and publishing don't wait for the timer.
     public func flush(documentID: UUID) async {
-        timers.removeValue(forKey: documentID)?.cancel()
+        timers.removeValue(forKey: documentID)?.task.cancel()
         await sendPending(documentID)
+    }
+
+    /// When the network is back, the Mac wakes up or a relay was allowed to know the author.
+    public func resume() async {
+        for id in Array(pending.keys) { await flush(documentID: id) }
+    }
+
+    public func loginAllowed() async {
+        loginNeeded = [:]
+        await publisher.readBackAgain()
+        await resume()
     }
 
     private func sendPending(_ id: UUID) async {
@@ -227,19 +266,28 @@ public actor PrivateDrafts {
         do {
             try await send(next)
             if pending[id]?.source == next.source { pending[id] = nil }
-            problems[id] = nil
+            waitingSince[id] = pending[id] == nil ? nil : .now
+            problems[id] = nil; loginNeeded[id] = nil; unanswered[id] = nil
         } catch {
             // The text stays local and pending; the next change or flush tries again.
+            waitingSince[id] = nil
+            if case PrivateDraftError.needsLogin(let relay) = error { loginNeeded[id] = relay } else { loginNeeded[id] = nil }
             problems[id] = (error as? LocalizedError)?.errorDescription ?? "The draft couldn't be saved to relays."
+            // A few more tries, further and further apart, then it rests until something changes.
+            if case PrivateDraftError.noAnswer = error, unanswered[id, default: 0] < 5, timers[id] == nil {
+                schedule(id, at: .now + timing.betweenVersions * (1 << unanswered[id, default: 0]))
+                unanswered[id, default: 0] += 1
+            }
         }
     }
 
     private func send(_ next: Pending) async throws {
         let id = next.source.documentID.rawValue
         guard let index = index(id, next.identityID), records[index].isEnabled else { throw PrivateDraftError.notEnabled }
-        guard conflicts[id] == nil, records[index].conflictEventID == nil else { return }
+        guard conflicts[id] == nil else { return }
         guard !relays.isEmpty else { throw PrivateDraftError.noPrivateRelays }
         guard let identity = await vault.identity(next.identityID) else { throw NostrKeyAccessError.missing }
+        guard let relays = try await relaysAfterLook(records[index]) else { return }
         let author = try identity.publicKey
         let createdAt = try Clock.next(after: records[index].lastCreatedAt, now: Clock.now())
         // What is typed while this version is on its way waits its turn as well.
@@ -267,6 +315,44 @@ public actor PrivateDrafts {
         }
     }
 
+    /// Looks before it writes: the relays that showed their newest version of this
+    /// draft, or nil when one of them is somebody else's and the author has to see it.
+    private func relaysAfterLook(_ record: Record) async throws -> [RelayURL]? {
+        let known = record.conflictEventID == nil ? seen[record.identifier] ?? [] : []
+        let missing = relays.filter { !known.contains($0) }
+        guard !missing.isEmpty else { return relays }
+        guard let author = try await vault.identity(record.identityID)?.publicKey else { throw NostrKeyAccessError.missing }
+        let (events, silent) = await pool.fetch(.init(authors: [author], kinds: [DraftWrapper.kind], identifiers: [record.identifier], limit: 20),
+                                                from: missing, identityID: record.identityID)
+        guard var record = records.first(where: { $0.identifier == record.identifier && $0.identityID == record.identityID }) else { return nil }
+        if let newest = ReplaceableOrdering.winner(of: events.compactMap(\.replaceable)), let event = events.first(where: { $0.id == newest.eventID }),
+           !record.sentEventIDs.contains(event.id.hex), !record.settledEventIDs.contains(event.id.hex),
+           !event.content.isEmpty, !newest.isExpired(at: Clock.now()) {
+            let text: String
+            do { text = try await vault.decryptFromSelf(event.content, as: record.identityID) }
+            catch let error as NostrKeyAccessError { throw error }
+            catch { throw PrivateDraftError.unreadableVersion }
+            guard let draft = try? DraftWrapper.open(event, plaintext: text) else { throw PrivateDraftError.unreadableVersion }
+            record.conflictEventID = event.id.hex
+            try commit(record)
+            conflicts[record.documentID] = draft
+            return nil
+        }
+        let answered = known.union(missing.filter { silent[$0] == nil })
+        guard !answered.isEmpty else {
+            if let relay = missing.first(where: { silent[$0]?.hasPrefix("auth-required:") == true }) { throw PrivateDraftError.needsLogin(relay) }
+            throw PrivateDraftError.noAnswer
+        }
+        if record.conflictEventID != nil {
+            // The newer version is gone, but only every relay together can say so.
+            guard missing.allSatisfy({ silent[$0] == nil }) else { throw PrivateDraftError.noAnswer }
+            record.conflictEventID = nil
+            try commit(record)
+        }
+        seen[record.identifier] = answered
+        return relays.filter(answered.contains)
+    }
+
     private static func digest(_ source: SourceSnapshot, _ metadata: ArticleMetadata) -> String {
         Hex.encode(Digests.sha256(Array(source.digestHex.utf8) + metadata.tags.flatMap { $0 }.joined(separator: "\0").utf8))
     }
@@ -274,12 +360,20 @@ public actor PrivateDrafts {
     public func state(documentID: UUID, identityID: UUID) async -> DraftSyncState {
         guard let index = index(documentID, identityID), records[index].isEnabled else { return .localOnly }
         if let conflict = conflicts[documentID] { return .conflict(conflict) }
+        if records[index].conflictEventID != nil { return .newerVersionWaiting }
+        if let relay = loginNeeded[documentID] { return .needsLogin(relay) }
         if let problem = problems[documentID] { return .failed(problem) }
         if pending[documentID] != nil { return .waiting }
         let identifier = records[index].identifier
         guard let item = await publisher.all.first(where: { $0.purpose == .draft && $0.identifier == identifier }) else { return .waiting }
         switch item.state {
-        case .delivered(let accepted, let total): return .accepted(accepted, total: total)
+        case .delivered:
+            // Only a copy that can come back counts.
+            let accepted = item.deliveries.filter { $0.status == .accepted }
+            let kept = accepted.count { $0.readBack != .needsLogin && $0.readBack != .absent }
+            if kept > 0 { return .accepted(kept, total: max(item.deliveries.count, relays.count)) }
+            if let relay = accepted.first(where: { $0.readBack == .needsLogin }).flatMap({ RelaySettings.urls([$0.relay]).first }) { return .needsLogin(relay) }
+            return .failed("The relay accepted the draft and doesn't have it.")
         case .waitingForKey(let reason): return .failed(reason)
         case .failed: return .failed(item.deliveries.first { !$0.message.isEmpty }?.message ?? "No relay accepted the draft.")
         case .sending, .cancelled: return .waiting
@@ -333,8 +427,8 @@ public actor PrivateDrafts {
             record!.isEnabled = false; record!.lastCreatedAt = createdAt; record!.lastDigest = ""; record!.conflictEventID = nil
             record!.sentEventIDs.append(tombstone.id.hex)
             try commit(record!)
-            timers.removeValue(forKey: record!.documentID)?.cancel()
-            pending[record!.documentID] = nil; conflicts[record!.documentID] = nil
+            forgetPending(record!.documentID)
+            conflicts[record!.documentID] = nil
         }
         for older in await publisher.all where older.purpose == .draft && older.identifier == identifier { try await publisher.remove(older.id) }
         _ = try await publisher.enqueue(.draftDeletion, event: tombstone, title: "", source: nil, identityID: identityID, identifier: identifier, relays: relays)

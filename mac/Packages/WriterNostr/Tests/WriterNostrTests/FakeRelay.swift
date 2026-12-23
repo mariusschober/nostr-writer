@@ -10,6 +10,15 @@ actor FakeRelay {
     var answers: [Answer] = []
     var fallback: Answer = .accept
     var requiresLogin = false
+    /// Takes a known author's event without a login, but answers a request only after one.
+    var requiresLoginToRead = false
+    /// An addressable event replaces the older one, as real relays do.
+    var replaces = false
+    /// How many connections it allows before it refuses. nil means no limit.
+    var connectionLimit: (burst: Int, refill: Int, every: Duration)?
+    private var bucket = 0
+    private var bucketStart = ContinuousClock.now
+    private(set) var refusedByLimit = 0
     var refusesConnections = false
     private(set) var received: [String] = []
     private(set) var connections = 0
@@ -28,10 +37,22 @@ actor FakeRelay {
 
     func open(_ socket: Socket) throws -> Int {
         guard !refusesConnections else { throw RelayTransportError.closed }
+        if let limit = connectionLimit {
+            while ContinuousClock.now - bucketStart >= limit.every { bucketStart = bucketStart + limit.every; bucket = max(0, bucket - limit.refill) }
+            guard bucket < limit.burst else { refusedByLimit += 1; throw RelayTransportError.closed }
+            bucket += 1
+        }
         connections += 1
         sockets[connections] = socket
-        if requiresLogin { socket.deliver("[\"AUTH\",\"challenge-\(connections)\"]") }
+        if requiresLogin || requiresLoginToRead { socket.deliver("[\"AUTH\",\"challenge-\(connections)\"]") }
         return connections
+    }
+
+    private func keep(_ event: NostrEvent) {
+        if replaces, let address = event.replaceable?.address {
+            for old in stored.values where old.replaceable?.address == address && old.createdAt <= event.createdAt { stored[old.id] = nil }
+        }
+        stored[event.id] = event
     }
 
     func dropAll() { for socket in sockets.values { socket.close() }; sockets = [:] }
@@ -46,7 +67,7 @@ actor FakeRelay {
             if requiresLogin, !loggedIn.contains(id) { return socket.deliver("[\"OK\",\"\(event.id.hex)\",false,\"auth-required: log in\"]") }
             let answer = answers.isEmpty ? fallback : answers.removeFirst()
             switch answer {
-            case .accept: stored[event.id] = event; socket.deliver("[\"OK\",\"\(event.id.hex)\",true,\"\"]")
+            case .accept: keep(event); socket.deliver("[\"OK\",\"\(event.id.hex)\",true,\"\"]")
             case .reject(let reason): socket.deliver("[\"OK\",\"\(event.id.hex)\",false,\(CanonicalJSON.string(reason))]")
             case .silence: stored[event.id] = event
             case .drop: stored[event.id] = event; socket.close()
@@ -56,7 +77,7 @@ actor FakeRelay {
             }
         case "REQ":
             guard let subscription = message[1].string else { return }
-            if requiresLogin, !loggedIn.contains(id) { return socket.deliver("[\"CLOSED\",\"\(subscription)\",\"auth-required: log in\"]") }
+            if requiresLogin || requiresLoginToRead, !loggedIn.contains(id) { return socket.deliver("[\"CLOSED\",\"\(subscription)\",\"auth-required: log in\"]") }
             for item in injected { socket.deliver("[\"EVENT\",\"\(subscription)\",\(item)]") }
             for event in stored.values.sorted(by: { $0.createdAt > $1.createdAt }) { socket.deliver("[\"EVENT\",\"\(subscription)\",\(event.json)]") }
             if !ignoresEndOfStored { socket.deliver("[\"EOSE\",\"\(subscription)\"]") }

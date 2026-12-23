@@ -15,6 +15,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     private let inspectorModel = EditorInspectorModel()
     private let wordCount = NSTextField(labelWithString: "0 words")
     private let reviewDraft = NSButton(title: "Newer Draft on Relays…", target: nil, action: nil)
+    private let draftLogin = NSButton(title: "Log In…", target: nil, action: nil)
     private(set) var preview: ExportPreviewController?
     private var nostrPresenter: NostrPresenter?
     private let retryRecovery = NSButton(title: "Retry Recovery", target: nil, action: nil)
@@ -159,6 +160,9 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         reviewChanges.bezelStyle = .inline; reviewChanges.isHidden = true
         reviewDraft.target = writerDocument; reviewDraft.action = #selector(WriterDocument.reviewNewerDraft(_:))
         reviewDraft.bezelStyle = .inline; reviewDraft.isHidden = true
+        draftLogin.target = writerDocument; draftLogin.action = #selector(WriterDocument.allowDraftLogin(_:))
+        draftLogin.toolTip = "The relay will see your public key."
+        draftLogin.bezelStyle = .inline; draftLogin.isHidden = true
         headings.isBordered = false; headings.controlSize = .small
         let header = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         header.image = NSImage(systemSymbolName: "list.bullet.indent", accessibilityDescription: "Headings")
@@ -168,7 +172,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         for label in [wordCount, history] { label.font = .systemFont(ofSize: 11); label.textColor = WriterColor.quiet }
         wordCount.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         let space = NSView(); space.setContentHuggingPriority(.init(1), for: .horizontal)
-        page.strip.setViews([wordCount, space, reviewDraft, reviewChanges, retryRecovery, history, headings], in: .leading)
+        page.strip.setViews([wordCount, space, reviewDraft, draftLogin, reviewChanges, retryRecovery, history, headings], in: .leading)
         // One synchronous pass so the first paint has emphasis, outline and a
         // word count; later edits coalesce through `schedulePresentationRefresh`.
         runPresentationRefresh()
@@ -319,6 +323,9 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         let draftState = writerDocument.nostrStatus.draftText.map { " · \($0)" } ?? ""
         wordCount.stringValue = "\(words) \(words == 1 ? "word" : "words") · \(fileState)\(draftState)"
         reviewDraft.isHidden = !writerDocument.nostrStatus.hasConflict
+        draftLogin.isHidden = writerDocument.nostrStatus.loginRelay == nil
+        let name = writerDocument.nostr?.active?.label ?? ""
+        draftLogin.title = name.isEmpty ? "Log In" : "Log In as \(name)"
         publishItem?.title = writerDocument.nostrStatus.article == nil ? "Publish" : "Publish Revision"
         wordCount.toolTip = writerDocument.recovery?.message
         let recoveryFailed = writerDocument.recovery?.hasFailure == true || writerDocument.recoveryPreparationError != nil

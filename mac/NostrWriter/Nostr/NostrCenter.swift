@@ -28,6 +28,8 @@ final class NostrCenter: ObservableObject {
     private var watching: Task<Void, Never>?
     private var network: NWPathMonitor?
     private var wasOffline = false
+    /// Held while something is on its way, so macOS doesn't end the app in between.
+    private var sending: (any NSObjectProtocol)?
     /// Fires after identities, relays or anything in the outbox changed.
     static let didChange = Notification.Name("NostrCenterDidChange")
 
@@ -94,6 +96,7 @@ final class NostrCenter: ObservableObject {
                     guard let self else { return }
                     self.outbox = items
                     self.followNetworkIfNeeded()
+                    self.stayAliveWhileSending()
                     NotificationCenter.default.post(name: Self.didChange, object: self)
                 }
             }
@@ -113,6 +116,7 @@ final class NostrCenter: ObservableObject {
         Task { [weak self] in
             guard let services = try? await self?.services() else { return }
             await services.publisher.resume()
+            await services.drafts.resume()
         }
     }
 
@@ -137,6 +141,18 @@ final class NostrCenter: ObservableObject {
         }
         monitor.start(queue: .main)
         network = monitor
+    }
+
+    var isSending: Bool { sending != nil }
+
+    private func stayAliveWhileSending() {
+        let isWaiting = outbox.contains { !$0.isSettled && $0.keyProblem == nil }
+        if isWaiting, sending == nil {
+            sending = ProcessInfo.processInfo.beginActivity(options: [.suddenTerminationDisabled, .automaticTerminationDisabled],
+                                                            reason: "Posts are on their way to relays")
+        } else if !isWaiting, let activity = sending {
+            ProcessInfo.processInfo.endActivity(activity); sending = nil
+        }
     }
 
     private func refresh(_ services: Services) async {
@@ -225,6 +241,17 @@ final class NostrCenter: ObservableObject {
         let services = try await services()
         await services.pool.closeAll()
         try await services.publisher.retry(id)
+    }
+
+    /// A relay that keeps a draft gives it back only after a login.
+    func allowDraftLogin(relay: String) async throws {
+        var settings = relays
+        settings.loginRelays.insert(relay)
+        try await save(settings)
+        let services = try await services()
+        await services.pool.closeAll()
+        await services.drafts.loginAllowed()
+        NotificationCenter.default.post(name: Self.didChange, object: self)
     }
 
     // MARK: Outbox
