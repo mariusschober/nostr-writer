@@ -33,6 +33,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             NotificationCenter.default.addObserver(self, selector: #selector(keepTestWindowOnMainDisplay(_:)), name: NSWindow.didBecomeKeyNotification, object: nil)
         }
         #endif
+        #if DEBUG
+        // Unit tests run inside the app. They bring their own documents, so the
+        // app stays in the background and never takes the keyboard.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            NSApp.setActivationPolicy(.accessory)
+            return
+        }
+        #endif
         nostr.resumeAtLaunch()
         quickPost.start()
         NSApp.activate(ignoringOtherApps: true)
