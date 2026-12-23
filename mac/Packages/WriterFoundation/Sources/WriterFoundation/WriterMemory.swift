@@ -55,6 +55,8 @@ public struct WriterMemory: Sendable {
         /// The encoding a text was imported with.
         public var textImport: Data?
         public var parent: UUID?
+        /// What the author wants to write next.
+        public var nextLine: NextLine?
         public init() {}
     }
 

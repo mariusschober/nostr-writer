@@ -62,6 +62,12 @@ final class WritePreferences: ObservableObject {
         set { set(newValue, "editorFreshInk") }
     }
 
+    /// Quotes, dashes and points as the language of the text sets them, or as typed.
+    var setsQuotes: Bool {
+        get { defaults.object(forKey: "editorSetsQuotes") as? Bool ?? true }
+        set { set(newValue, "editorSetsQuotes") }
+    }
+
     /// Red lines under half a word are the opposite of a page to write on.
     var checksSpelling: Bool {
         get { defaults.bool(forKey: "editorChecksSpelling") }

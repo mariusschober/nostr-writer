@@ -82,9 +82,14 @@ private struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                Picker("Quotes", selection: $preferences.setsQuotes) {
+                    Text("By language").tag(true)
+                    Text("As typed").tag(false)
+                }
+                .pickerStyle(.segmented)
                 Toggle("Fresh ink", isOn: $preferences.hasFreshInk)
                 Toggle("Writing line stays in place", isOn: $preferences.keepsWritingLine)
-                Text("These change how your text looks here, never the file.")
+                Text("Quotes are set while you type: one ⌘Z brings the plain sign back. Everything else changes how your text looks here, never the file.")
                     .font(.callout).foregroundStyle(.quiet)
             }
         }.formStyle(.grouped)

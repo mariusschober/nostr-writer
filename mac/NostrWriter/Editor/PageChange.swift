@@ -50,14 +50,16 @@ extension NSClipView {
 extension MarkdownTextView {
     private var clip: NSClipView? { enclosingScrollView?.contentView }
 
-    /// The top of the line with this letter, in the view.
-    private func top(of place: Int) -> CGFloat? {
+    private func top(of place: Int) -> CGFloat? { spot(of: place)?.minY }
+
+    /// Where a caret before this letter stands, in the view.
+    func spot(of place: Int) -> CGRect? {
         guard let window, let manager = textLayoutManager, let content = manager.textContentManager,
               let start = content.location(content.documentRange.location, offsetBy: min(place, textStorage?.length ?? 0)) else { return nil }
         manager.ensureLayout(for: NSTextRange(location: start))
         let onScreen = firstRect(forCharacterRange: NSRange(location: min(place, textStorage?.length ?? 0), length: 0), actualRange: nil)
         guard onScreen.origin.y.isFinite, onScreen != .zero else { return nil }
-        return convert(window.convertFromScreen(onScreen), from: nil).minY
+        return convert(window.convertFromScreen(onScreen), from: nil)
     }
 
     /// How far below the upper edge of what is visible.

@@ -74,6 +74,10 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
     private var changed: NSRange?
     var isWaiting: Bool { changed != nil }
 
+    static func isInsideCode(_ place: Int, in storage: NSTextStorage) -> Bool {
+        place < storage.length && storage.attribute(insideFence, at: place, effectiveRange: nil) as? Bool == true
+    }
+
     func restyle(_ storage: NSTextStorage) {
         unfinished = []; changed = nil
         dress(storage) { self.style(storage, covering: NSRange(location: 0, length: storage.length)) }

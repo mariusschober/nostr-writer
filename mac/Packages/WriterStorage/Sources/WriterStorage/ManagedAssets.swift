@@ -16,9 +16,9 @@ public struct ManagedAsset: Codable, Sendable, Equatable, Identifiable {
 
     public func validate() throws {
         let parts = relativePath.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.count == 2, parts[0].hasSuffix(".assets"),
+        guard parts.count == 2, parts[0] == PictureName.folder || parts[0].hasSuffix(".assets"),
               parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\\") && !$0.contains("\0") }),
-              relativePath.utf8.count <= 1024, ["png", "jpg"].contains(URL(fileURLWithPath: relativePath).pathExtension.lowercased()),
+              relativePath.utf8.count <= 1024, ["png", "jpg", "jpeg", "gif", "webp"].contains(URL(fileURLWithPath: relativePath).pathExtension.lowercased()),
               digest.count == 32, byteCount > 0, byteCount <= 20 * 1024 * 1024,
               width > 0, height > 0, width <= 50_000_000 / height else { throw SourceFileError.invalidLocation }
     }
@@ -40,28 +40,58 @@ public actor ManagedAssets {
     private let files = CoordinatedSourceFiles()
     public init() {}
 
+    /// Puts a picture into the folder "Pictures" beside the text.
     public func importImage(_ selected: URL, documentName: String, into folder: URL, existing: [ManagedAsset]) async throws -> ManagedAsset {
-        try ManagedAsset.validateSet(existing)
         let bytes = try await files.readBinaryInput(selected, maximumBytes: 20 * 1024 * 1024)
+        return try await importImage(bytes, named: selected.lastPathComponent, documentName: documentName, into: folder, existing: existing)
+    }
+
+    /// - Parameter name: the name the picture came with, or nil from the clipboard
+    public func importImage(_ original: Data, named name: String?, documentName: String, into folder: URL, existing: [ManagedAsset]) async throws -> ManagedAsset {
+        try ManagedAsset.validateSet(existing)
+        guard original.count <= 50_000_000 * 4 + 4096 else { throw SourceFileError.sourceTooLarge }
+        let (bytes, type, width, height) = try Self.prepare(original)
+        guard bytes.count <= 20 * 1024 * 1024 else { throw SourceFileError.sourceTooLarge }
+        let base = folder.standardizedFileURL.resolvingSymlinksInPath(), pictures = base.appendingPathComponent(PictureName.folder, isDirectory: true)
+        var taken = existing.map { URL(fileURLWithPath: $0.relativePath).lastPathComponent }
+        taken += (try? FileManager.default.contentsOfDirectory(atPath: pictures.path)) ?? []
+        // Another Mac may put a picture there at the same moment.
+        for _ in 0..<20 {
+            let file = PictureName.make(from: name, text: documentName, type: type, taken: taken)
+            let asset = ManagedAsset(id: UUID(), relativePath: "\(PictureName.folder)/\(file)", digest: SourceSnapshot.sha256(bytes), byteCount: bytes.count, width: width, height: height)
+            try ManagedAsset.validateSet(existing + [asset])
+            try prepareDirectory(pictures, root: folder)
+            let target = try assetURL(asset, root: folder)
+            do { try await files.createAssetBytes(bytes, at: target); return asset }
+            catch SourceFileError.alreadyExists { taken.append(file) }
+        }
+        throw SourceFileError.alreadyExists
+    }
+
+    /// PNG, JPEG, GIF and WebP stay as they are. HEIC becomes JPEG, and what the
+    /// clipboard holds as TIFF becomes PNG, so that every reader can show it.
+    private static func prepare(_ bytes: Data) throws -> (Data, String, Int, Int) {
         guard let image = CGImageSourceCreateWithData(bytes as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-              CGImageSourceGetCount(image) == 1, let type = CGImageSourceGetType(image) as String?,
-              [UTType.png.identifier, UTType.jpeg.identifier].contains(type),
+              CGImageSourceGetCount(image) >= 1, let type = CGImageSourceGetType(image) as String?,
               let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
-              let height = properties[kCGImagePropertyPixelHeight] as? Int,
-              width > 0, height > 0, width <= 50_000_000 / height else { throw SourceFileError.sourceTooLarge }
+              let height = properties[kCGImagePropertyPixelHeight] as? Int, width > 0, height > 0 else { throw SourceFileError.notRegularFile }
+        guard width <= 50_000_000 / height else { throw SourceFileError.sourceTooLarge }
         guard CGImageSourceCreateThumbnailAtIndex(image, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceThumbnailMaxPixelSize: 256, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) != nil else { throw SourceFileError.notRegularFile }
-        let stem = URL(fileURLWithPath: documentName).deletingPathExtension().lastPathComponent
-        guard !stem.isEmpty, stem != ".", stem != "..", !stem.contains("/"), !stem.contains("\\") else { throw SourceFileError.invalidLocation }
-        let id = UUID()
-        let asset = ManagedAsset(id: id, relativePath: "\(stem).assets/\(id.uuidString.lowercased()).\(type == UTType.png.identifier ? "png" : "jpg")",
-            digest: SourceSnapshot.sha256(bytes), byteCount: bytes.count, width: width, height: height)
-        try ManagedAsset.validateSet(existing + [asset])
-        let target = try assetURL(asset, root: folder)
-        try prepareDirectory(target.deletingLastPathComponent(), root: folder)
-        try await files.createAssetBytes(bytes, at: target)
-        return asset
+        switch type {
+        case UTType.png.identifier: return (bytes, "png", width, height)
+        case UTType.jpeg.identifier: return (bytes, "jpg", width, height)
+        case UTType.gif.identifier: return (bytes, "gif", width, height)
+        case UTType.webP.identifier: return (bytes, "webp", width, height)
+        case UTType.heic.identifier, UTType.heif.identifier, UTType.tiff.identifier:
+            let isPhoto = type != UTType.tiff.identifier, new = NSMutableData()
+            guard let encoder = CGImageDestinationCreateWithData(new, (isPhoto ? UTType.jpeg : .png).identifier as CFString, 1, nil) else { throw SourceFileError.unavailable }
+            CGImageDestinationAddImageFromSource(encoder, image, 0, (isPhoto ? [kCGImageDestinationLossyCompressionQuality: 0.9] : [:]) as CFDictionary)
+            guard CGImageDestinationFinalize(encoder) else { throw SourceFileError.unavailable }
+            return (new as Data, isPhoto ? "jpg" : "png", width, height)
+        default: throw SourceFileError.notRegularFile
+        }
     }
 
     /// Keep relative links stable. An occupied destination is never adopted or

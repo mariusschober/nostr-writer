@@ -156,7 +156,7 @@ final class LightCoreAppTests: XCTestCase {
                 editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
                 editor.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
                 editor.insertText("日本", replacementRange: NSRange(location: NSNotFound, length: 0))
-            default: editor.setSelectedRange(whole); EditorCommands.apply(.bold, to: editor, gateway: gateway)
+            default: editor.setSelectedRange(whole); document.page.hands.perform(.bold)
             }
             end()
             editor.breakUndoCoalescing()

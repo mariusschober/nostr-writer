@@ -125,3 +125,19 @@ The caret is 2.5 wide and breathes in 3.4 seconds, six times, then it stands sti
 - ⌘+ and ⌘− change the size for now, ⌘0 goes back to the size chosen in Settings.
 - The files of the typefaces lie flat in `Resources/Fonts`, each family with its licence beside it, because the system looks for typefaces in one folder.
 - Esc no longer turns the light off. It is a choice like the paper, and ⌘D changes it.
+
+## The hands
+
+- What a key or a command does to the text is worked out by `TextMoves`, without a window. `Hands` puts the answer on the page as one undo step with one cause.
+- Return, Tab, lists and quotes count as typing, marks as formatting, a moved sentence as a move: the author's words keep where they came from.
+- Quotes, dashes and points are typed plain and then set in a second undo step. One ⌘Z brings the plain sign back, and it stays plain.
+- Near the caret the rules read about 8,000 letters on both sides. Only moving sentences and paragraphs reads the whole text.
+- Pasted pages are read with `XMLDocument`, never with the system's HTML reader, which can load things from the network. A page without any form is pasted as its plain words.
+- Pictures lie in `Pictures/` beside the text, under names one can read. Links into the older `….assets/` folders go on working.
+- The line for tomorrow is kept in the side file with its place, never in the text.
+
+## Saving
+
+- The text is never locked while its file is written, and nothing is merged into it while a letter is being composed.
+- When the file can't be written, the words go into a spare copy in the app's folder, and the page says so. They come back at the next start.
+- Only one app at a time works on the texts. A second one hands over to the first and leaves.

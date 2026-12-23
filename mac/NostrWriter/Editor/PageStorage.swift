@@ -11,6 +11,7 @@ final class PageStorage: NSObject, @preconcurrency NSTextStorageDelegate {
     private weak var gateway: EditorMutationGateway?
     private weak var styler: MarkdownStyler?
     private weak var look: PageLook?
+    var onEdit: ((EditSpan) -> Void)?
 
     /// From now on. What is on the page already is no change.
     func listen(to storage: NSTextStorage, gateway: EditorMutationGateway, styler: MarkdownStyler, look: PageLook? = nil) {
@@ -30,6 +31,7 @@ final class PageStorage: NSObject, @preconcurrency NSTextStorageDelegate {
         facts.edited(new, delta: delta) { NativeText.characters(of: text, in: $0) }
         gateway?.pageChanged(new, delta: delta)
         look?.edited(EditSpan(new, delta: delta))
+        onEdit?(EditSpan(new, delta: delta))
         styler?.textStorage(storage, didProcessEditing: editedMask, range: range, changeInLength: delta)
     }
 

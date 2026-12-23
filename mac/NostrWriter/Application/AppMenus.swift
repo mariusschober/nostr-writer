@@ -71,6 +71,9 @@ enum AppMenus {
         item(edit, "Cut", #selector(NSText.cut(_:)), "x")
         item(edit, "Copy", #selector(NSText.copy(_:)), "c")
         item(edit, "Paste", #selector(NSText.paste(_:)), "v")
+        item(edit, "Paste Plain Words", #selector(NSTextView.pasteAsPlainText(_:)), "v", [.command, .shift])
+        item(edit, "Paste as Quotation", #selector(NSText.paste(_:)), "v", [.command, .option])
+        edit.items.last?.tag = MarkdownTextView.asQuotation
         item(edit, "Select All", #selector(NSText.selectAll(_:)), "a")
         item(edit, "Find…", #selector(NSTextView.performFindPanelAction(_:)), "f")
         edit.items.last?.tag = NSTextFinder.Action.showFindInterface.rawValue
@@ -87,18 +90,29 @@ enum AppMenus {
         item(spelling, "Check Grammar With Spelling", #selector(NSTextView.toggleGrammarChecking(_:)))
         item(spelling, "Correct Spelling Automatically", #selector(NSTextView.toggleAutomaticSpellingCorrection(_:)))
         edit.addItem(spellingItem)
-        let format = menu("Format")
-        for formatting in EditorCommands.Formatting.allCases {
-            let key = switch formatting { case .bold: "b"; case .italic: "i"; case .link: "k"; default: "" }
-            let value = NSMenuItem(title: formatting.title, action: #selector(WriterWindowController.applyFormatting(_:)), keyEquivalent: key)
-            value.representedObject = formatting.rawValue
-            format.addItem(value)
+        func hands(_ menu: NSMenu, _ commands: [HandCommand]) {
+            for command in commands {
+                item(menu, command.title, #selector(WriterWindowController.useHands(_:)), command.key.0, command.key.1)
+                menu.items.last?.representedObject = command.rawValue
+            }
         }
+        let format = menu("Format")
+        hands(format, [.bold, .italic, .code, .link])
         format.addItem(.separator())
-        item(format, "Insert Image…", #selector(WriterDocument.insertImage(_:)))
-        item(format, "Show Fonts", #selector(NSFontManager.orderFrontFontPanel(_:)))
+        hands(format, [.heading1, .heading2, .heading3, .noHeading])
+        format.addItem(.separator())
+        hands(format, [.quotation, .bullets, .numbers, .tasks])
+        format.addItem(.separator())
+        hands(format, [.hide])
+        item(format, "Insert Picture…", #selector(WriterDocument.insertImage(_:)))
         format.addItem(.separator())
         item(format, "Dictate On This Mac", #selector(WriterWindowController.toggleDictation(_:)))
+        let sentence = menu("Sentence")
+        hands(sentence, [.selectMore])
+        sentence.addItem(.separator())
+        hands(sentence, [.sentenceBack, .sentenceOn, .paragraphUp, .paragraphDown])
+        sentence.addItem(.separator())
+        item(sentence, "Leave a Line for Tomorrow…", #selector(WriterWindowController.leaveLine(_:)))
         let view = menu("View")
         item(view, "Toggle Sidebar", #selector(WriterWindowController.toggleSidebar(_:)), "s", [.command, .control])
         item(view, "Toggle Inspector", #selector(WriterWindowController.toggleInspector(_:)), "i", [.command, .option])
@@ -111,7 +125,15 @@ enum AppMenus {
             papers.items.last?.representedObject = choice.rawValue
         }
         view.addItem(paper)
-        item(view, "Light", #selector(WriterWindowController.nextLight(_:)), "d")
+        let lights = NSMenu(title: "Light"), light = NSMenuItem(title: "Light", action: nil, keyEquivalent: "")
+        light.submenu = lights
+        for mode in PageLight.Mode.allCases {
+            item(lights, mode.name, #selector(WriterWindowController.chooseLight(_:)))
+            lights.items.last?.representedObject = mode.rawValue
+        }
+        lights.addItem(.separator())
+        item(lights, "Next", #selector(WriterWindowController.nextLight(_:)), "d")
+        view.addItem(light)
         item(view, "Writing Line Stays in Place", #selector(WriterWindowController.toggleWritingLine(_:)), "t", [.command, .option])
         item(view, "Fresh Ink", #selector(WriterWindowController.toggleFreshInk(_:)))
         view.addItem(.separator())

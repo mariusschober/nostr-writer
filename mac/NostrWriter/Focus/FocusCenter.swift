@@ -201,6 +201,8 @@ final class FocusCenter: ObservableObject {
         #selector(WriterWindowController.toggleRecording(_:)): .settingsChange,
         #selector(WriterWindowController.toggleDictation(_:)): .dictation,
         #selector(NSText.paste(_:)): .externalInsertion,
+        #selector(NSTextView.pasteAsPlainText(_:)): .externalInsertion,
+        #selector(NSTextView.pasteAsRichText(_:)): .externalInsertion,
         #selector(NSText.copy(_:)): .copy,
         #selector(NSText.cut(_:)): .cut,
     ]

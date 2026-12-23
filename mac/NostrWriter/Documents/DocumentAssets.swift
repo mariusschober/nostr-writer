@@ -29,44 +29,73 @@ final class DocumentAssets {
     func apply(_ prepared: PreparedSave) { records = prepared.records; folderBookmark = prepared.folderBookmark }
 
     func chooseImage() {
-        let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.png, .jpeg]; panel.title = "Insert Image"
+        let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.png, .jpeg, .heic, .heif, .gif, .webP, .tiff]; panel.title = "Insert Picture"; panel.prompt = "Insert"
         panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url, let self else { return }
-            Task {
-                do { try await self.insertImage(url) }
-                catch is CancellationError { }
-                catch let error as CocoaError where error.code == .userCancelled { }
-                catch { self.document?.notice = PageNotice(text: "The picture couldn’t be inserted. Your text is unchanged. A picture may have up to 20 MB, all together 100 MB.") }
+            guard response == .OK, let self else { return }
+            insert(panel.urls.map(Hands.Picture.file))
+        }
+    }
+
+    /// Puts pictures at the caret, or at the place where they were dropped.
+    func insert(_ pictures: [Hands.Picture], at place: Int? = nil) {
+        Task {
+            var place = place
+            for picture in pictures {
+                do {
+                    switch picture {
+                    case .file(let url): try await insertImage(url, at: place)
+                    case .data(let data): try await insertImage(data, at: place)
+                    }
+                    place = nil
+                } catch is CancellationError { return }
+                catch let error as CocoaError where error.code == .userCancelled { return }
+                catch SourceFileError.sourceTooLarge {
+                    document?.notice = PageNotice(text: "That picture is too large. One may have 20 MB and 50 million points, all of a text together 100 MB.")
+                } catch {
+                    document?.notice = PageNotice(text: "The picture couldn’t be inserted. Your text is unchanged.")
+                }
             }
         }
     }
 
-    func insertImage(_ selected: URL, grantedFolder: URL? = nil) async throws {
+    func insertImage(_ selected: URL, at place: Int? = nil, grantedFolder: URL? = nil) async throws {
+        try await insertImage(at: place, grantedFolder: grantedFolder) { [files, bookmarks] name, folder, existing in
+            // A separate start owns this operation; existing document scope survives.
+            let isOpen = bookmarks.start(selected)
+            defer { if isOpen { bookmarks.stop(selected) } }
+            return try await files.importImage(selected, documentName: name, into: folder, existing: existing)
+        }
+    }
+
+    func insertImage(_ data: Data, at place: Int? = nil, grantedFolder: URL? = nil) async throws {
+        try await insertImage(at: place, grantedFolder: grantedFolder) { [files] name, folder, existing in
+            try await files.importImage(data, named: nil, documentName: name, into: folder, existing: existing)
+        }
+    }
+
+    private func insertImage(at place: Int?, grantedFolder: URL?, _ take: @MainActor (String, URL, [ManagedAsset]) async throws -> ManagedAsset) async throws {
         // The picture lies beside the text, so the text needs its place first.
         guard let document, await document.saveNow(evenEmpty: true), let sourceURL = document.fileURL,
               !document.isSavingSource, !document.isLifecycleTransitionActive, let source = document.session?.snapshot,
               let controller = document.windowControllers.first as? WriterWindowController else { throw SourceAccessError.unavailable }
-        let selection = controller.editor.selectedRange()
+        let selection = place.map { NSRange(location: min($0, controller.text.length), length: 0) } ?? controller.editor.selectedRange()
         let folder = try await folderGrant(for: sourceURL.deletingLastPathComponent(), explicit: grantedFolder)
         defer { if folder.started { bookmarks.stop(folder.url) } }
-        // A separate start owns this operation; the transient value below does
-        // not retain a second lease after stop. Existing document scope survives.
-        let imageAccess = bookmarks.start(selected)
-        defer { if imageAccess { bookmarks.stop(selected) } }
         guard document.session?.snapshot == source, document.fileURL == sourceURL, !document.isSavingSource, !document.isLifecycleTransitionActive else { throw CocoaError(.userCancelled) }
         document.setLifecycleBusy(true)
         defer { document.setLifecycleBusy(false) }
-        let asset = try await files.importImage(selected, documentName: sourceURL.lastPathComponent, into: folder.url, existing: records)
+        let asset = try await take(sourceURL.lastPathComponent, folder.url, records)
         let bookmark = try await keep(folder.url)
         records.append(asset); folderBookmark = bookmark
         document.keepNote()
-        // The native text operation owns selection and undo; its explicit origin
-        // is formatting/imported material, never a reconstructed key event.
         document.setLifecycleBusy(false)
         // Whoever wrote on meanwhile gets the picture where the caret is now.
         guard let now = document.session?.snapshot, document.fileURL == sourceURL, !document.isComposing else { throw CocoaError(.userCancelled) }
-        try document.insertManagedImageLink("![Image](\(asset.markdownPath))", at: now == source ? selection : controller.editor.selectedRange(), expecting: now)
+        let target = now == source ? selection : controller.editor.selectedRange()
+        try document.insertManagedImageLink("![](\(asset.markdownPath))", at: target, expecting: now)
+        // The caret waits where the description goes.
+        controller.editor.setSelectedRange(NSRange(location: target.location + 2, length: 0))
     }
 
     func prepareDestination(_ url: URL, source: SourceSnapshot, additionalSources: [SourceSnapshot] = [], grantedFolder: URL? = nil) async throws -> PreparedSave {

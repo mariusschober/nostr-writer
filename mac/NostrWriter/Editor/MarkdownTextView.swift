@@ -39,6 +39,11 @@ final class MarkdownTextView: NSTextView {
     /// Off while a session keeps text from outside away.
     var allowsServices = true
     var onRefusedCopy: (() -> Void)?
+    /// What the keys do beyond their letter.
+    var hands: Hands?
+    /// Whether a paragraph lies in a block of code.
+    var isInsideCode: (Int) -> Bool = { _ in false }
+    func isInsideCode(at place: Int) -> Bool { isInsideCode(place) }
 
     /// Width of the text column. Beside it lies a gutter for marks, the rest of the window is margin.
     var column: CGFloat = 680 { didSet { centreColumn() } }
@@ -72,6 +77,19 @@ final class MarkdownTextView: NSTextView {
 
     /// While a key does its work, the page decides alone how it moves.
     private(set) var isTyping = false
+    func whileTyping(_ body: () -> Void) {
+        let before = isTyping
+        isTyping = true
+        defer { isTyping = before }
+        body()
+    }
+
+    /// What follows can be undone alone, also within one key.
+    func beginUndoStep() {
+        breakUndoCoalescing()
+        guard let undo = undoManager, undo.groupsByEvent, undo.groupingLevel == 1, !undo.isUndoing, !undo.isRedoing else { return }
+        undo.endUndoGrouping()
+    }
     override func scrollRangeToVisible(_ range: NSRange) { if !isTyping { super.scrollRangeToVisible(range) } }
 
     override func toggleContinuousSpellChecking(_ sender: Any?) {
@@ -134,7 +152,15 @@ final class MarkdownTextView: NSTextView {
         let isCommit = hasMarkedText() || heldComposition
         heldComposition = false
         if isCommit { delivering(.imeCommit) { super.insertText(string, replacementRange: replacementRange) } }
-        else { typing { super.insertText(string, replacementRange: replacementRange) } }
+        else {
+            let typed = pendingDelivery == .unknown && replacementRange.location == NSNotFound ? string as? String : nil
+            if let typed, hands?.surrounds(with: typed) == true { return }
+            typing { super.insertText(string, replacementRange: replacementRange) }
+            if let typed { hands?.wasTyped(typed) }
+            return
+        }
+        // A quote can come out of a dead key.
+        if let typed = string as? String { hands?.wasTyped(typed) }
     }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
@@ -167,11 +193,59 @@ final class MarkdownTextView: NSTextView {
         } else { super.performFindPanelAction(sender) }
     }
 
-    /// Return and Tab are typed like any other key, but AppKit does not always
-    /// deliver them through `insertText`.
-    override func insertNewline(_ sender: Any?) { typing { super.insertNewline(sender) } }
-    override func insertLineBreak(_ sender: Any?) { typing { super.insertLineBreak(sender) } }
-    override func insertTab(_ sender: Any?) { typing { super.insertTab(sender) } }
+    /// Return begins a paragraph or goes on with a list, and never piles up empty lines.
+    override func insertNewline(_ sender: Any?) {
+        guard let hands, !hasMarkedText() else { return typing { super.insertNewline(sender) } }
+        if let event = NSApp.currentEvent, event.type == .keyDown, event.modifierFlags.contains(.shift) { return insertLineBreak(sender) }
+        hands.perform { $0.newParagraph() }
+    }
+    override func insertLineBreak(_ sender: Any?) {
+        guard let hands, !hasMarkedText() else { return typing { super.insertLineBreak(sender) } }
+        hands.perform { $0.newLine() }
+    }
+    override func insertNewlineIgnoringFieldEditor(_ sender: Any?) { insertNewline(sender) }
+    /// A tab at the beginning of a line would turn a paragraph into code.
+    override func insertTab(_ sender: Any?) {
+        guard let hands, !hasMarkedText() else { return typing { super.insertTab(sender) } }
+        hands.perform { $0.tab(isOut: false) }
+    }
+    override func insertTabIgnoringFieldEditor(_ sender: Any?) { insertTab(sender) }
+    override func insertBacktab(_ sender: Any?) {
+        guard let hands, !hasMarkedText() else { return super.insertBacktab(sender) }
+        hands.perform { $0.tab(isOut: true) }
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        guard let hands, !hasMarkedText() else { return super.deleteBackward(sender) }
+        if selectedRange().length > 0 { return takeOut { super.deleteBackward(sender) } }
+        if !hands.perform({ $0.back() }) { typing { super.deleteBackward(sender) } }
+    }
+    override func deleteForward(_ sender: Any?) {
+        guard selectedRange().length > 0 else { return typing { super.deleteForward(sender) } }
+        takeOut { super.deleteForward(sender) }
+    }
+
+    /// Words that go take one of their two spaces along.
+    private func takeOut(_ body: () -> Void) {
+        if let hole = hands?.hole, hole != selectedRange() { setSelectedRange(hole) }
+        typing(body)
+    }
+
+    // MARK: Clicking
+
+    /// Three clicks take the sentence, four the paragraph, and dragging goes on like that.
+    override func mouseDown(with event: NSEvent) {
+        guard let hands, event.clickCount >= 3, !hasMarkedText(), event.modifierFlags.isDisjoint(with: [.shift, .command, .control, .option]) else { return super.mouseDown(with: event) }
+        let unit: TextMoves.Unit = event.clickCount == 3 ? .sentence : .paragraph
+        func place(_ event: NSEvent) -> Int { characterIndexForInsertion(at: convert(event.locationInWindow, from: nil)) }
+        let first = hands.take(unit, at: place(event))
+        setSelectedRange(first)
+        while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), next.type == .leftMouseDragged {
+            autoscroll(with: next)
+            setSelectedRange(hands.drag(unit, from: first, to: place(next)), affinity: .downstream, stillSelecting: true)
+        }
+        setSelectedRange(selectedRange(), affinity: .downstream, stillSelecting: false)
+    }
 
     override func insertCompletion(_ word: String, forPartialWordRange charRange: NSRange, movement: Int, isFinal flag: Bool) {
         delivering(.programmatic, origin: .knownAssistance(.completion)) {
@@ -216,14 +290,31 @@ final class MarkdownTextView: NSTextView {
     override func cut(_ sender: Any?) {
         guard allowsClipboard else { onRefusedCopy?(); return }
         let words = selectedWords
-        delivering(.cut) { super.cut(sender) }
+        guard words != nil else { return }
+        super.copy(sender)
+        let hole = hands?.hole ?? selectedRange()
+        breakUndoCoalescing()
+        delivering(.cut) { super.insertText("", replacementRange: hole) }
+        undoManager?.setActionName("Cut")
+        breakUndoCoalescing()
         OwnClipboard.remember(words, as: .internalMove)
     }
 
     override func paste(_ sender: Any?) {
         guard allowsClipboard else { onRefusedCopy?(); return }
+        let board = NSPasteboard.general, isQuotation = (sender as? NSMenuItem)?.tag == Self.asQuotation
+        if isQuotation, let hands, let words = board.string(forType: .string) {
+            let own = OwnClipboard.current?.sourceRecordID
+            return hands.pasteQuotation(words, as: own.map { .internalCopy($0) } ?? .pasteExternal)
+        }
+        // Words copied in the app come back exactly as they were.
+        if OwnClipboard.current == nil, let hands, hands.paste(from: board) { return }
         pasting { super.paste(sender) }
     }
+
+    /// The menu item that pastes a quotation sends the same `paste(_:)`, so macOS
+    /// knows that the author asked for the clipboard.
+    static let asQuotation = 5_006
 
     /// Words the author copied or cut in one of their own texts stay their own.
     private func pasting(_ body: () -> Void) {
@@ -236,7 +327,27 @@ final class MarkdownTextView: NSTextView {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         // A drop is an observed cause. The private lineage marker only decides
         // whether it also carries real in-document ancestry, never the text.
-        delivering(.drop) { super.performDragOperation(sender) }
+        if let hands, isPicture(sender) {
+            hands.onPictures?(Hands.pictures(on: sender.draggingPasteboard), characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil)))
+            return true
+        }
+        return delivering(.drop) { super.performDragOperation(sender) }
+    }
+
+    private func isPicture(_ sender: NSDraggingInfo) -> Bool {
+        sender.draggingSource as? NSView !== self && sender.draggingPasteboard.string(forType: .string) == nil && !Hands.pictures(on: sender.draggingPasteboard).isEmpty
+    }
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] { super.acceptableDragTypes + Hands.pictureTypes }
+    /// Asked with every step of the mouse, so the answer of the first is kept.
+    private var dragsPicture = false
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        dragsPicture = isPicture(sender)
+        let usual = super.draggingEntered(sender)
+        return dragsPicture ? .copy : usual
+    }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        let usual = super.draggingUpdated(sender)
+        return dragsPicture ? .copy : usual
     }
 
     private var selectedWords: Data? {

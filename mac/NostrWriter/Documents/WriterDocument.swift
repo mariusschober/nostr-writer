@@ -625,9 +625,16 @@ final class WriterDocument: NSDocument {
 
     /// The side file goes with the text.
     func keepNote() {
+        if let line = pageController?.nextLine.line { note.nextLine = line }
         if let place = pageController?.placeOnPage { (note.selection, note.firstVisible) = place }
         caretMovedAt = nil
         desk.keep(note, for: documentID.rawValue)
+    }
+
+    /// What the author left for the next time. It stays in the side file.
+    var nextLine: NextLine? {
+        get { note.nextLine }
+        set { note.nextLine = newValue; if savedFile != nil { keepNote() } }
     }
 
     var folderOfText: URL? { (savedFile?.url ?? fileURL)?.deletingLastPathComponent() ?? wantedFolder }
@@ -886,6 +893,7 @@ final class WriterDocument: NSDocument {
         controller.gateway.performProgrammatic(origin: .formatting) {
             editor.insertText(link, replacementRange: selection)
         }
+        editor.undoManager?.setActionName("Insert Picture")
         guard session?.snapshot != source else { throw CocoaError(.userCancelled) }
     }
 

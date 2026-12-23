@@ -31,6 +31,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     private let dictationGate: DictationGate
     private lazy var dictation = DictationController(editor: editor, gateway: gateway, gate: dictationGate)
     private(set) lazy var look = PageLook(editor: editor)
+    private(set) lazy var hands = Hands(editor: editor, gateway: gateway, page: text)
+    private(set) lazy var nextLine = NextLineView(editor: editor, page: text)
     private var resizing: Task<Void, Never>?
 
     init(writerDocument: WriterDocument, dictationGate: DictationGate = .live) {
@@ -96,7 +98,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     required init?(coder: NSCoder) { nil }
     deinit { NotificationCenter.default.removeObserver(self) }
 
-    func windowDidBecomeKey(_ notification: Notification) { look.showCaret(); writerDocument.lookForNewerDraft() }
+    func windowDidBecomeKey(_ notification: Notification) { look.showCaret(); nextLine.comeBack(); writerDocument.lookForNewerDraft() }
 
     func windowDidResignKey(_ notification: Notification) { look.showCaret(); chrome?.show(); writerDocument.stepBack() }
 
@@ -121,7 +123,20 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         editor.textContainer?.lineFragmentPadding = 0
         editor.textColor = WriterColor.ink
         editor.leaveWordsToTheAuthor()
+        // Spaces around words that go are the hands' work.
+        editor.smartInsertDeleteEnabled = false
+        editor.hands = hands
+        editor.isInsideCode = { [weak editor] place in editor?.textStorage.map { MarkdownStyler.isInsideCode(place, in: $0) } ?? false }
+        hands.onNotice = { [weak self] in self?.writerDocument.notice = PageNotice(text: $0) }
+        hands.onPictures = { [weak self] pictures, place in
+            guard let self else { return }
+            guard gateway.inputPolicy.allowsExternalInsertion else { focus?.explain(.externalInsertion); return }
+            writerDocument.assets.insert(pictures, at: place)
+        }
+        nextLine.onChange = { [weak self] in self?.writerDocument.nextLine = $0 }
+        text.onEdit = { [weak self] in self?.nextLine.edited($0) }
         editor.usesFindBar = true
+        page.scroll.findBarPosition = .belowContent
         editor.setAccessibilityLabel("Markdown editor")
         editor.setAccessibilityIdentifier("markdown-editor")
         // Bytes were validated on import. The decoding initializer preserves an
@@ -130,11 +145,12 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         // A text nobody knows yet begins where one begins to read.
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         gateway.attach(editor, page: text)
+        nextLine.use(writerDocument.nextLine)
         if let storage = editor.textStorage { text.listen(to: storage, gateway: gateway, styler: styler, look: look) }
         styler.editor = editor
         editor.delegate = self
         editor.onGutterChange = { [weak self] in self?.gutterChanged() }
-        editor.onLayout = { [weak self] in self?.look.showCaret(); self?.page.placePlaceholder() }
+        editor.onLayout = { [weak self] in self?.look.showCaret(); self?.page.placePlaceholder(); self?.nextLine.place() }
         editor.onAppearanceChange = { [weak self] in self?.applyPreferences() }
         page.onScrollByHand = { [weak self] in self?.look.scrolledByHand() }
         editor.onEscape = { [weak self] in self?.exitFocusIfNeeded() ?? false }
@@ -219,6 +235,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         if let storage = editor.textStorage { styler.dressChanges(in: storage) }
         gateway.didChange()
         if !isTakingIn { look.textChanged(byHand: true); chrome?.typing() }
+        nextLine.textChanged()
         pageChanged()
     }
 
@@ -243,6 +260,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         let paper = preferences.paper.paper(for: editor.effectiveAppearance), size = CGFloat(preferences.shownSize)
         editor.column = (CGFloat(preferences.measure) * size * 0.5).rounded()
         if styler.use(preferences.face, size: size, isNight: paper.isDark, gutter: editor.gutter) { dress() }
+        nextLine.dress(face: preferences.face, colour: paper.quiet.colour)
         look.use(paper, light: preferences.light, ink: preferences.hasFreshInk, keepsLine: preferences.keepsWritingLine, size: size)
         page.placeholder.textColor = paper.quiet.colour
         window?.backgroundColor = paper.paper.colour
@@ -321,6 +339,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     /// Puts the caret and the page where they were.
     func goBack(to note: WriterMemory.Note) {
+        defer { nextLine.use(note.nextLine) }
         guard let selection = note.selection else { return }
         let length = editor.textStorage?.length ?? 0, start = min(max(0, selection.location), length)
         editor.setSelectedRange(NSRange(location: start, length: min(max(0, selection.length), length - start)))
@@ -490,6 +509,10 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
 
     @objc func nextLight(_ sender: Any?) { preferences.light = preferences.light.next }
+    @objc func chooseLight(_ sender: Any?) {
+        guard let mode = ((sender as? NSMenuItem)?.representedObject as? String).flatMap(PageLight.Mode.init) else { return }
+        preferences.light = mode
+    }
     @objc func toggleWritingLine(_ sender: Any?) { preferences.keepsWritingLine.toggle() }
     @objc func toggleFreshInk(_ sender: Any?) { preferences.hasFreshInk.toggle() }
     @objc func makeLarger(_ sender: Any?) { preferences.zoom(by: 1) }
@@ -539,13 +562,12 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         refreshStatus()
     }
 
-    @objc func applyFormatting(_ sender: Any?) {
-        guard let item = sender as? NSMenuItem,
-              let raw = item.representedObject as? String,
-              let formatting = EditorCommands.Formatting(rawValue: raw) else { return }
-        EditorCommands.apply(formatting, to: editor, gateway: gateway)
-        refreshStatus()
+    @objc func useHands(_ sender: Any?) {
+        guard let command = ((sender as? NSMenuItem)?.representedObject as? String).flatMap(HandCommand.init) else { return }
+        hands.perform(command)
     }
+
+    @objc func leaveLine(_ sender: Any?) { window?.makeFirstResponder(editor); nextLine.ask() }
 
     // MARK: - Preview and export
 
@@ -584,7 +606,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if focus?.rests(item.action) == true { return false }
         switch item.action {
-        case #selector(nextLight(_:)): item.title = preferences.light == .off ? "Light" : "Light on the \(preferences.light.name)"; item.state = preferences.light == .off ? .off : .on
+        case #selector(chooseLight(_:)): item.state = item.representedObject as? String == preferences.light.rawValue ? .on : .off
         case #selector(toggleWritingLine(_:)): item.state = preferences.keepsWritingLine ? .on : .off
         case #selector(toggleFreshInk(_:)): item.state = preferences.hasFreshInk ? .on : .off
         case #selector(choosePaper(_:)): item.state = item.representedObject as? String == preferences.paper.rawValue ? .on : .off
@@ -593,7 +615,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         default: break
         }
         if item.action == #selector(togglePreview(_:)) { item.title = preview == nil ? "Preview Pages" : "Back to Writing"; return true }
-        let needsEditor: [Selector] = [#selector(applyFormatting(_:)), #selector(toggleDictation(_:)), #selector(toggleSidebar(_:)), #selector(toggleInspector(_:)),
+        let needsEditor: [Selector] = [#selector(useHands(_:)), #selector(leaveLine(_:)), #selector(toggleDictation(_:)), #selector(toggleSidebar(_:)), #selector(toggleInspector(_:)),
                                        #selector(showPassageInspector(_:)), #selector(navigateToHeading(_:))]
         return preview == nil || !needsEditor.contains { $0 == item.action }
     }
@@ -641,9 +663,9 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
             let header = NSMenuItem(title: "Formatting", action: nil, keyEquivalent: "")
             header.image = NSImage(systemSymbolName: "textformat", accessibilityDescription: "Formatting")
             button.menu?.addItem(header)
-            for formatting in EditorCommands.Formatting.allCases {
-                let entry = NSMenuItem(title: formatting.title, action: #selector(applyFormatting(_:)), keyEquivalent: "")
-                entry.representedObject = formatting.rawValue; entry.target = self
+            for command in [HandCommand.bold, .italic, .link, .heading1, .heading2, .quotation, .bullets, .numbers] {
+                let entry = NSMenuItem(title: command.title, action: #selector(useHands(_:)), keyEquivalent: "")
+                entry.representedObject = command.rawValue; entry.target = self
                 button.menu?.addItem(entry)
             }
             item.view = button

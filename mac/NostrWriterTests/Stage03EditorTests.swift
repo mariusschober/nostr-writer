@@ -186,7 +186,7 @@ final class Stage03EditorTests: XCTestCase {
 
         // Formatting inserts visible syntax through the gateway as formatting.
         editor.setSelectedRange(NSRange(location: 6, length: 4)) // "beta"
-        EditorCommands.apply(.bold, to: editor, gateway: controller.gateway)
+        controller.hands.perform(.bold)
         XCTAssertEqual(document.sourceBytes, Data("alpha **beta** gamma".utf8))
         XCTAssertEqual(document.session?.lastMutation?.command.origin, .formatting)
 
