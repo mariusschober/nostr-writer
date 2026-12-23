@@ -218,6 +218,7 @@ struct ExportPreviewView: View {
                 .font(.callout).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
         }
         .padding(18).frame(width: 340)
+        .leavesWordsToTheAuthor()
     }
 
     private var warnings: some View {

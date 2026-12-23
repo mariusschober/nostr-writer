@@ -121,5 +121,6 @@ struct EditorInspectorView: View {
             if !model.notice.isEmpty { Text(model.notice).font(.callout).foregroundStyle(.quiet) }
         }
         .formStyle(.grouped).scrollContentBackground(.hidden)
+        .leavesWordsToTheAuthor()
     }
 }

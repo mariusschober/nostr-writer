@@ -2,6 +2,7 @@ import XCTest
 import AVFoundation
 import AppKit
 import Speech
+import SwiftUI
 import WriterFoundation
 
 /// Stage 03 native editor, provenance and assistance checks (M14–M21).
@@ -487,6 +488,122 @@ final class Stage03EditorTests: XCTestCase {
         gateway.inputPolicy.allowsExternalInsertion = true
         controller.editor.paste(nil)
         XCTAssertEqual(document.sourceBytes, Data("keep meEXTERNAL".utf8))
+    }
+
+    // MARK: - Whose words these are
+
+    private func origin(of document: WriterDocument) -> EditOrigin? { document.session?.lastMutation?.command.origin }
+    private func isOwnCopy(_ origin: EditOrigin?) -> Bool { if case .internalCopy = origin { true } else { false } }
+    private func isOwnMove(_ origin: EditOrigin?) -> Bool { if case .internalMove = origin { true } else { false } }
+
+    func testOwnWordsStayOwnHoweverOftenAndWhereverTheyArePasted() throws {
+        let (first, controller) = try makeController("Mine. ")
+        let (second, other) = try makeController("")
+        defer { first.close(); second.close() }
+        let editor = controller.editor
+        editor.selectAll(nil); editor.copy(nil)
+        XCTAssertNotNil(NSPasteboard.general.data(forType: MarkdownTextView.ancestryPasteboardType))
+        editor.setSelectedRange(NSRange(location: 6, length: 0))
+        editor.paste(nil)
+        XCTAssertTrue(isOwnCopy(origin(of: first)))
+        editor.paste(nil)
+        XCTAssertTrue(isOwnCopy(origin(of: first)), "a second time")
+        other.editor.paste(nil)
+        XCTAssertTrue(isOwnCopy(origin(of: second)), "in another text")
+        other.editor.pasteAsPlainText(nil)
+        XCTAssertTrue(isOwnCopy(origin(of: second)), "as plain text")
+        XCTAssertEqual(first.sourceBytes, Data("Mine. Mine. Mine. ".utf8))
+        XCTAssertEqual(second.sourceBytes, Data("Mine. Mine. ".utf8))
+
+        editor.selectAll(nil); editor.cut(nil)
+        XCTAssertEqual(origin(of: first), .cut)
+        other.editor.paste(nil)
+        XCTAssertTrue(isOwnMove(origin(of: second)))
+        other.editor.paste(nil)
+        XCTAssertTrue(isOwnCopy(origin(of: second)), "moved once, then copied")
+
+        // The same words, but copied elsewhere in between.
+        editor.insertText("Mine. ", replacementRange: NSRange(location: 0, length: 0))
+        editor.selectAll(nil); editor.copy(nil)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("Mine. ", forType: .string)
+        other.editor.paste(nil)
+        XCTAssertEqual(origin(of: second), .pasteExternal)
+    }
+
+    func testARefusedPasteDoesNotNameTheNextLetter() throws {
+        let (document, controller) = try makeController("")
+        defer { document.close() }
+        let editor = controller.editor
+        editor.delegate = nil
+        NSPasteboard.general.clearContents()
+        editor.paste(nil)
+        XCTAssertEqual(editor.pendingDelivery, .unknown, "nothing to paste")
+        NSPasteboard.general.setString("from elsewhere", forType: .string)
+        editor.isEditable = false
+        editor.paste(nil)
+        XCTAssertEqual(editor.pendingDelivery, .unknown, "not allowed to paste")
+        editor.isEditable = true
+        editor.delegate = controller
+        editor.insertText("a", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(origin(of: document), .directNativeInput)
+        editor.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.unmarkText()
+        editor.insertText("b", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(origin(of: document), .directNativeInput, "typing after a composition ended")
+        controller.gateway.performProgrammatic(origin: .formatting) { }
+        editor.insertText("c", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(origin(of: document), .directNativeInput, "typing after a command that changed nothing")
+    }
+
+    /// Settings, the page and the quick post: nothing predicts, completes or calculates.
+    func testNothingPredictsTheNextWords() throws {
+        func check(_ view: NSTextView, _ name: String) {
+            XCTAssertEqual(view.inlinePredictionType, .no, name)
+            XCTAssertFalse(view.isAutomaticTextCompletionEnabled, name)
+            XCTAssertFalse(view.isAutomaticSpellingCorrectionEnabled, name)
+            if #available(macOS 15.0, *) {
+                XCTAssertEqual(view.mathExpressionCompletionType, .no, name)
+                XCTAssertEqual(view.writingToolsBehavior, .none, name)
+            }
+        }
+        let (document, controller) = try makeController("")
+        defer { document.close() }
+        check(controller.editor, "page")
+
+        struct Fields: View {
+            @State private var note = "", title = ""
+            var body: some View { VStack { TextEditor(text: $note); TextField("Title", text: $title) }.leavesWordsToTheAuthor() }
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Fields())
+        window.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let views = all(try XCTUnwrap(window.contentView))
+        let note = try XCTUnwrap(views.compactMap { $0 as? NSTextView }.first)
+        XCTAssertTrue(window.makeFirstResponder(note))
+        check(note, "note")
+        let title = try XCTUnwrap(views.compactMap { $0 as? NSTextField }.first { $0.isEditable })
+        XCTAssertTrue(window.makeFirstResponder(title))
+        check(try XCTUnwrap(title.currentEditor() as? NSTextView), "title")
+    }
+
+    func testAChangeInSettingsReachesEveryOpenWindow() throws {
+        let (first, one) = try makeController("One")
+        let (second, two) = try makeController("Two")
+        defer { first.close(); second.close() }
+        let before = one.editor.columnWidth
+        WritePreferences.shared.fontChoice = .georgia
+        WritePreferences.shared.fontSize = 24
+        WritePreferences.shared.measure = 60
+        for controller in [one, two] {
+            XCTAssertEqual(controller.editor.font?.familyName, "Georgia")
+            XCTAssertEqual(controller.editor.font?.pointSize, 24)
+            XCTAssertNotEqual(controller.editor.columnWidth, before)
+        }
+        XCTAssertEqual(one.editor.columnWidth, two.editor.columnWidth)
     }
 
     // MARK: - M20/M21: annotations, lineage and consent boundaries

@@ -22,7 +22,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     private let reviewChanges = NSButton(title: "Review Changes", target: nil, action: nil)
     private let history = NSTextField(labelWithString: "Recording off")
     private let headings = NSPopUpButton(frame: .zero, pullsDown: true)
-    private let preferences = WritePreferences()
+    private let preferences = WritePreferences.shared
     private var isChromeHidden = false
     private var beforeFocus: (chromeHidden: Bool, sidebar: Bool, inspector: Bool)?
     private var sidebarBeforeHiding = false
@@ -68,7 +68,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
             NotificationCenter.default.addObserver(self, selector: #selector(nativeUndoCompleted(_:)), name: name, object: writerDocument.undoManager)
         }
         NotificationCenter.default.addObserver(self, selector: #selector(preferencesChanged(_:)),
-                                               name: WritePreferences.didChangeNotification, object: preferences)
+                                               name: WritePreferences.didChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(recordingStateChanged(_:)),
                                                name: WriterDocument.recordingStateDidChange, object: writerDocument)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(systemWillSleep(_:)),
@@ -136,12 +136,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         editor.insertionPointColor = WriterColor.caret
         editor.isContinuousSpellCheckingEnabled = true
         editor.isGrammarCheckingEnabled = true
-        editor.isAutomaticSpellingCorrectionEnabled = false
-        editor.isAutomaticTextReplacementEnabled = false
-        editor.isAutomaticQuoteSubstitutionEnabled = false
-        editor.isAutomaticDashSubstitutionEnabled = false
-        editor.isAutomaticTextCompletionEnabled = false
-        if #available(macOS 15.0, *) { editor.writingToolsBehavior = .none }
+        editor.leaveWordsToTheAuthor()
         editor.usesFindBar = true
         editor.setAccessibilityLabel("Markdown editor")
         editor.setAccessibilityIdentifier("markdown-editor")

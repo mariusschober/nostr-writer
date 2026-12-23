@@ -56,9 +56,8 @@ final class MarkdownTextView: NSTextView {
         onInsetChange?(inset)
     }
     private(set) var pendingDelivery: Delivery = .unknown
-    /// Exact bytes captured by an in-app copy/cut, used to prove an internal
-    /// paste carries a real source payload rather than merely identical text.
-    private var internalClipboard: AncestryToken?
+    /// Counts the causes the gateway took, so a cause nobody took is dropped.
+    private var takenDeliveries = 0
     /// The id of the internal ancestry token validated for the most recent
     /// paste. Nil when the paste did not carry a real in-app source operation.
     private(set) var lastAncestryID: UUID?
@@ -72,7 +71,7 @@ final class MarkdownTextView: NSTextView {
 
     /// Consumes and clears the pending cause, so it cannot be reused twice.
     func consumeDelivery() -> Delivery {
-        defer { pendingDelivery = .unknown; programmaticOrigin = nil; lastAncestryID = nil }
+        defer { forgetDelivery(); takenDeliveries += 1 }
         return pendingDelivery
     }
 
@@ -82,28 +81,38 @@ final class MarkdownTextView: NSTextView {
         programmaticOrigin = origin
     }
 
+    func forgetDelivery() { pendingDelivery = .unknown; programmaticOrigin = nil; lastAncestryID = nil }
+
+    /// Names the cause of what `body` changes, for as long as `body` runs. If it
+    /// changes nothing, the name goes with it and the next letter gets its own.
+    private func delivering<Result>(_ delivery: Delivery, origin: EditOrigin? = nil, ancestry: UUID? = nil,
+                                    _ body: () -> Result) -> Result {
+        let before = (pendingDelivery, programmaticOrigin, lastAncestryID), taken = takenDeliveries
+        (pendingDelivery, programmaticOrigin, lastAncestryID) = (delivery, origin, ancestry)
+        defer { if takenDeliveries == taken { (pendingDelivery, programmaticOrigin, lastAncestryID) = before } }
+        return body()
+    }
+
+    /// A cause already declared by a command wins over plain typing.
+    private func typing(_ body: () -> Void) {
+        if pendingDelivery == .unknown { delivering(.typed, body) } else { body() }
+    }
+
     override func insertText(_ string: Any, replacementRange: NSRange) {
-        if hasMarkedText() || heldComposition {
-            pendingDelivery = .imeCommit
-        } else if pendingDelivery == .unknown {
-            // A pure native insertion at the caret is direct native input. An
-            // existing programmatic cause (formatting, dictation) is preserved.
-            pendingDelivery = .typed
-        }
+        let isCommit = hasMarkedText() || heldComposition
         heldComposition = false
-        super.insertText(string, replacementRange: replacementRange)
+        if isCommit { delivering(.imeCommit) { super.insertText(string, replacementRange: replacementRange) } }
+        else { typing { super.insertText(string, replacementRange: replacementRange) } }
     }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         heldComposition = true
-        pendingDelivery = .imeComposition
-        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        delivering(.imeComposition) { super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange) }
     }
 
     override func unmarkText() {
         heldComposition = false
-        pendingDelivery = .imeCommit
-        super.unmarkText()
+        delivering(.imeCommit) { super.unmarkText() }
     }
 
     override func cancelOperation(_ sender: Any?) {
@@ -113,9 +122,7 @@ final class MarkdownTextView: NSTextView {
 
     /// Accepting a spelling correction is known assistance, not fresh typing.
     override func changeSpelling(_ sender: Any?) {
-        pendingDelivery = .programmatic
-        programmaticOrigin = .knownAssistance(.spelling)
-        super.changeSpelling(sender)
+        delivering(.programmatic, origin: .knownAssistance(.spelling)) { super.changeSpelling(sender) }
     }
 
     /// Replace/Replace All from the native find bar are declared as
@@ -124,28 +131,26 @@ final class MarkdownTextView: NSTextView {
         if let item = sender as? NSValidatedUserInterfaceItem,
            let action = NSTextFinder.Action(rawValue: item.tag),
            action == .replace || action == .replaceAll {
-            pendingDelivery = .programmatic
-            programmaticOrigin = .findReplace
-        }
-        super.performFindPanelAction(sender)
+            delivering(.programmatic, origin: .findReplace) { super.performFindPanelAction(sender) }
+        } else { super.performFindPanelAction(sender) }
     }
 
     /// Return and Tab are typed like any other key, but AppKit does not always
     /// deliver them through `insertText`.
-    override func insertNewline(_ sender: Any?) { noteTyping(); super.insertNewline(sender) }
-    override func insertLineBreak(_ sender: Any?) { noteTyping(); super.insertLineBreak(sender) }
-    override func insertTab(_ sender: Any?) { noteTyping(); super.insertTab(sender) }
-    private func noteTyping() { if pendingDelivery == .unknown { pendingDelivery = .typed } }
+    override func insertNewline(_ sender: Any?) { typing { super.insertNewline(sender) } }
+    override func insertLineBreak(_ sender: Any?) { typing { super.insertLineBreak(sender) } }
+    override func insertTab(_ sender: Any?) { typing { super.insertTab(sender) } }
 
     override func insertCompletion(_ word: String, forPartialWordRange charRange: NSRange, movement: Int, isFinal flag: Bool) {
-        setProgrammaticDelivery(.knownAssistance(.completion))
-        super.insertCompletion(word, forPartialWordRange: charRange, movement: movement, isFinal: flag)
+        delivering(.programmatic, origin: .knownAssistance(.completion)) {
+            super.insertCompletion(word, forPartialWordRange: charRange, movement: movement, isFinal: flag)
+        }
     }
 
     /// Services and Paste as Plain Text arrive here without passing `paste`.
     override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-        if pendingDelivery == .unknown { pendingDelivery = .pasteExternal }
-        return super.readSelection(from: pboard, type: type)
+        guard pendingDelivery == .unknown else { return super.readSelection(from: pboard, type: type) }
+        return delivering(.pasteExternal) { super.readSelection(from: pboard, type: type) }
     }
 
     override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
@@ -164,57 +169,79 @@ final class MarkdownTextView: NSTextView {
 
     override func pasteAsPlainText(_ sender: Any?) {
         guard allowsClipboard else { onRefusedCopy?(); return }
-        super.pasteAsPlainText(sender)
+        pasting { super.pasteAsPlainText(sender) }
     }
 
     override func pasteAsRichText(_ sender: Any?) { pasteAsPlainText(sender) }
 
     override func copy(_ sender: Any?) {
         guard allowsClipboard else { onRefusedCopy?(); return }
-        captureInternalPayload(kind: .internalCopy)
+        let words = selectedWords
         super.copy(sender)
+        OwnClipboard.remember(words, as: .internalCopy)
     }
 
     override func cut(_ sender: Any?) {
         guard allowsClipboard else { onRefusedCopy?(); return }
-        captureInternalPayload(kind: .internalMove)
-        pendingDelivery = .cut
-        super.cut(sender)
+        let words = selectedWords
+        delivering(.cut) { super.cut(sender) }
+        OwnClipboard.remember(words, as: .internalMove)
     }
 
     override func paste(_ sender: Any?) {
         guard allowsClipboard else { onRefusedCopy?(); return }
-        if let token = internalClipboard,
-           let pasted = NSPasteboard.general.string(forType: .string),
-           token.matches(payload: Data(pasted.utf8)) {
-            pendingDelivery = token.originCategory == .internalMove ? .pasteInternalMove : .pasteInternalCopy
-            // Carry the real copy/cut operation identity forward instead of
-            // inventing a fresh one per delivery.
-            lastAncestryID = token.sourceRecordID
-        } else {
-            pendingDelivery = .pasteExternal
-            lastAncestryID = nil
-        }
-        internalClipboard = nil
-        super.paste(sender)
+        pasting { super.paste(sender) }
+    }
+
+    /// Words the author copied or cut in one of their own texts stay their own.
+    private func pasting(_ body: () -> Void) {
+        guard let own = OwnClipboard.current else { return delivering(.pasteExternal, body) }
+        let length = string.utf16.count
+        delivering(own.originCategory == .internalMove ? .pasteInternalMove : .pasteInternalCopy, ancestry: own.sourceRecordID, body)
+        if string.utf16.count != length { OwnClipboard.wasPasted() }
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         // A drop is an observed cause. The private lineage marker only decides
         // whether it also carries real in-document ancestry, never the text.
-        pendingDelivery = .drop
-        return super.performDragOperation(sender)
+        delivering(.drop) { super.performDragOperation(sender) }
     }
 
-    private func captureInternalPayload(kind: EditOriginCategory) {
+    private var selectedWords: Data? {
         let range = selectedRange()
-        guard range.length > 0, let swiftRange = Range(range, in: string) else { return }
-        let payload = Data(string[swiftRange].utf8)
-        let token = AncestryToken(originCategory: kind, sourceRecordID: UUID(),
-                                  payloadDigest: SourceSnapshot.sha256(payload))
-        internalClipboard = token
-        // Advertise the private marker so an in-app drag can be recognised.
-        let pasteboard = NSPasteboard.general
-        pasteboard.setData(Data(token.id.uuidString.utf8), forType: Self.ancestryPasteboardType)
+        guard range.length > 0, let swiftRange = Range(range, in: string) else { return nil }
+        return Data(string[swiftRange].utf8)
+    }
+}
+
+/// What the author last copied or cut in one of their own texts. It counts until
+/// anything else reaches the clipboard, in this app or another.
+@MainActor
+enum OwnClipboard {
+    private static var token: AncestryToken?
+    private static var changeCount = 0
+
+    static func remember(_ words: Data?, as kind: EditOriginCategory) {
+        let board = NSPasteboard.general
+        guard let words, let copied = board.string(forType: .string), Data(copied.utf8) == words else { return }
+        let new = AncestryToken(originCategory: kind, sourceRecordID: UUID(), payloadDigest: SourceSnapshot.sha256(words))
+        // Added after the copy, which clears whatever was there before.
+        board.addTypes([MarkdownTextView.ancestryPasteboardType], owner: nil)
+        board.setData(Data(new.id.uuidString.utf8), forType: MarkdownTextView.ancestryPasteboardType)
+        token = new
+        changeCount = board.changeCount
+    }
+
+    static var current: AncestryToken? {
+        let board = NSPasteboard.general
+        guard let token, board.changeCount == changeCount,
+              let words = board.string(forType: .string), token.matches(payload: Data(words.utf8)) else { return nil }
+        return token
+    }
+
+    /// Cut words move once. Pasted again, they are a copy.
+    static func wasPasted() {
+        guard let old = token, old.originCategory == .internalMove else { return }
+        token = AncestryToken(id: old.id, originCategory: .internalCopy, sourceRecordID: old.sourceRecordID, payloadDigest: old.payloadDigest)
     }
 }

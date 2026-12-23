@@ -51,38 +51,34 @@ private struct SettingsTabs: View {
 }
 
 private struct SettingsView: View {
-    @AppStorage("editorFontChoice") private var fontChoice = EditorFontChoice.mono.rawValue
-    @AppStorage("editorFontSize") private var fontSize = 18.0
-    @AppStorage("editorMeasure") private var measure = 72
-    @AppStorage("editorFocusMode") private var focusMode = EditorFocusMode.off.rawValue
-    @AppStorage("editorTypewriterScrolling") private var typewriter = false
+    @ObservedObject private var preferences = WritePreferences.shared
 
     var body: some View {
         Form {
             Section("Editor") {
-                Picker("Typeface", selection: $fontChoice) {
-                    ForEach(EditorFontChoice.allCases, id: \.rawValue) { choice in
-                        Text(choice.displayName).tag(choice.rawValue)
+                Picker("Typeface", selection: $preferences.fontChoice) {
+                    ForEach(EditorFontChoice.allCases, id: \.self) { choice in
+                        Text(choice.displayName).tag(choice)
                     }
                 }
                 .pickerStyle(.menu)
                 HStack {
                     Text("Size")
-                    Slider(value: $fontSize, in: 13...32, step: 1)
-                    Text("\(Int(fontSize)) pt").monospacedDigit().frame(width: 48, alignment: .trailing)
+                    Slider(value: $preferences.fontSize, in: 13...32, step: 1)
+                    Text("\(Int(preferences.fontSize)) pt").monospacedDigit().frame(width: 48, alignment: .trailing)
                 }
                 HStack {
                     Text("Measure")
-                    Slider(value: Binding(get: { Double(measure) }, set: { measure = Int($0) }), in: 50...100, step: 1)
-                    Text("\(measure) chars").monospacedDigit().frame(width: 72, alignment: .trailing)
+                    Slider(value: Binding(get: { Double(preferences.measure) }, set: { preferences.measure = Int($0) }), in: 50...100, step: 1)
+                    Text("\(preferences.measure) chars").monospacedDigit().frame(width: 72, alignment: .trailing)
                 }
-                Picker("Focus", selection: $focusMode) {
-                    ForEach(EditorFocusMode.allCases, id: \.rawValue) { mode in
-                        Text(mode.displayName).tag(mode.rawValue)
+                Picker("Focus", selection: $preferences.focusMode) {
+                    ForEach(EditorFocusMode.allCases, id: \.self) { mode in
+                        Text(mode.displayName).tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
-                Toggle("Typewriter scrolling", isOn: $typewriter)
+                Toggle("Typewriter scrolling", isOn: $preferences.typewriterScrolling)
                 Text("These change how your text looks here, never the file.")
                     .font(.callout).foregroundStyle(.quiet)
             }

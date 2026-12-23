@@ -60,7 +60,7 @@ final class QuickPostModel: ObservableObject {
     }
 }
 
-private struct QuickPostView: View {
+struct QuickPostView: View {
     @ObservedObject var model: QuickPostModel
     @ObservedObject var center: NostrCenter
     var onPost: () -> Void
@@ -92,6 +92,7 @@ private struct QuickPostView: View {
             .padding(14)
         }
         .frame(minWidth: 380, minHeight: 180)
+        .leavesWordsToTheAuthor()
         .onAppear { focused = true }
         .onChange(of: model.appearance) { focused = true }
     }

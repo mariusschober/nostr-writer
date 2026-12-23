@@ -85,7 +85,7 @@ final class EditorMutationGateway {
     func performProgrammatic(origin: EditOrigin, _ body: () -> Void) {
         declaredOrigin = origin
         editor?.setProgrammaticDelivery(origin)
-        defer { declaredOrigin = nil }
+        defer { declaredOrigin = nil; editor?.forgetDelivery() }
         body()
     }
 

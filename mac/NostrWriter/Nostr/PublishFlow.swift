@@ -180,6 +180,7 @@ private struct PublishReview: View {
             }
         }
         .onAppear { titleFocused = model.metadata.title.isEmpty }
+        .leavesWordsToTheAuthor()
     }
 
     private var subtitle: String {

@@ -37,48 +37,52 @@ enum EditorFocusMode: String, CaseIterable, Sendable {
     }
 }
 
-/// UserDefaults-backed editor preferences with a change notification so the
-/// open window can restyle without touching the document.
+/// The editor preferences of the app. Settings change them and every open window
+/// follows, without touching a document.
 @MainActor
-final class WritePreferences {
+final class WritePreferences: ObservableObject {
+    static let shared = WritePreferences()
     static let didChangeNotification = Notification.Name("WriterWritePreferencesDidChange")
 
-    private let defaults: UserDefaults
+    private let chosenDefaults: UserDefaults?
+    private var defaults: UserDefaults { chosenDefaults ?? ApplicationEnvironment.defaults }
 
-    init(defaults: UserDefaults? = nil) { self.defaults = defaults ?? ApplicationEnvironment.defaults }
+    init(defaults: UserDefaults? = nil) { chosenDefaults = defaults }
 
     var fontChoice: EditorFontChoice {
         get { EditorFontChoice(rawValue: defaults.string(forKey: "editorFontChoice") ?? "") ?? .mono }
-        set { defaults.set(newValue.rawValue, forKey: "editorFontChoice"); notify() }
+        set { set(newValue.rawValue, "editorFontChoice") }
     }
 
     /// Point size, clamped to the contracted 13...32 range.
     var fontSize: Double {
         get { clamped(defaults.object(forKey: "editorFontSize") as? Double ?? 18, 13, 32) }
-        set { defaults.set(clamped(newValue, 13, 32), forKey: "editorFontSize"); notify() }
+        set { set(clamped(newValue, 13, 32), "editorFontSize") }
     }
 
     /// Preferred measure in characters, clamped to the contracted 50...100 range.
     var measure: Int {
         get { Int(clamped(Double(defaults.object(forKey: "editorMeasure") as? Int ?? 72), 50, 100)) }
-        set { defaults.set(Int(clamped(Double(newValue), 50, 100)), forKey: "editorMeasure"); notify() }
+        set { set(Int(clamped(Double(newValue), 50, 100)), "editorMeasure") }
     }
 
     var focusMode: EditorFocusMode {
         get { EditorFocusMode(rawValue: defaults.string(forKey: "editorFocusMode") ?? "") ?? .off }
-        set { defaults.set(newValue.rawValue, forKey: "editorFocusMode"); notify() }
+        set { set(newValue.rawValue, "editorFocusMode") }
     }
 
     var typewriterScrolling: Bool {
         get { defaults.bool(forKey: "editorTypewriterScrolling") }
-        set { defaults.set(newValue, forKey: "editorTypewriterScrolling"); notify() }
+        set { set(newValue, "editorTypewriterScrolling") }
     }
 
     private func clamped(_ value: Double, _ lower: Double, _ upper: Double) -> Double {
         min(max(value, lower), upper)
     }
 
-    private func notify() {
+    private func set(_ value: Any, _ key: String) {
+        objectWillChange.send()
+        defaults.set(value, forKey: key)
         NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
     }
 }
