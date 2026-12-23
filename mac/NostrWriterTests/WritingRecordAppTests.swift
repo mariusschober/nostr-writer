@@ -85,4 +85,40 @@ final class WritingRecordAppTests: XCTestCase {
         try await reopened.flushRecovery(at: .close)
         reopened.close()
     }
+
+    /// What was typed a moment before the window closed, or before the app quit,
+    /// is in the history the next day. Even when the journal had not opened yet.
+    func testTheLastWordsReachTheHistory() async throws {
+        _ = NSApplication.shared
+        for quits in [false, true] {
+            for waits in [false, true] {
+                let folder = root.appending(path: "\(quits)-\(waits)", directoryHint: .isDirectory)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+                let key = SyntheticNativeRecoveryKey()
+                let store = try DocumentStore(configuration: .init(databaseURL: folder.appending(path: "recovery.sqlite")), keyProvider: key)
+                let configuration = DocumentStoreConfiguration(databaseURL: folder.appending(path: "history.sqlite"))
+                let library = RecoveryLibrary(store: store, history: try HistoryJournal(configuration: configuration, keyProvider: key))
+                let document = WriterDocument()
+                document.recoveryLibrary = library
+                document.fileType = "net.daringfireball.markdown"
+                document.consent.choose(.requested)
+                document.makeWindowControllers()
+                await document.awaitRecoveryAttachment()
+                if waits { try await waitUntilObserving(document) }
+                try append("The last", to: document, as: .directNativeInput)
+                try append(" words.", to: document, as: .directNativeInput)
+                let id = try XCTUnwrap(document.sessionSnapshot?.documentID)
+                document.close()
+                if quits { await AppDelegate.finish(library) } else { await HistoryEndings.wait(); await library.closeSharedHistoryJournal() }
+
+                let journal = try HistoryJournal(configuration: configuration, keyProvider: key)
+                let words = try await journal.records(documentID: id).map { String(decoding: $0.record.inserted, as: UTF8.self) }
+                XCTAssertEqual(words, ["The last", " words."], "quits \(quits), waits \(waits)")
+                let gaps = try await journal.gaps(documentID: id), open = try await journal.openEpoch(documentID: id)
+                XCTAssertEqual(gaps.last?.reason, .boundaryClose)
+                XCTAssertNil(open)
+                await journal.close()
+            }
+        }
+    }
 }

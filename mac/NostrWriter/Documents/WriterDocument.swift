@@ -499,25 +499,7 @@ final class WriterDocument: NSDocument {
         focus?.documentClosed(self)
         fileLifecycle.stop()
         interruptionFlush?.cancel(); recovery?.stop(); recoveryAttachment?.cancel()
-        historyAttachment?.cancel()
-        historyFlush?.cancel(); historyFlush = nil
-        pendingHistory.removeAll()
-        if let epoch = historyEpoch, let journal = historyJournal {
-            let documentID = session?.snapshot.documentID
-            let revision = session?.snapshot.revision ?? Revision(0)
-            // End only this document's epoch. The journal is shared across open
-            // documents with an application lifetime; closing it here would
-            // silently stop recording everywhere else.
-            Task {
-                if let documentID {
-                    try? await journal.appendGap(CaptureGap(reason: .boundaryClose, revision: revision,
-                                                            recordedAtEpochSeconds: Date().timeIntervalSince1970),
-                                                 documentID: documentID, epochID: epoch.id)
-                }
-                try? await journal.endEpoch(epoch.id)
-            }
-        }
-        historyEpoch = nil
+        finishHistory()
         NotificationCenter.default.removeObserver(self, name: RecordingConsent.didChangeNotification, object: nil)
         stopFollowingNostr()
         if let id = session?.snapshot.documentID, let library = recoveryLibrary {
@@ -803,6 +785,24 @@ extension WriterDocument {
         }
     }
 
+    /// Writes what still waits, then ends this document's epoch. The journal is
+    /// shared by all open documents and stays open for the others.
+    private func finishHistory() {
+        let attachment = historyAttachment
+        guard attachment != nil || historyEpoch != nil else { return }
+        HistoryEndings.add { [self] in
+            // A document can close before the journal has even opened.
+            await attachment?.value
+            await flushHistoryNow()
+            guard let epoch = historyEpoch, let journal = historyJournal else { return }
+            historyEpoch = nil
+            try? await journal.appendGap(CaptureGap(reason: .boundaryClose, revision: session?.snapshot.revision ?? Revision(0),
+                                                    recordedAtEpochSeconds: Date().timeIntervalSince1970),
+                                         documentID: epoch.documentID, epochID: epoch.id)
+            try? await journal.endEpoch(epoch.id)
+        }
+    }
+
     /// Turns recorded history off, or pauses it. Existing retained history is
     /// preserved; only future detailed records stop. The shared store stays
     /// attached so resume can reopen recording without reopening the file.
@@ -852,7 +852,7 @@ extension WriterDocument {
         pendingHistory.removeAll()
         historyEpoch = nil; recordingState = .off
         let running = historyFlush
-        Task {
+        HistoryEndings.add {
             await running?.value
             try? await journal.append(unwritten)
             try? await journal.endEpoch(epoch.id)

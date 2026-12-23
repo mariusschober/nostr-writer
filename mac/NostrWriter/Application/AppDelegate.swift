@@ -93,16 +93,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func documentsClosed(_ controller: NSDocumentController, didCloseAll: Bool, contextInfo: UnsafeMutableRawPointer?) {
         terminating = false
-        NSApp.reply(toApplicationShouldTerminate: didCloseAll)
+        guard didCloseAll else { NSApp.reply(toApplicationShouldTerminate: false); return }
+        Task {
+            await Self.finish(recoveryLibrary)
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+    }
+
+    /// The last edits reach the writing history before the app ends. Three
+    /// seconds are plenty for that, and a stuck disk must not keep the Mac on.
+    static func finish(_ library: RecoveryLibrary) async {
+        try? await RecoveryDeadline.run(seconds: 3) { await library.closeSharedHistoryJournal() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         focus.endNow()
         Pasteboard.forgetSecret()
-        // The detailed-history journal is application-scoped: only termination
-        // closes it, so closing one document never stops recording in others.
-        let library = recoveryLibrary
-        Task { await library.closeSharedHistoryJournal() }
     }
 
     @objc func openArchive(_ sender: Any?) { ArchiveOpening.openArchive() }

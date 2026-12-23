@@ -4,6 +4,20 @@ import WriterExport
 import WriterFoundation
 import WriterStorage
 
+/// The last words of closed documents on their way into the writing history.
+/// Closing a window never waits for them; quitting does.
+@MainActor
+enum HistoryEndings {
+    private static var running: [UUID: Task<Void, Never>] = [:]
+
+    static func add(_ work: @escaping @MainActor () async -> Void) {
+        let id = UUID()
+        running[id] = Task { await work(); running[id] = nil }
+    }
+
+    static func wait() async { for ending in Array(running.values) { await ending.value } }
+}
+
 /// Application-owned, injected private-store factory. File and key operations
 /// stay on this actor; document windows never wait synchronously for it.
 actor RecoveryLibrary {
@@ -290,6 +304,7 @@ actor RecoveryLibrary {
     /// Individual documents must never close it: the store outlives any one
     /// document and is shared by every open session.
     func closeSharedHistoryJournal() async {
+        await HistoryEndings.wait()
         guard let historyOpening else { return }
         if let journal = try? await historyOpening.value { await journal.close() }
     }
@@ -501,7 +516,7 @@ final class DocumentRecovery {
     }
 }
 
-/// A lifecycle request stops waiting after five seconds. Cancellation does not
+/// A lifecycle request stops waiting after a few seconds. Cancellation does not
 /// roll back a store commit already in progress and never reports it as durable.
 @MainActor
 private final class RecoveryDeadlineState {
@@ -521,7 +536,7 @@ private final class RecoveryDeadlineState {
 
 @MainActor
 enum RecoveryDeadline {
-    static func run(_ operation: @escaping @MainActor () async throws -> Void) async throws {
+    static func run(seconds: Double = 5, _ operation: @escaping @MainActor () async throws -> Void) async throws {
         try await withCheckedThrowingContinuation { continuation in
             let request = RecoveryDeadlineState(continuation)
             request.worker = Task {
@@ -529,7 +544,7 @@ enum RecoveryDeadline {
                 catch { request.finish(.failure(error)) }
             }
             request.timer = Task {
-                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
                 request.finish(.failure(RecoveryKeyError.unavailable("Recovery did not finish in time. Keep this document open or save it to a file.")))
             }
         }
