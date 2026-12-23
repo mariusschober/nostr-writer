@@ -101,42 +101,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     func windowDidBecomeKey(_ notification: Notification) {
         writerDocument.lookForNewerDraft()
         // A window that macOS brings back after a restart never passes `showWindow`.
-        DispatchQueue.main.async { [weak self] in self?.nameToolbarMenu(); self?.askForConsentIfNeeded() }
-    }
-
-    /// AppKit draws the arrow beside Publish itself and leaves it without a
-    /// name, so VoiceOver would only say "menu button".
-    func nameToolbarMenu() {
-        guard !hasNamedToolbarMenu else { return }
-        for part in titleBarParts() {
-            // AppKit makes new parts for every question, so a name only stays
-            // on parts that are kept.
-            guard let cell = part.element as? NSCell, let parts = cell.accessibilityChildren(),
-                  let arrow = parts.lazy.compactMap({ $0 as? any NSAccessibilityProtocol })
-                      .first(where: { $0.accessibilityRole() == .menuButton && ($0.accessibilityLabel() ?? "").isEmpty }) else { continue }
-            arrow.setAccessibilityLabel("More ways to publish")
-            cell.setAccessibilityChildren(parts)
-            hasNamedToolbarMenu = true
-        }
-    }
-    private var hasNamedToolbarMenu = false
-
-    /// What VoiceOver finds in the title bar. Accessibility children can lead
-    /// back to where the search began, so each part is visited once, a few
-    /// steps from its view, and never the page itself.
-    func titleBarParts() -> [(element: Any, role: NSAccessibility.Role?, label: String, depth: Int)] {
-        guard let content = window?.contentView, let frame = content.superview else { return [] }
-        var views = frame.subviews.filter { $0 !== content }, next: [(Any, Int)] = []
-        while let view = views.popLast() { next.append((view, 0)); views += view.subviews }
-        var seen: Set<ObjectIdentifier> = [ObjectIdentifier(content), ObjectIdentifier(frame)]
-        var found: [(element: Any, role: NSAccessibility.Role?, label: String, depth: Int)] = []
-        while let (element, depth) = next.popLast(), found.count < 400 {
-            guard seen.insert(ObjectIdentifier(element as AnyObject)).inserted, !(element is NSWindow),
-                  let part = element as? any NSAccessibilityProtocol else { continue }
-            found.append((element, part.accessibilityRole(), part.accessibilityLabel() ?? "", depth))
-            if depth < 4 { next += (part.accessibilityChildren() ?? []).map { ($0, depth + 1) } }
-        }
-        return found
+        DispatchQueue.main.async { [weak self] in self?.askForConsentIfNeeded() }
     }
 
     func windowDidResignKey(_ notification: Notification) { chrome?.show(); writerDocument.checkpointForInterruption(.interruption) }
@@ -685,12 +650,11 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
             item.view = button
         case "preview": details = ("Preview and Export", "doc.richtext"); item.target = self; item.action = #selector(togglePreview(_:))
         case "publish":
-            let publish = NSMenuToolbarItem(itemIdentifier: identifier)
+            // One button for one act. The rarer ways are in the Publish menu.
+            let publish = item
             publish.title = "Publish"; publish.label = "Publish"; publish.paletteLabel = "Publish"
-            publish.toolTip = "Publish to Nostr"; publish.isBordered = true; publish.showsIndicator = true
+            publish.toolTip = "Publish to Nostr"; publish.isBordered = true
             publish.target = self; publish.action = #selector(publishDocument(_:))
-            publish.menu = AppMenus.publishing()
-            publish.menu.title = "More ways to publish"
             if #available(macOS 26.0, *) { publish.style = .prominent }
             publishItem = publish
             return publish

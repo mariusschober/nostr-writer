@@ -107,7 +107,7 @@ enum AppMenus {
         item(view, "Focus Writing", #selector(WriterWindowController.toggleFocusWriting(_:)), "f", [.command, .shift])
         item(view, "Typewriter Scrolling", #selector(WriterWindowController.toggleTypewriterScrolling(_:)))
         item(view, "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
-        let publish = NSMenuItem(); publish.title = "Publish"; publish.submenu = publishing(withShortcuts: true); bar.addItem(publish)
+        let publish = NSMenuItem(); publish.title = "Publish"; publish.submenu = publishing(); bar.addItem(publish)
         let focus = menu("Focus")
         item(focus, "Time to Write…", #selector(AppDelegate.startFocusSession(_:)), "f", [.command, .option])
         item(focus, "Continue Session", #selector(AppDelegate.continueFocusSession(_:)))
@@ -131,10 +131,10 @@ enum AppMenus {
     }
 
     /// The same commands in the menu bar and beside the Publish button.
-    static func publishing(withShortcuts: Bool = false) -> NSMenu {
+    private static func publishing() -> NSMenu {
         let menu = NSMenu(title: "Publish")
         func item(_ title: String, _ action: Selector, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command) {
-            let value = NSMenuItem(title: title, action: action, keyEquivalent: withShortcuts ? key : "")
+            let value = NSMenuItem(title: title, action: action, keyEquivalent: key)
             value.keyEquivalentModifierMask = modifiers; menu.addItem(value)
         }
         item("Review and Publish…", #selector(WriterWindowController.reviewAndPublish(_:)), "p", [.command, .shift])

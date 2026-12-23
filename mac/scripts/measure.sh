@@ -13,16 +13,7 @@ performance() {
     -only-testing:NostrWriterTests/PerformanceTests "$1"
 }
 # First a watched run, which shows where a pause comes from, then the one that counts.
-sample="$WRITER_MAC_ROOT/.build/pause.txt"; rm -f "$sample"
-TEST_RUNNER_NW_SAMPLE_OUT="$sample" performance test
-if [[ -f "$sample" ]]; then
-  # What the test itself spent at least 20 ms on, without the lines above it.
-  awk '/Call graph/ { on = 1; next } /Total number/ { on = 0 } !on || !NF { next }
-    { line = $0; gsub(/^[ +!:|]*/, ""); depth = length(line) - length($0) }
-    / PerformanceTests\.test/ { top = depth; inside = 1; next }
-    inside && depth <= top { inside = 0 }
-    inside && $1 >= 20 && ++n <= 400 { sub(/ +\[0x.*/, ""); printf "SAMPLE %d %s\n", depth - top, substr($0, 1, 200) }' "$sample"
-fi
+TEST_RUNNER_NW_WATCH=1 performance test
 performance test-without-building
 
 app="$data/Build/Products/Release/NostrWriter.app"

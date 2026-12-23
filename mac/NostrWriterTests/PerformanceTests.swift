@@ -33,19 +33,6 @@ final class PerformanceTests: XCTestCase {
     private let limit = 50.0
     #endif
 
-    /// Records what the program is busy with, to find the reason for a pause.
-    private func sampleThisProcess() throws -> Process? {
-        guard let path = ProcessInfo.processInfo.environment["NW_SAMPLE_OUT"] else { return nil }
-        let process = Process()
-        process.executableURL = URL(filePath: "/usr/bin/sample")
-        process.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "12", "1", "-mayDie", "-file", path]
-        process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
-        try process.run()
-        // It needs some seconds to look around before the first key.
-        Thread.sleep(forTimeInterval: 9)
-        return process
-    }
-
     func testABookOpensAndTypesWithoutWaiting() throws {
         _ = NSApplication.shared
         let words = Self.book.split(whereSeparator: \.isWhitespace).count
@@ -64,13 +51,13 @@ final class PerformanceTests: XCTestCase {
 
         let editor = controller.editor, length = editor.string.utf16.count
         // Watching slows the keys down, so a watched run only tells where time goes.
-        let isWatched = ProcessInfo.processInfo.environment["NW_SAMPLE_OUT"] != nil
+        let isWatched = ProcessInfo.processInfo.environment["NW_WATCH"] != nil
         for (place, position) in [("start", 0), ("middle", length / 2), ("end", length)] {
             let location = (editor.string as NSString).paragraphRange(for: NSRange(location: position, length: 0)).location
             editor.setSelectedRange(NSRange(location: location, length: 0))
             editor.scrollRangeToVisible(editor.selectedRange())
             controller.window?.displayIfNeeded()
-            let sampler = place == "middle" ? try sampleThisProcess() : nil
+            let watcher = isWatched && place == "middle" ? MainThreadWatcher() : nil
             var keys: [Double] = [], parts: [(Double, Double, Double)] = []
             for letter in String(repeating: "writing ", count: 8) {
                 // Everything the keystroke set off, up to the drawn frame.
@@ -85,7 +72,7 @@ final class PerformanceTests: XCTestCase {
             keys.sort()
             let p95 = keys[keys.count * 95 / 100]
             print("PERFORMANCE words=\(words) place=\(place) openMS=\(Int(opening)) keyMedianMS=\(String(format: "%.1f", keys[keys.count / 2])) keyP95MS=\(String(format: "%.1f", p95)) keyMaxMS=\(String(format: "%.1f", keys.last!))")
-            sampler?.waitUntilExit()
+            watcher?.report()
             if !isWatched { XCTAssertLessThanOrEqual(p95, limit, "typing at the \(place)") }
         }
         // Where the time goes, to know what to look at when a number grows.
