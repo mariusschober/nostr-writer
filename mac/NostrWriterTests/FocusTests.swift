@@ -170,7 +170,7 @@ final class FocusTests: XCTestCase {
         editor.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
         editor.insertText("書", replacementRange: NSRange(location: NSNotFound, length: 0))
         editor.insertNewline(nil)
-        XCTAssertEqual(editor.string, "Mine書\n")
+        XCTAssertEqual(editor.string, "Mine書\n\n")
         editor.deleteBackward(nil)
         editor.selectAll(nil); editor.cut(nil)
         XCTAssertEqual(editor.string, "")

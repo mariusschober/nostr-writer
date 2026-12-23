@@ -88,7 +88,8 @@ final class MarkdownTextView: NSTextView {
     func beginUndoStep() {
         breakUndoCoalescing()
         guard let undo = undoManager, undo.groupsByEvent, undo.groupingLevel == 1, !undo.isUndoing, !undo.isRedoing else { return }
-        undo.endUndoGrouping()
+        // The event closes what is open when it ends, but opens only one group by itself.
+        undo.endUndoGrouping(); undo.beginUndoGrouping()
     }
     override func scrollRangeToVisible(_ range: NSRange) { if !isTyping { super.scrollRangeToVisible(range) } }
 

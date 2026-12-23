@@ -83,9 +83,12 @@ final class Stage03EditorTests: XCTestCase {
                 XCTAssertEqual(editor.string, written as String)
                 editor.deleteBackward(nil)
                 XCTAssertEqual(editor.selectedRange(), NSRange(location: place + 6, length: 0))
+                written.deleteCharacters(in: NSRange(location: place + 6, length: 1))
+                // What Return makes here is tested in WriterFoundation. The page and the bytes follow it.
+                let move = try XCTUnwrap(TextMoves(written as String, selection: (place + 6)..<(place + 6)).newParagraph())
+                written.replaceCharacters(in: NSRange(move.range), with: move.replacement)
                 editor.insertNewline(nil)
-                XCTAssertEqual(editor.selectedRange(), NSRange(location: place + 7, length: 0))
-                written.replaceCharacters(in: NSRange(location: place + 6, length: 1), with: "\n")
+                XCTAssertEqual(editor.selectedRange(), NSRange(move.selection))
                 XCTAssertEqual(editor.string, written as String)
                 XCTAssertEqual(document.sourceBytes, Data((written as String).utf8))
             }

@@ -134,7 +134,8 @@ extension PastedText {
         var reader = PageReader()
         reader.read(page, PageReader.Look())
         reader.close()
-        self.init(reader.blocks)
+        // Rather the plain words than a page with some of its words missing.
+        self.init(reader.isTooDeep ? [] : reader.blocks)
     }
 
     /// Only an address somebody can follow later, and nothing that runs.
@@ -150,6 +151,8 @@ private struct PageReader {
     private var runs: [PastedText.Run] = [], kind = PastedText.Kind.words, quotes = 0
     private var lists: [(isNumbered: Bool, next: Int)] = []
     private var depth = 0
+    /// Something lies deeper than anybody writes, and it wasn't read.
+    private(set) var isTooDeep = false
 
     private static let left: Set<String> = ["script", "style", "head", "title", "meta", "link", "img", "picture", "svg", "video", "audio", "canvas", "iframe",
                                             "object", "embed", "table", "form", "input", "button", "select", "textarea", "noscript", "template", "math"]
@@ -164,7 +167,7 @@ private struct PageReader {
     }
 
     mutating func read(_ node: PastedText.Node, _ look: Look) {
-        guard depth < 400 else { return }
+        guard depth < 400 else { isTooDeep = true; return }
         depth += 1; defer { depth -= 1 }
         guard case .element(let rawName, let attributes, let children) = node else {
             guard case .words(let words) = node else { return }

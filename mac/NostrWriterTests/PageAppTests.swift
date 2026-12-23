@@ -291,7 +291,8 @@ final class PageAppTests: XCTestCase {
         let width = "word".size(withAttributes: [.font: try XCTUnwrap(page.editor.font)]).width
         XCTAssertEqual(first.midX, page.editor.columnStart + width, accuracy: 1)
         page.editor.insertNewline(nil)
-        XCTAssertEqual(caret.place.midY - first.midY, 34, accuracy: 1)
+        // A new paragraph: the empty line between is 24 high, a line of words 34.
+        XCTAssertEqual(caret.place.midY - first.midY, 58, accuracy: 1)
         XCTAssertEqual(caret.place.midX, page.editor.columnStart, accuracy: 1)
         page.editor.setSelectedRange(NSRange(location: 0, length: 3))
         XCTAssertFalse(caret.isShown, "a selection has no caret")

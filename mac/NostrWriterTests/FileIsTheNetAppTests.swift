@@ -151,6 +151,8 @@ final class FileIsTheNetAppTests: XCTestCase {
         let isKept = await desk.keepSpare(.init(number: number, path: url.path, savedDigest: SourceSnapshot.sha256(saved)), words: Data("The first one here. The second one. The third one.".utf8))
         XCTAssertTrue(isKept)
         try "The first one. The second one. The third one there.".write(to: url, atomically: false, encoding: .utf8)
+        // Without the app around it, AppKit doesn't know which class opens a text.
+        NSDocumentController.shared.addDocument(try WriterDocument.opening(url, desk: desk))
         await desk.bringBackSpares()
         XCTAssertEqual(text(url), "The first one here. The second one. The third one there.")
         XCTAssertEqual(desk.memory?.spares().count, 0)
@@ -370,7 +372,10 @@ final class FileIsTheNetAppTests: XCTestCase {
         let url = place.appending(path: "Two Macs.md")
         try Data("From here.".utf8).write(to: url)
         let document = try WriterDocument.opening(url, desk: desk), settled = OSAllocatedUnfairLock(initialState: 0), cleared = OSAllocatedUnfairLock(initialState: 0)
-        document.fileLifecycle.cloud = CloudVersions { _ in [PutAside(bytes: Data("From here. From the other Mac.".utf8)) { settled.withLock { $0 += 1 } }] }
+        document.fileLifecycle.cloud = CloudVersions { _ in
+            // A drive no longer offers what is settled.
+            settled.withLock { $0 } > 0 ? [] : [PutAside(bytes: Data("From here. From the other Mac.".utf8)) { settled.withLock { $0 += 1 } }]
+        }
             clear: { _ in cleared.withLock { $0 += 1 } }
         await document.fileLifecycle.takeInPutAside()
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "From here. From the other Mac.")

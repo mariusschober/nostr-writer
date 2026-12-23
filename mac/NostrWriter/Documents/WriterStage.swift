@@ -263,6 +263,14 @@ final class PageScroll: NSScrollView {
     /// that takes room would push the column out of the middle.
     override var scrollerStyle: NSScroller.Style { get { .overlay } set { super.scrollerStyle = .overlay } }
 
+    /// The system lays the find bar above the inset, which is half a page high here.
+    override func tile() {
+        super.tile()
+        guard isFindBarVisible, let findBarView, findBarView.superview === self else { return }
+        let y = isFlipped ? bounds.maxY - findBarView.frame.height : bounds.minY
+        if findBarView.frame.minY != y { findBarView.setFrameOrigin(NSPoint(x: findBarView.frame.minX, y: y)) }
+    }
+
     override func mouseDown(with event: NSEvent) {
         guard let editor = documentView as? NSTextView else { return super.mouseDown(with: event) }
         let isAbove = editor.convert(event.locationInWindow, from: nil).y < 0

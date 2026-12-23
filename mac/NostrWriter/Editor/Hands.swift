@@ -87,10 +87,11 @@ final class Hands {
 
     /// - Returns: whether there was something to do.
     @discardableResult
-    func perform(whole: Bool = false, as origin: EditOrigin? = nil, _ rule: (TextMoves) -> TextMove?) -> Bool {
+    func perform(whole: Bool = false, as origin: EditOrigin? = nil, isOwnStep: Bool = false, _ rule: (TextMoves) -> TextMove?) -> Bool {
         guard !editor.hasMarkedText(), editor.isEditable else { return false }
         let (moves, offset) = moves(for: editor.selectedRange(), whole: whole)
         guard let move = rule(moves) else { return false }
+        if isOwnStep { editor.beginUndoStep() }
         put(move.shifted(by: offset), as: origin)
         return true
     }
@@ -185,8 +186,7 @@ final class Hands {
         case 0x30...0x39: guard before == 0x2018 else { return }
         default: return
         }
-        editor.beginUndoStep()
-        perform { $0.setSign(marks) }
+        perform(isOwnStep: true) { $0.setSign(marks) }
     }
 
     /// The marks of the language the author writes in at this place.
