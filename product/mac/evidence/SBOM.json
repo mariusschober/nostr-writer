@@ -1,0 +1,224 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "Nostr Writer",
+      "bom-ref": "nostr-writer"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "BigInt",
+      "version": "5.7.0",
+      "bom-ref": "BigInt@e07e00fa1fd435143a2dcf8b7eec9a7710b2fdfe",
+      "purl": "pkg:swift/github.com/attaswift/BigInt@5.7.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/attaswift/BigInt.git"
+        }
+      ],
+      "properties": [
+        {
+          "name": "git:revision",
+          "value": "e07e00fa1fd435143a2dcf8b7eec9a7710b2fdfe"
+        },
+        {
+          "name": "purpose",
+          "value": "Exact integer arithmetic"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "CryptoSwift",
+      "version": "1.9.0",
+      "bom-ref": "CryptoSwift@e45a26384239e028ec87fbcc788f513b67e10d8f",
+      "purl": "pkg:swift/github.com/krzyzanowskim/CryptoSwift@1.9.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "zlib"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/krzyzanowskim/CryptoSwift.git"
+        }
+      ],
+      "properties": [
+        {
+          "name": "git:revision",
+          "value": "e45a26384239e028ec87fbcc788f513b67e10d8f"
+        },
+        {
+          "name": "purpose",
+          "value": "NIP44 IETF ChaCha20 primitive"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "KeyboardShortcuts",
+      "version": "3.0.1",
+      "bom-ref": "KeyboardShortcuts@49c3fc04ea827f816df67843bfcc57286b47ff06",
+      "purl": "pkg:swift/github.com/sindresorhus/KeyboardShortcuts@3.0.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/sindresorhus/KeyboardShortcuts.git"
+        }
+      ],
+      "properties": [
+        {
+          "name": "git:revision",
+          "value": "49c3fc04ea827f816df67843bfcc57286b47ff06"
+        },
+        {
+          "name": "purpose",
+          "value": "Opt-in Quick Post shortcut"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "swift-markdown",
+      "version": "0.7.3",
+      "bom-ref": "swift-markdown@7d9a5ce307528578dfa777d505496bd5f544ad94",
+      "purl": "pkg:swift/github.com/swiftlang/swift-markdown@0.7.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0 with Swift exception"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/swiftlang/swift-markdown.git"
+        }
+      ],
+      "properties": [
+        {
+          "name": "git:revision",
+          "value": "7d9a5ce307528578dfa777d505496bd5f544ad94"
+        },
+        {
+          "name": "purpose",
+          "value": "CommonMark parsing"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "swift-cmark",
+      "version": "0.8.0",
+      "bom-ref": "swift-cmark@924936d0427cb25a61169739a7660230bffa6ea6",
+      "purl": "pkg:swift/github.com/swiftlang/swift-cmark@0.8.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD-2-Clause and bundled notices"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/swiftlang/swift-cmark.git"
+        }
+      ],
+      "properties": [
+        {
+          "name": "git:revision",
+          "value": "924936d0427cb25a61169739a7660230bffa6ea6"
+        },
+        {
+          "name": "purpose",
+          "value": "Markdown C parser"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "swift-secp256k1",
+      "version": "0.23.2",
+      "bom-ref": "swift-secp256k1@e70a10e036a55fffea31568f0af92d69b6d449cd",
+      "purl": "pkg:swift/github.com/21-DOT-DEV/swift-secp256k1@0.23.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT with vendored licenses"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/21-DOT-DEV/swift-secp256k1.git"
+        }
+      ],
+      "properties": [
+        {
+          "name": "git:revision",
+          "value": "e70a10e036a55fffea31568f0af92d69b6d449cd"
+        },
+        {
+          "name": "purpose",
+          "value": "Single libsecp256k1/P256K signing and ECDH"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ZIPFoundation",
+      "version": "0.9.20",
+      "bom-ref": "ZIPFoundation@22787ffb59de99e5dc1fbfe80b19c97a904ad48d",
+      "purl": "pkg:swift/github.com/weichsel/ZIPFoundation@0.9.20",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/weichsel/ZIPFoundation.git"
+        }
+      ],
+      "properties": [
+        {
+          "name": "git:revision",
+          "value": "22787ffb59de99e5dc1fbfe80b19c97a904ad48d"
+        },
+        {
+          "name": "purpose",
+          "value": "OOXML and bounded ZIP containers"
+        }
+      ]
+    }
+  ]
+}

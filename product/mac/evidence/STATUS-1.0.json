@@ -1,0 +1,389 @@
+{
+  "date": "2026-12-23",
+  "scope": "application-implementation",
+  "status": "BLOCKED",
+  "note": "Stages 01-02 accepted. Stage 03: M19 waits for real dictation by the owner. Stage 04 is superseded for 1.0: on 2026-12-22 the owner chose an honest writing record in place of the HWP proof; the acceptance rows themselves are unchanged. Stages 05-08 recorded against b52af92. Rows marked BLOCKED need the owner's Mac, Apple account or permission.",
+  "criteria": [
+    {
+      "id": "M01",
+      "stage": "01",
+      "status": "PASS",
+      "evidence": "STAGE-01.json#M01"
+    },
+    {
+      "id": "M02",
+      "stage": "01",
+      "status": "PASS",
+      "evidence": "STAGE-01.json#M02"
+    },
+    {
+      "id": "M03",
+      "stage": "01",
+      "status": "PASS",
+      "evidence": "STAGE-01.json#M03"
+    },
+    {
+      "id": "M04",
+      "stage": "01",
+      "status": "PASS",
+      "evidence": "STAGE-01.json#M04"
+    },
+    {
+      "id": "M05",
+      "stage": "01",
+      "status": "PASS",
+      "evidence": "STAGE-01.json#M05"
+    },
+    {
+      "id": "M06",
+      "stage": "01",
+      "status": "PASS",
+      "evidence": "STAGE-01.json#M06"
+    },
+    {
+      "id": "M07",
+      "stage": "02",
+      "status": "PASS",
+      "evidence": "STAGE-02.json#M07"
+    },
+    {
+      "id": "M08",
+      "stage": "02",
+      "status": "PASS",
+      "evidence": "STAGE-02.json#M08"
+    },
+    {
+      "id": "M09",
+      "stage": "02",
+      "status": "PASS",
+      "evidence": "STAGE-02.json#M09"
+    },
+    {
+      "id": "M10",
+      "stage": "02",
+      "status": "PASS",
+      "evidence": "STAGE-02.json#M10"
+    },
+    {
+      "id": "M11",
+      "stage": "02",
+      "status": "PASS",
+      "evidence": "STAGE-02.json#M11"
+    },
+    {
+      "id": "M12",
+      "stage": "02",
+      "status": "PASS",
+      "evidence": "STAGE-02.json#M12"
+    },
+    {
+      "id": "M13",
+      "stage": "02",
+      "status": "PASS",
+      "evidence": "STAGE-02.json#M13"
+    },
+    {
+      "id": "M14",
+      "stage": "03",
+      "status": "PASS",
+      "evidence": "STAGE-03.json#M14"
+    },
+    {
+      "id": "M15",
+      "stage": "03",
+      "status": "PASS",
+      "evidence": "STAGE-03.json#M15"
+    },
+    {
+      "id": "M16",
+      "stage": "03",
+      "status": "PASS",
+      "evidence": "STAGE-03.json#M16"
+    },
+    {
+      "id": "M17",
+      "stage": "03",
+      "status": "PASS",
+      "evidence": "STAGE-03.json#M17"
+    },
+    {
+      "id": "M18",
+      "stage": "03",
+      "status": "PASS",
+      "evidence": "STAGE-03.json#M18"
+    },
+    {
+      "id": "M19",
+      "stage": "03",
+      "status": "BLOCKED",
+      "evidence": "STAGE-03.json#M19"
+    },
+    {
+      "id": "M20",
+      "stage": "03",
+      "status": "PASS",
+      "evidence": "STAGE-03.json#M20"
+    },
+    {
+      "id": "M21",
+      "stage": "03",
+      "status": "PASS",
+      "evidence": "STAGE-03.json#M21"
+    },
+    {
+      "id": "M22",
+      "stage": "04",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "evidence": "STAGE-04.json#M22"
+    },
+    {
+      "id": "M23",
+      "stage": "04",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "evidence": "STAGE-04.json#M23"
+    },
+    {
+      "id": "M24",
+      "stage": "04",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "evidence": "STAGE-04.json#M24"
+    },
+    {
+      "id": "M25",
+      "stage": "04",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "evidence": "STAGE-04.json#M25"
+    },
+    {
+      "id": "M26",
+      "stage": "04",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "evidence": "STAGE-04.json#M26"
+    },
+    {
+      "id": "M27",
+      "stage": "04",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "evidence": "STAGE-04.json#M27"
+    },
+    {
+      "id": "M28",
+      "stage": "04",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "evidence": "STAGE-04.json#M28"
+    },
+    {
+      "id": "M29",
+      "stage": "04",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "evidence": "STAGE-04.json#M29"
+    },
+    {
+      "id": "M30",
+      "stage": "05",
+      "status": "PASS",
+      "evidence": "STAGE-05.json#M30"
+    },
+    {
+      "id": "M31",
+      "stage": "05",
+      "status": "PASS",
+      "evidence": "STAGE-05.json#M31"
+    },
+    {
+      "id": "M32",
+      "stage": "05",
+      "status": "BLOCKED",
+      "evidence": "STAGE-05.json#M32"
+    },
+    {
+      "id": "M33",
+      "stage": "05",
+      "status": "PASS",
+      "evidence": "STAGE-05.json#M33"
+    },
+    {
+      "id": "M34",
+      "stage": "05",
+      "status": "PASS",
+      "evidence": "STAGE-05.json#M34"
+    },
+    {
+      "id": "M35",
+      "stage": "05",
+      "status": "PASS",
+      "evidence": "STAGE-05.json#M35"
+    },
+    {
+      "id": "M36",
+      "stage": "06",
+      "status": "BLOCKED",
+      "evidence": "STAGE-06.json#M36"
+    },
+    {
+      "id": "M37",
+      "stage": "06",
+      "status": "PASS",
+      "evidence": "STAGE-06.json#M37"
+    },
+    {
+      "id": "M38",
+      "stage": "06",
+      "status": "PASS",
+      "evidence": "STAGE-06.json#M38"
+    },
+    {
+      "id": "M39",
+      "stage": "06",
+      "status": "PASS",
+      "evidence": "STAGE-06.json#M39"
+    },
+    {
+      "id": "M40",
+      "stage": "06",
+      "status": "BLOCKED",
+      "evidence": "STAGE-06.json#M40"
+    },
+    {
+      "id": "M41",
+      "stage": "06",
+      "status": "PASS",
+      "evidence": "STAGE-06.json#M41"
+    },
+    {
+      "id": "M42",
+      "stage": "06",
+      "status": "PASS",
+      "evidence": "STAGE-06.json#M42"
+    },
+    {
+      "id": "M43",
+      "stage": "06",
+      "status": "PASS",
+      "evidence": "STAGE-06.json#M43"
+    },
+    {
+      "id": "M44",
+      "stage": "06",
+      "status": "PASS",
+      "evidence": "STAGE-06.json#M44"
+    },
+    {
+      "id": "M45",
+      "stage": "06",
+      "status": "PASS",
+      "evidence": "STAGE-06.json#M45"
+    },
+    {
+      "id": "M46",
+      "stage": "07",
+      "status": "PASS",
+      "evidence": "STAGE-07.json#M46"
+    },
+    {
+      "id": "M47",
+      "stage": "07",
+      "status": "PASS",
+      "evidence": "STAGE-07.json#M47"
+    },
+    {
+      "id": "M48",
+      "stage": "07",
+      "status": "BLOCKED",
+      "evidence": "STAGE-07.json#M48"
+    },
+    {
+      "id": "M49",
+      "stage": "07",
+      "status": "BLOCKED",
+      "evidence": "STAGE-07.json#M49"
+    },
+    {
+      "id": "M50",
+      "stage": "07",
+      "status": "BLOCKED",
+      "evidence": "STAGE-07.json#M50"
+    },
+    {
+      "id": "M51",
+      "stage": "07",
+      "status": "BLOCKED",
+      "evidence": "STAGE-07.json#M51"
+    },
+    {
+      "id": "M52",
+      "stage": "08",
+      "status": "BLOCKED",
+      "evidence": "STAGE-08.json#M52"
+    },
+    {
+      "id": "M53",
+      "stage": "08",
+      "status": "BLOCKED",
+      "evidence": "STAGE-08.json#M53"
+    },
+    {
+      "id": "M54",
+      "stage": "08",
+      "status": "PASS",
+      "evidence": "STAGE-08.json#M54"
+    },
+    {
+      "id": "M55",
+      "stage": "08",
+      "status": "PASS",
+      "evidence": "STAGE-08.json#M55"
+    },
+    {
+      "id": "M56",
+      "stage": "08",
+      "status": "BLOCKED",
+      "evidence": "STAGE-08.json#M56"
+    },
+    {
+      "id": "M57",
+      "stage": "08",
+      "status": "BLOCKED",
+      "evidence": "STAGE-08.json#M57"
+    },
+    {
+      "id": "M58",
+      "stage": "08",
+      "status": "PASS",
+      "evidence": "STAGE-08.json#M58"
+    },
+    {
+      "id": "M59",
+      "stage": "08",
+      "status": "PASS",
+      "evidence": "STAGE-08.json#M59"
+    },
+    {
+      "id": "M60",
+      "stage": "08",
+      "status": "BLOCKED",
+      "evidence": "STAGE-08.json#M60"
+    }
+  ],
+  "summary_source_commit": "51d0ab6cd3ae67d4504f06d16a935aa50de7b851",
+  "stages": [
+    {
+      "stage": "01",
+      "status": "PASS",
+      "accepted": true,
+      "evidence": "STAGE-01.json"
+    },
+    {
+      "stage": "02",
+      "status": "PASS",
+      "accepted": true,
+      "evidence": "STAGE-02.json"
+    },
+    {
+      "stage": "03",
+      "status": "BLOCKED",
+      "accepted": false,
+      "evidence": "STAGE-03.json"
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+name: Native Mac app
+on:
+  pull_request:
+  push:
+    branches: [main, 'implementation/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push makes the older run of a branch pointless, and Macs are scarce.
+concurrency:
+  group: native-mac-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  # The tests normally run on the owner's Mac (mac/scripts/test.sh and measure.sh).
+  # This hosted run is only started by hand.
+  # A free Mac is not always found in time, so ask again before giving up. The
+  # speed limits are promised for an M1, so the full tests need Apple silicon.
+  first:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    uses: ./.github/workflows/macos-native.yml
+    with:
+      runner: macos-26
+  second:
+    needs: [first]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' }}
+    uses: ./.github/workflows/macos-native.yml
+    with:
+      runner: macos-26
+  third:
+    needs: [first, second]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' }}
+    uses: ./.github/workflows/macos-native.yml
+    with:
+      runner: macos-26
+  fourth:
+    needs: [first, second, third]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' }}
+    uses: ./.github/workflows/macos-native.yml
+    with:
+      runner: macos-26
+  fifth:
+    needs: [first, second, third, fourth]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' }}
+    uses: ./.github/workflows/macos-native.yml
+    with:
+      runner: macos-26
+  sixth:
+    needs: [first, second, third, fourth, fifth]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' && needs.fifth.outputs.started != 'yes' }}
+    uses: ./.github/workflows/macos-native.yml
+    with:
+      runner: macos-26
+  seventh:
+    needs: [first, second, third, fourth, fifth, sixth]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' && needs.fifth.outputs.started != 'yes' && needs.sixth.outputs.started != 'yes' }}
+    uses: ./.github/workflows/macos-native.yml
+    with:
+      runner: macos-26
+  eighth:
+    needs: [first, second, third, fourth, fifth, sixth, seventh]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.first.outputs.started != 'yes' && needs.second.outputs.started != 'yes' && needs.third.outputs.started != 'yes' && needs.fourth.outputs.started != 'yes' && needs.fifth.outputs.started != 'yes' && needs.sixth.outputs.started != 'yes' && needs.seventh.outputs.started != 'yes' }}
+    uses: ./.github/workflows/macos-native.yml
+    with:
+      runner: macos-26
+  older-mac:
+    # The oldest macOS GitHub still offers, on an Intel processor.
+    needs: [first, second, third, fourth, fifth, sixth, seventh, eighth]
+    if: ${{ !cancelled() && contains(needs.*.result, 'success') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: app
+      - run: ditto -x -k NostrWriter.zip App
+      - run: mac/scripts/launch_elsewhere.sh App/NostrWriter.app intel.png
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: older-mac
+          path: intel.png
