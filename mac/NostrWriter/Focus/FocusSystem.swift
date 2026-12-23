@@ -97,7 +97,7 @@ private struct ShieldView: View {
     var body: some View {
         ZStack {
             Color(nsColor: .underPageBackgroundColor)
-            Text("Your writing is on the other display.").font(.system(.title3, design: .serif)).foregroundStyle(.secondary)
+            Text("Your writing is on the other display.").font(.system(.title3, design: .serif)).foregroundStyle(.quiet)
         }
         .ignoresSafeArea()
     }

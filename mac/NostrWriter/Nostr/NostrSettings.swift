@@ -27,7 +27,7 @@ struct NostrSettingsView: View {
                     ForEach(center.identities) { identity in
                         HStack {
                             IdentityLabel(identity: identity)
-                            if identity.id == center.active?.id, center.identities.count > 1 { Text("In use").font(.caption).foregroundStyle(.secondary) }
+                            if identity.id == center.active?.id, center.identities.count > 1 { Text("In use").font(.caption).foregroundStyle(.quiet) }
                             Spacer()
                             Menu {
                                 if identity.id != center.active?.id { Button("Use This Identity") { run { try await center.activate(identity.id) } } }
@@ -84,7 +84,7 @@ struct NostrSettingsView: View {
     private func proposalView(_ proposal: (write: [RelayURL], private: [RelayURL])) -> some View {
         let write = proposal.write.map(\.description).filter { !center.relays.publicRelays.contains($0) }
         let hidden = proposal.private.map(\.description).filter { !center.relays.draftRelays.contains($0) }
-        if write.isEmpty && hidden.isEmpty { Text("Nothing new found.").foregroundStyle(.secondary) }
+        if write.isEmpty && hidden.isEmpty { Text("Nothing new found.").foregroundStyle(.quiet) }
         ForEach(write, id: \.self) { relay in
             LabeledContent(RelayName.short(relay)) { Button("Publish Here") { change { $0.publicRelays.append(relay) } } }
         }

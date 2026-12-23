@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Colours with one job each, made for long reading in both appearances.
 enum WriterColor {
@@ -9,6 +10,9 @@ enum WriterColor {
     /// Markdown's own signs: readable, but behind the words.
     static let sign = dynamic(light: (0.443, 0.424, 0.475), dark: (0.608, 0.592, 0.627))
     static let link = dynamic(light: (0.353, 0.239, 0.702), dark: (0.722, 0.647, 0.996))
+    /// Captions and counts. The system's secondary grey is too faint for small
+    /// type on paper; this stays above 6 to 1 in both appearances.
+    static let quiet = dynamic(light: (0.361, 0.345, 0.392), dark: (0.722, 0.710, 0.741))
     /// Text outside the sentence or paragraph being written.
     static let resting = dynamic(light: (0.443, 0.424, 0.475), dark: (0.541, 0.525, 0.561))
 
@@ -18,6 +22,11 @@ enum WriterColor {
             return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1)
         }
     }
+}
+
+extension ShapeStyle where Self == Color {
+    /// Captions beside or below the words that matter.
+    static var quiet: Color { Color(nsColor: WriterColor.quiet) }
 }
 
 /// Dresses Markdown while it is typed. Only fonts, colours and indents change;

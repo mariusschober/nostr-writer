@@ -80,7 +80,7 @@ final class PrivateDataEraser: NSObject {
         let nostr = NSButton(checkboxWithTitle: "Also delete my Nostr keys and outbox", target: nil, action: nil)
         nostr.toolTip = "Without a backup of the key you can't publish as this identity again."
         let note = NSTextField(wrappingLabelWithString: "Without a backup of your key you lose that identity for good. What you published stays public.")
-        note.font = .systemFont(ofSize: NSFont.smallSystemFontSize); note.textColor = .secondaryLabelColor
+        note.font = .systemFont(ofSize: NSFont.smallSystemFontSize); note.textColor = WriterColor.quiet
         note.preferredMaxLayoutWidth = 230
         let stack = NSStackView(views: [nostr, note])
         stack.orientation = .vertical; stack.alignment = .leading

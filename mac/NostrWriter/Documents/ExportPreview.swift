@@ -172,7 +172,7 @@ struct ExportPreviewView: View {
             .overlay { if model.pages == nil, model.isRendering { ProgressView("Setting the pages…") } }
             Divider()
             HStack(spacing: 12) {
-                Text(status).foregroundStyle(.secondary).accessibilityIdentifier("preview-status")
+                Text(status).foregroundStyle(.quiet).accessibilityIdentifier("preview-status")
                 if model.isRendering {
                     ProgressView().controlSize(.small)
                     Button("Stop") { model.cancel() }.buttonStyle(.link)
@@ -215,7 +215,7 @@ struct ExportPreviewView: View {
             TextField("Author", text: $model.options.author, prompt: Text("Optional"))
             Toggle("Repeat the title on later pages", isOn: $model.options.showsRunningHeader)
             Text("A heading in your text stays where it is. Turn the title off if it says the same.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.callout).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
         }
         .padding(18).frame(width: 340)
     }

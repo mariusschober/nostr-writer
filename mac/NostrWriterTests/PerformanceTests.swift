@@ -47,17 +47,17 @@ final class PerformanceTests: XCTestCase {
             editor.setSelectedRange(NSRange(location: location, length: 0))
             editor.scrollRangeToVisible(editor.selectedRange())
             controller.window?.displayIfNeeded()
-            var keys: [Double] = []
+            var keys: [Double] = [], parts: [(Double, Double, Double)] = []
             for letter in String(repeating: "writing ", count: 8) {
-                keys.append(milliseconds {
-                    editor.insertText(String(letter), replacementRange: NSRange(location: NSNotFound, length: 0))
-                    // Everything the keystroke set off, up to the drawn frame.
-                    RunLoop.main.run(until: Date())
-                    controller.window?.displayIfNeeded()
-                })
+                // Everything the keystroke set off, up to the drawn frame.
+                let insert = milliseconds { editor.insertText(String(letter), replacementRange: NSRange(location: NSNotFound, length: 0)) }
+                let react = milliseconds { RunLoop.main.run(until: Date()) }
+                let draw = milliseconds { controller.window?.displayIfNeeded() }
+                keys.append(insert + react + draw)
+                parts.append((insert, react, draw))
             }
-            let slowest = keys.enumerated().sorted { $0.element > $1.element }.prefix(6).map { "\($0.offset):\(Int($0.element))" }
-            print("PERFORMANCE slowest place=\(place) key:ms \(slowest.joined(separator: " "))")
+            let slowest = keys.enumerated().sorted { $0.element > $1.element }.prefix(6).map { "\($0.offset):\(Int(parts[$0.offset].0))+\(Int(parts[$0.offset].1))+\(Int(parts[$0.offset].2))" }
+            print("PERFORMANCE slowest place=\(place) key:insert+react+draw \(slowest.joined(separator: " "))")
             keys.sort()
             let p95 = keys[keys.count * 95 / 100]
             print("PERFORMANCE words=\(words) place=\(place) openMS=\(Int(opening)) keyMedianMS=\(String(format: "%.1f", keys[keys.count / 2])) keyP95MS=\(String(format: "%.1f", p95)) keyMaxMS=\(String(format: "%.1f", keys.last!))")

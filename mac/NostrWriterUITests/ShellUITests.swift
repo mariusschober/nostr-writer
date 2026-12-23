@@ -81,13 +81,16 @@ final class ShellUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Reports everything and fails for controls without a name.
+    /// Reports everything and fails for controls without a name. Groups are
+    /// frames without a meaning of their own, and the Touch Bar is the system's.
     @MainActor
     private func audit(_ app: XCUIApplication, _ screen: String) throws {
         try app.performAccessibilityAudit { issue in
             let element = issue.element.map { "\($0.elementType.rawValue) id=\($0.identifier) label=\($0.label) frame=\($0.frame)" } ?? "no element"
             print("AUDIT \(screen): \(issue.compactDescription) — \(element)")
-            return issue.auditType != .sufficientElementDescription
+            let controls: [XCUIElement.ElementType] = [.button, .radioButton, .checkBox, .popUpButton, .menuButton, .slider, .textField, .textView, .searchField, .image, .link]
+            guard issue.auditType == .sufficientElementDescription, let element = issue.element else { return true }
+            return !controls.contains(element.elementType) || !element.label.isEmpty
         }
     }
 

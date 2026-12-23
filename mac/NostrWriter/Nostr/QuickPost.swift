@@ -80,8 +80,8 @@ private struct QuickPostView: View {
             if let problem = model.problem { Problem(text: problem).padding(.horizontal, 18).padding(.bottom, 4) }
             HStack {
                 if let identity = center.active, identity.canSign {
-                    IdentityLabel(identity: identity).foregroundStyle(.secondary)
-                    Text("to \(center.relays.publicRelays.count) \(center.relays.publicRelays.count == 1 ? "relay" : "relays")").font(.callout).foregroundStyle(.secondary)
+                    IdentityLabel(identity: identity).foregroundStyle(.quiet)
+                    Text("to \(center.relays.publicRelays.count) \(center.relays.publicRelays.count == 1 ? "relay" : "relays")").font(.callout).foregroundStyle(.quiet)
                 } else { Button("Set Up Your Identity…", action: onSetUp) }
                 Spacer()
                 Button(action: onOpenAsDocument) { Image(systemName: "doc.badge.plus") }

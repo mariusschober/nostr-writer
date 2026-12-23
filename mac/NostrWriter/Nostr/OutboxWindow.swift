@@ -23,7 +23,7 @@ struct OutboxView: View {
                             DeliverySymbol(item: item)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.title.isEmpty ? "Untitled" : item.title).lineLimit(1)
-                                Text(caption(item)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                Text(caption(item)).font(.caption).foregroundStyle(.quiet).lineLimit(2)
                             }
                         }
                         .padding(.vertical, 4)
@@ -35,7 +35,7 @@ struct OutboxView: View {
         .safeAreaInset(edge: .bottom) {
             if center.unreadableCount > 0 {
                 Text("\(center.unreadableCount) saved \(center.unreadableCount == 1 ? "item" : "items") can't be read by this version. Nothing was deleted.")
-                    .font(.caption).foregroundStyle(.secondary).padding(10)
+                    .font(.caption).foregroundStyle(.quiet).padding(10)
             }
         }
         .frame(minWidth: 440, minHeight: 300)

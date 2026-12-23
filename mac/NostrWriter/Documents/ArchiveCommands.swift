@@ -63,12 +63,12 @@ private struct PrivateExportSheet: View {
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.quaternary, in: .rect(cornerRadius: 8))
                 Button("Copy Key") { Pasteboard.copySecret(key) }
                 Text("Keep the key apart from the file. Whoever has both can read everything you wrote and deleted.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
                 Toggle("I have saved the key", isOn: $isSaved)
             } else {
                 Text("This file holds every recorded edit of this text: the words you deleted, the words you added and the times.")
                 Text("It is encrypted with a new key that you receive once. If you lose the key, nobody can open the file. Nostr Writer never uploads it.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
                 if let problem { Text(problem).foregroundStyle(.red) }
             }
             HStack {
@@ -171,7 +171,7 @@ private struct PrivateOpenView: View {
             Text("Paste the key that belongs to “\(name)”.")
             SecureField("Key", text: $key).textFieldStyle(.roundedBorder).labelsHidden().accessibilityLabel("Key")
             Text("The history is then saved as an ordinary ZIP file that anyone with access to it can read.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(.quiet)
             if let problem { Text(problem).foregroundStyle(.red) }
             HStack {
                 Spacer()

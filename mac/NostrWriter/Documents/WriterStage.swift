@@ -26,7 +26,7 @@ final class WritingPage: NSViewController {
         placeholder.textColor = WriterColor.sign
         placeholder.setAccessibilityElement(false)
         strip.orientation = .horizontal; strip.spacing = 14
-        warning.font = .systemFont(ofSize: 11); warning.textColor = .secondaryLabelColor
+        warning.font = .systemFont(ofSize: 11); warning.textColor = WriterColor.quiet
         warning.lineBreakMode = .byTruncatingTail
         warning.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         warning.setAccessibilityIdentifier("recovery-warning")

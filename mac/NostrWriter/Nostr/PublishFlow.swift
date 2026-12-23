@@ -131,7 +131,7 @@ private struct PublishReview: View {
                     .textFieldStyle(.plain).font(.system(.title, design: .serif, weight: .semibold))
                     .lineLimit(1...3).focused($titleFocused)
                     .accessibilityIdentifier("publish-title")
-                Text(subtitle).font(.callout).foregroundStyle(.secondary)
+                Text(subtitle).font(.callout).foregroundStyle(.quiet)
             }
             DisclosureGroup("Summary, topics and cover", isExpanded: $showsDetails) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -148,7 +148,7 @@ private struct PublishReview: View {
                             get: { model.chosenRelays.contains(relay) },
                             set: { if $0 { model.chosenRelays.insert(relay) } else { model.chosenRelays.remove(relay) }; model.publishesDirectly = false }))
                     }
-                    Text("Add or remove relays in Settings.").font(.caption).foregroundStyle(.secondary)
+                    Text("Add or remove relays in Settings.").font(.caption).foregroundStyle(.quiet)
                 }
                 .padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
             } label: {
@@ -163,7 +163,7 @@ private struct PublishReview: View {
             Divider()
             VStack(alignment: .leading, spacing: 12) {
                 Text("Anyone can read what you publish. Relays may keep copies even if you change your mind.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.callout).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
                 Toggle("Skip this step for this article next time", isOn: $model.publishesDirectly)
                 HStack {
                     if let identity = center.active { IdentityLabel(identity: identity) }
@@ -198,7 +198,7 @@ struct DeliveryReport: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(DeliveryText.headline(item)).font(.system(.title2, design: .serif, weight: .semibold))
                             .accessibilityIdentifier("delivery-headline")
-                        Text(DeliveryText.detail(item)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(DeliveryText.detail(item)).font(.callout).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 VStack(spacing: 0) {
@@ -223,7 +223,7 @@ struct DeliveryReport: View {
             }
         } else {
             VStack(spacing: 16) {
-                Text("This is no longer in the outbox.").foregroundStyle(.secondary)
+                Text("This is no longer in the outbox.").foregroundStyle(.quiet)
                 Button("Done", action: onDone).keyboardShortcut(.defaultAction)
             }.frame(maxWidth: .infinity)
         }
@@ -243,7 +243,7 @@ struct DeliveryRow: View {
                 Button("Allow Login") { Task { do { try await center.allowLogin(relay: delivery.relay, retrying: item.id) } catch { NSApp.presentError(error) } } }
                     .controlSize(.small).help("This relay wants to know who is publishing. It will see your public key.")
             }
-            Text(DeliveryText.status(delivery, isCancelled: item.isCancelled)).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            Text(DeliveryText.status(delivery, isCancelled: item.isCancelled)).foregroundStyle(.quiet).multilineTextAlignment(.trailing)
             if delivery.status == .waiting, !item.isSettled { ProgressView().controlSize(.mini) }
         }
         .font(.callout).padding(.vertical, 7)
@@ -256,10 +256,10 @@ struct DeliverySymbol: View {
     var body: some View {
         switch item.state {
         case .delivered: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Published")
-        case .sending: Image(systemName: "paperplane").foregroundStyle(.secondary).accessibilityLabel("Sending")
+        case .sending: Image(systemName: "paperplane").foregroundStyle(.quiet).accessibilityLabel("Sending")
         case .waitingForKey: Image(systemName: "key").foregroundStyle(.orange).accessibilityLabel("Waiting for your key")
         case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Not published")
-        case .cancelled: Image(systemName: "xmark.circle").foregroundStyle(.secondary).accessibilityLabel("Stopped")
+        case .cancelled: Image(systemName: "xmark.circle").foregroundStyle(.quiet).accessibilityLabel("Stopped")
         }
     }
 }

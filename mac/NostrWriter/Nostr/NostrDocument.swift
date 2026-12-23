@@ -248,7 +248,7 @@ struct RemoteDraftsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(draft.metadata.title.isEmpty ? "Untitled" : draft.metadata.title).lineLimit(1)
                             Text("\(Date(timeIntervalSince1970: Double(draft.createdAt)).formatted(date: .abbreviated, time: .shortened)) · \(draft.content.prefix(80))")
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .font(.caption).foregroundStyle(.quiet).lineLimit(1)
                         }
                         Spacer()
                         Button("Open") { open(draft) }
@@ -260,7 +260,7 @@ struct RemoteDraftsView: View {
                 ContentUnavailableView("No drafts on your relays", systemImage: "lock.doc",
                                        description: Text(problem ?? "Turn on “Keep Encrypted Draft on Relays” in a document to continue it on another Mac."))
             }
-            if let notice { Text(notice).font(.caption).foregroundStyle(.secondary).padding(10) }
+            if let notice { Text(notice).font(.caption).foregroundStyle(.quiet).padding(10) }
         }
         .frame(minWidth: 460, minHeight: 300)
         .toolbar { Button { load() } label: { Label("Refresh", systemImage: "arrow.clockwise") }.disabled(isLoading) }

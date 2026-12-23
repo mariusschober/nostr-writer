@@ -92,6 +92,21 @@ final class ShellTests: XCTestCase {
         }
     }
 
+    /// A file from Windows often starts with a mark nobody sees. Typing keeps it.
+    func testTypingKeepsTheInvisibleMarkAtTheStart() throws {
+        let start = "\u{FEFF}Erste Zeile\r\nZweite \u{1F44D}\r\n"
+        let document = WriterDocument()
+        document.consent.choose(.off)
+        try document.read(from: Data(start.utf8), ofType: "net.daringfireball.markdown")
+        document.makeWindowControllers()
+        defer { document.close() }
+        let editor = try XCTUnwrap((document.windowControllers.first as? WriterWindowController)?.editor)
+        editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+        editor.insertText("!", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(document.sourceBytes, Data((start + "!").utf8))
+        XCTAssertEqual(document.sessionSnapshot?.revision, Revision(1))
+    }
+
     func testSessionRejectsStaleAsyncCompletion() throws {
         let old = try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: Data("Old".utf8))
         let session = DocumentSession(snapshot: old)

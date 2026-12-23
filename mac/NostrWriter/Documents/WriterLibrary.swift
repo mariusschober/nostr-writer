@@ -288,7 +288,7 @@ struct WriterLibrarySidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                Image(systemName: "magnifyingglass").foregroundStyle(.quiet).accessibilityHidden(true)
                 TextField("Search documents", text: $model.query).textFieldStyle(.plain)
                     .help("Search recent filenames and current locally stored text. Private writing history is not searched.")
             }
@@ -336,7 +336,7 @@ struct WriterLibrarySidebar: View {
                             ForEach(folder.entries) { entry in
                                 Button { model.openFolderEntry(entry, folderID: folder.id) } label: { Label(entry.relativePath, systemImage: "doc.text") }
                             }
-                            if let notice = folder.notice { Text(notice).font(.caption).foregroundStyle(.secondary) }
+                            if let notice = folder.notice { Text(notice).font(.caption).foregroundStyle(.quiet) }
                         } header: {
                             HStack {
                                 Text(folder.record.title)
@@ -366,12 +366,12 @@ struct WriterLibrarySidebar: View {
                                 Button("Remove Reference") { model.removeRecent(url) }
                             }
                     }
-                    if model.recent.isEmpty { Text("Open a document to add it here.").foregroundStyle(.secondary).font(.callout) }
+                    if model.recent.isEmpty { Text("Open a document to add it here.").foregroundStyle(.quiet).font(.callout) }
                 }
                 if model.recoveryUnavailable {
-                    Text("Recovery unavailable").font(.caption).foregroundStyle(.secondary)
+                    Text("Recovery unavailable").font(.caption).foregroundStyle(.quiet)
                 }
-                if let notice = model.libraryNotice { Text(notice).font(.caption).foregroundStyle(.secondary) }
+                if let notice = model.libraryNotice { Text(notice).font(.caption).foregroundStyle(.quiet) }
             }.listStyle(.sidebar).buttonStyle(.plain)
             HStack {
                 Button { NSDocumentController.shared.newDocument(nil) } label: { Label("New", systemImage: "square.and.pencil") }

@@ -164,7 +164,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         headings.menu?.addItem(header)
         headings.toolTip = "Headings"; headings.setAccessibilityLabel("Headings")
         outlineMenu = headings.menu
-        for label in [wordCount, history] { label.font = .systemFont(ofSize: 11); label.textColor = .secondaryLabelColor }
+        for label in [wordCount, history] { label.font = .systemFont(ofSize: 11); label.textColor = WriterColor.quiet }
         wordCount.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         let space = NSView(); space.setContentHuggingPriority(.init(1), for: .horizontal)
         page.strip.setViews([wordCount, space, reviewDraft, reviewChanges, retryRecovery, history, headings], in: .leading)
@@ -655,6 +655,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
             publish.toolTip = "Publish to Nostr"; publish.isBordered = true; publish.showsIndicator = true
             publish.target = self; publish.action = #selector(publishDocument(_:))
             publish.menu = AppMenus.publishing()
+            publish.menu.title = "More ways to publish"
             if #available(macOS 26.0, *) { publish.style = .prominent }
             publishItem = publish
             return publish

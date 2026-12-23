@@ -41,7 +41,7 @@ private struct SettingsTabs: View {
             PrivacySettings().tabItem { Label("Privacy", systemImage: "hand.raised") }.tag(SettingsWindowController.Tab.privacy)
             Form {
                 Section("Sound") { SoundControls(sound: sound) }
-                Section { Text("Made on this Mac, never downloaded. Silence until you choose one.").font(.callout).foregroundStyle(.secondary) }
+                Section { Text("Made on this Mac, never downloaded. Silence until you choose one.").font(.callout).foregroundStyle(.quiet) }
             }
             .formStyle(.grouped).tabItem { Label("Sound", systemImage: "speaker.wave.2") }.tag(SettingsWindowController.Tab.sound)
             NostrSettingsView(center: nostr).tabItem { Label("Nostr", systemImage: "paperplane") }.tag(SettingsWindowController.Tab.nostr)
@@ -84,7 +84,7 @@ private struct SettingsView: View {
                 .pickerStyle(.segmented)
                 Toggle("Typewriter scrolling", isOn: $typewriter)
                 Text("These change how your text looks here, never the file.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(.quiet)
             }
         }.formStyle(.grouped)
     }
@@ -107,16 +107,16 @@ private struct PrivacySettings: View {
                         NotificationCenter.default.post(name: RecordingConsent.didChangeNotification, object: nil)
                     }))
                 Text("History may include deleted text and timing. It never leaves this Mac unless you export a writing record.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(.quiet)
                 Text("Recording starts from the moment you turn it on. Deleting a document's history leaves the document alone and can't recall a writing record you already exported.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(.quiet)
             }
             Section("Erase") {
                 LabeledContent {
                     Button("Erase Private Data…") { PrivateDataEraser.shared.ask() }.accessibilityIdentifier("erase-private-data")
                 } label: {
                     Text("Recovery copies, writing history, the library list and settings. Your documents stay where they are.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(.quiet)
                 }
             }
         }

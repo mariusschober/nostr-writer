@@ -45,12 +45,12 @@ struct EditorInspectorView: View {
         Form {
             Section("Writing History") {
                 Text(model.recording).font(.headline)
-                Text(model.recordingDetail).font(.caption).foregroundStyle(.secondary)
+                Text(model.recordingDetail).font(.caption).foregroundStyle(.quiet)
                 if !model.summary.isEmpty {
-                    Text(model.summary).font(.caption).foregroundStyle(.secondary)
+                    Text(model.summary).font(.caption).foregroundStyle(.quiet)
                 }
                 if !model.gaps.isEmpty {
-                    Text(model.gaps).font(.caption).foregroundStyle(.secondary)
+                    Text(model.gaps).font(.caption).foregroundStyle(.quiet)
                 }
                 HStack {
                     Button(model.isPaused ? "Resume" : "Pause") { model.onTogglePause?() }.disabled(!model.canPause)
@@ -60,14 +60,14 @@ struct EditorInspectorView: View {
             }
 
             Section("Dictation") {
-                Text(model.dictation).font(.caption).foregroundStyle(.secondary)
+                Text(model.dictation).font(.caption).foregroundStyle(.quiet)
                 Button("Dictate On This Mac") { model.onToggleDictation?() }
             }
 
             Section("Selected Passage") {
                 Text(model.selectedText.isEmpty ? "Select words that are not your own to say where they come from." : model.selectedText)
                     .font(.caption)
-                    .foregroundStyle(model.selectedText.isEmpty ? .secondary : .primary)
+                    .foregroundStyle(model.selectedText.isEmpty ? Color.quiet : .primary)
                     .lineLimit(6)
                 Picker("Category", selection: $model.annotationKind) {
                     Text("Quotation").tag(AnnotationKind.quotation)
@@ -88,13 +88,13 @@ struct EditorInspectorView: View {
 
             Section("Marked Passages") {
                 if model.annotations.isEmpty {
-                    Text("Nothing marked yet.").font(.caption).foregroundStyle(.secondary)
+                    Text("Nothing marked yet.").font(.caption).foregroundStyle(.quiet)
                 } else {
                     ForEach(model.annotations) { row in
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(row.title).font(.caption).bold()
-                                Text(row.detail).font(.caption).foregroundStyle(.secondary)
+                                Text(row.detail).font(.caption).foregroundStyle(.quiet)
                                 if row.isStale {
                                     Text("Needs review: the marked wording changed.")
                                         .font(.caption).foregroundStyle(.orange)
@@ -114,11 +114,11 @@ struct EditorInspectorView: View {
 
             Section("Writing Record") {
                 Text("Shows how this text came about: what was typed, pasted, dictated and revised, and when.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.quiet)
                 Button("Writing Record…") { model.onExportRecord?() }
             }
 
-            if !model.notice.isEmpty { Text(model.notice).font(.callout).foregroundStyle(.secondary) }
+            if !model.notice.isEmpty { Text(model.notice).font(.callout).foregroundStyle(.quiet) }
         }
         .formStyle(.grouped).scrollContentBackground(.hidden)
     }

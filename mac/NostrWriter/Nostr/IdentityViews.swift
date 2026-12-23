@@ -6,7 +6,7 @@ struct IdentityLabel: View {
     let identity: NostrIdentity
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: identity.canSign ? "person.crop.circle.fill" : "eye").foregroundStyle(.secondary)
+            Image(systemName: identity.canSign ? "person.crop.circle.fill" : "eye").foregroundStyle(.quiet)
             Text(identity.label.isEmpty ? Self.short(identity.npub) : identity.label).lineLimit(1)
         }
         .font(.callout).help(identity.npub).accessibilityElement(children: .combine)
@@ -35,7 +35,7 @@ struct IdentitySetup: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(headline).font(.system(.title, design: .serif, weight: .semibold))
-                Text(explanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(explanation).font(.callout).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
             }
             switch choice {
             case .start:
@@ -47,8 +47,8 @@ struct IdentitySetup: View {
                 VStack(alignment: .leading, spacing: 8) {
                     SecureField("nsec1…", text: $text).textFieldStyle(.roundedBorder).focused($fieldFocused)
                         .accessibilityIdentifier("identity-key").onSubmit(save)
-                    if let preview { Text(preview).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
-                    else if !text.isEmpty { Text("This isn't a Nostr key yet.").font(.callout).foregroundStyle(.secondary) }
+                    if let preview { Text(preview).font(.callout).foregroundStyle(.quiet).textSelection(.enabled) }
+                    else if !text.isEmpty { Text("This isn't a Nostr key yet.").font(.callout).foregroundStyle(.quiet) }
                 }
             case .create:
                 VStack(alignment: .leading, spacing: 12) {
@@ -93,7 +93,7 @@ struct IdentitySetup: View {
             VStack(alignment: .leading, spacing: 6) {
                 Image(systemName: symbol).font(.title2).foregroundStyle(.tint)
                 Text(title).font(.headline)
-                Text(detail).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Text(detail).font(.callout).foregroundStyle(.quiet).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             .padding(14).frame(maxWidth: .infinity, minHeight: 116, alignment: .topLeading)
             .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 12)).contentShape(.rect(cornerRadius: 12))

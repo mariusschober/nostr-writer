@@ -42,7 +42,7 @@ struct FocusSetup: View {
                 }
                 if plan.isWordGoal {
                     Text("Counts the words you type from now on, on top of the \(currentWords.formatted()) already here.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(.quiet)
                 }
                 Picker("Clipboard", selection: $plan.clipboard) {
                     if !plan.isWordGoal { Text("Works as usual").tag(ClipboardPolicy.off) }
@@ -58,7 +58,7 @@ struct FocusSetup: View {
             .fixedSize().accessibilityIdentifier("focus-sound")
             if plan.isLocked {
                 Text("The Dock, the menu bar, app switching and your other displays are held back until then. You can always end early: it takes ten seconds. Force Quit and restarting keep working, so this helps your resolve, it doesn't replace it.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.callout).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
             }
             if let problem { Text(problem).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             HStack {
@@ -84,7 +84,7 @@ struct FocusSetup: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 Label(title, systemImage: symbol).font(.headline)
-                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(detail).font(.callout).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading).padding(14).contentShape(.rect)
             .background(isOn ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04), in: .rect(cornerRadius: 12))
@@ -136,7 +136,7 @@ struct FocusBar: View {
             Button("Keep Writing") { center.cancelEnd() }.help("Escape").accessibilityIdentifier("focus-cancel-end")
         case .interrupted:
             Text("Paused while you were away").accessibilityIdentifier("focus-status")
-            Text(remaining).foregroundStyle(.secondary)
+            Text(remaining).foregroundStyle(.quiet)
             Spacer()
             Button("End Session…") { center.requestEnd() }.accessibilityIdentifier("focus-end")
             Button("Continue") { center.resume() }.accessibilityIdentifier("focus-continue")
@@ -148,7 +148,7 @@ struct FocusBar: View {
             Button("End Session") { center.afterGoal(.endSession) }.accessibilityIdentifier("focus-end")
         default:
             Text(remaining).monospacedDigit().accessibilityIdentifier("focus-status")
-            if let notice = center.notice { Text(notice).foregroundStyle(.secondary).transition(.opacity).accessibilityIdentifier("focus-notice") }
+            if let notice = center.notice { Text(notice).foregroundStyle(.quiet).transition(.opacity).accessibilityIdentifier("focus-notice") }
             Spacer()
             Button { showsSound.toggle() } label: { Image(systemName: sound.playing == nil || sound.isMuted ? "speaker.slash" : "speaker.wave.2") }
                 .buttonStyle(.borderless).help("Sound").accessibilityLabel("Sound")
@@ -201,12 +201,12 @@ struct SoundControls: View {
                 .buttonStyle(.plain).accessibilityAddTraits(sound.playing == item ? .isSelected : [])
             }
             HStack {
-                Image(systemName: "speaker").foregroundStyle(.secondary)
+                Image(systemName: "speaker").foregroundStyle(.quiet)
                 Slider(value: $sound.volume, in: 0...1).accessibilityLabel("Volume")
-                Image(systemName: "speaker.wave.3").foregroundStyle(.secondary)
+                Image(systemName: "speaker.wave.3").foregroundStyle(.quiet)
             }
             Toggle("Mute", isOn: $sound.isMuted)
-            if let problem = sound.problem { Text(problem).font(.callout).foregroundStyle(.secondary) }
+            if let problem = sound.problem { Text(problem).font(.callout).foregroundStyle(.quiet) }
         }
         .frame(width: 220)
     }
