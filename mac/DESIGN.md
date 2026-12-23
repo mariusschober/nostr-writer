@@ -1,0 +1,119 @@
+# The design of Nostr Writer
+
+This page says what the app now is. Where it differs from the frozen contracts in [`product/mac`](../product/mac/README.md), this page wins.
+
+1. **The sentence is the unit.** You do not write a page, you write one sentence, and then the next. Ink, light, rhythm, moving, versions, merging and listening all work on sentences.
+2. **Nothing moves but your words.** No window, bar, colour or line moves by itself while someone writes. What must move takes the time given below and stops at the next key.
+3. **Safe before secret.** First a text is never lost, then it is private, then it is in step on every Mac. Nothing that protects a text may wait for a key, a network, a relay, an entitlement or a choice.
+
+The app never writes for anybody. It does not write, complete, predict, correct or score, and it never claims to prove that a human wrote a text. While someone writes there are no red lines, no numbers and no advice.
+
+## What replaces the older rules
+
+| Older rule | Now |
+|---|---|
+| Nothing is saved without ⌘S; recovery is an encrypted copy (DATA, M08) | The file itself is written while one writes. Versions are kept beside it, encrypted. |
+| The first launch asks about recording (UX, M03) | The first launch asks nothing. The writing record is offered where it is used. |
+| Recovery and history need the protected Keychain (SECURITY) | Nothing needs it. Keys lie where the build may put them, and a recovery sheet opens everything. |
+| Both versions of an outside change stay whole, and nothing is merged (M11) | Both stay whole as versions, and the page holds them joined by sentence, with the places marked. |
+| Private drafts are kind 31234 under the author's key (NOSTR, M42, M43) | Texts are kept under a library key. A draft under the author's own key is a choice, for other Nostr apps. |
+| The release needs an application identifier and Keychain groups (M04, M57) | The release needs neither. |
+
+The rows describe the goal of the current work; the [evidence](../product/mac/evidence/INDEX.md) says what is built and tested.
+
+## Three papers
+
+sRGB. *As the Mac* chooses day or night.
+
+| Colour | Use | Day | Lamp | Night |
+|---|---|---|---|---|
+| paper | the page | `#FAF9FB` | `#F7F0E4` | `#15121C` |
+| ink | the words | `#1E1A29` | `#2B211B` | `#EAE7F0` |
+| fresh | the sentence being written | `#403585` | `#6B3A1E` | `#D0C6F7` |
+| quiet | signs of Markdown, captions, footers | `#6B6576` | `#74695B` | `#9C96AB` |
+| rest | text outside the light; deliberately faint, raised to a contrast of 4.5 when the system asks for more contrast | `#A29DAD` | `#B0A595` | `#5E586D` |
+| line | hairlines, traffic lights while writing | `#E5E2EA` | `#E6DCCB` | `#2B2638` |
+| raise | surfaces above the page | `#FFFFFF` | `#FDF8EE` | `#1F1B29` |
+| ember | small text that needs attention | `#C9431C` | `#B93E17` | `#FF935C` |
+| caret | the caret, the underline of a chosen word | `#E4572E` | `#DD5128` | `#FF8A4F` |
+| violet | links | `#5A3DB3` | `#6A3F9E` | `#B8A5FE` |
+| second | text from elsewhere, insertions | `#1F6F7A` | `#2B6A5E` | `#7CC7CF` |
+| mark | tint behind a sentence that is meant | `#ECE7F8` | `#EFE3CF` | `#2A2342` |
+| select | selection | `#DCD4F4` | `#E9D8BC` | `#3A3160` |
+
+With *Increase contrast*, `rest` rises to at least 4.5 : 1 and hairlines to 3 : 1.
+
+## Type
+
+Sizes are points in a window of 1240 × 800.
+
+| Use | Face | Size and line |
+|---|---|---|
+| Writing | Recursive, a little casual (`MONO` 0, `CASL` .35), weight 390, at Night 370; bold 680 | 20 on 34, 68 characters, so 680 wide |
+| First heading | Recursive, 640 | 27 on 38 |
+| Second heading | Recursive, 680 | 20 on 34 |
+| Further headings | Recursive, 560 | 20 on 34 |
+| Code | Recursive, `MONO` 1 | 20 on 34 |
+| Typewriter | Courier Prime | 23 where Recursive is 20 |
+| Book | Literata | 21.5 where Recursive is 20 |
+| System Mono | the system's | 19 where Recursive is 20 |
+| Reading view | Newsreader | title 56 on 60, body 21 on 33, headings 27 on 36 |
+| The app itself | the system's | 13 on 19, footer 12.5 |
+
+Size 14 to 32, measure 50 to 90 characters. All weights of Recursive are equally wide, so nothing shifts when a word becomes bold.
+
+## Motion
+
+One ease-out for all. The next key ends any movement. With *Reduce Motion* every time is zero.
+
+| What | Milliseconds |
+|---|---|
+| A letter appears | 0 |
+| The caret after a jump | 90 |
+| The bar comes back | 120 |
+| The writing line moves up | 160 |
+| The light goes to another sentence | 180 |
+| The drawer | 200 |
+| From one place to another | 220 |
+| The bar leaves | 400 |
+| The keyhole opens | 700 |
+| Ink dries | 900 |
+
+The caret is 2.5 wide and breathes in 3.4 seconds, six times, then it stands still.
+
+## Keys
+
+| Anywhere | |
+|---|---|
+| ⌘1 ⌘2 ⌘3 | Write, Revise, Publish |
+| ⌘O | Open anything, do anything |
+| ⌘N | New text |
+| ⌃⌘S | Your texts, in the margin |
+| ⌘, | How the page looks |
+| ⌘F ⌘G ⌥⌘F | Find, next, replace |
+| ⌃⌘F | Full screen |
+| ⇧⌘F | Begin or end a session |
+| ⇧⌘N | Say one sentence |
+
+| With the sentence | |
+|---|---|
+| ⌃⌘→ ⌃⌘← | Move it on or back |
+| ⌃⌘↓ ⌃⌘↑ | Move the paragraph |
+| ⇧⌘↩ | Select it, then more |
+| ⌥⌘↑ ⌥⌘↓ | Its earlier versions |
+| ⌥⌘X | Set it aside |
+| ⌥⌘L | Listen from here |
+| ⌘D | Light on the sentence |
+| ⌥⌘T | Writing line stays in place |
+
+| With the words | |
+|---|---|
+| ⌘B ⌘I | Bold, italic, and off again |
+| ⌘K | Link |
+| ⌃⌘1 ⌃⌘2 ⌃⌘3 | Heading, ⌃⌘0 for none |
+| ⇥ ⇧⇥ | List item in and out |
+| ⌥⌘B | Quotation on and off |
+| ⌘/ | Hide from readers |
+| ⇧⌘V | Paste the bare words |
+| ⌥⌘V | Paste as a quotation |
+| ⌘+ ⌘− ⌘0 | Larger, smaller, as set |

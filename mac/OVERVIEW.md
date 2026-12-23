@@ -24,4 +24,4 @@ Open `NostrWriter.xcodeproj` with the shared NostrWriter scheme. The project fil
 
 `scripts/check.sh` checks the frozen inputs, `scripts/build.sh` builds, `scripts/test.sh` runs every test and `scripts/release.sh` signs, notarizes and packages a release with the owner's own Apple account. See the [development guide](DEVELOPMENT.md).
 
-The [product contracts](../product/mac/README.md) say what the app has to do and the [evidence](../product/mac/evidence/INDEX.md) says what has been observed.
+[DESIGN.md](DESIGN.md) says how the app looks, moves and behaves. The [product contracts](../product/mac/README.md) say what the app has to do and the [evidence](../product/mac/evidence/INDEX.md) says what has been observed.
