@@ -19,7 +19,7 @@
     "also": "Linux x86_64, Swift 6.3.3, for the packages without AppKit"
   },
   "checks": {
-    "sanitizers": "PASS: address and thread, WriterFoundation, WriterExport and WriterNostr on Linux, WriterStorage on the Mac",
+    "sanitizers": "No memory error and no race in all four packages on the Mac. WriterFoundation under thread: 155 tests, 1 failure (speed limit of testAnEditInABookIsQuick, 58 ms instead of 50 ms); all other runs 0 failures",
     "WriterFoundation": "155 tests, 0 failures",
     "WriterStorage": "127 tests, 0 failures, 1 skipped (needs a second volume)",
     "WriterExport": "31 tests, 0 failures",
@@ -49,7 +49,7 @@
     {
       "id": "M54",
       "status": "PASS",
-      "reason": "The optimized app opens 101,192 words in 0.75 s (limit 3 s). 95% of keys are drawn within 27 ms at the start, 15 ms in the middle and 15 ms at the end (limit 50 ms), measured while other programs kept the Mac busy. One key took 206 ms; it did not come back in a second run. Idle use is 0.07% of one core over 60 s (limit 1%), with 112 MB of memory, measured on a second copy of the same release build under its own bundle identifier.",
+      "reason": "Commit c4615c4, optimized build, quiet Mac: 101,192 words open in 0.55 s (limit 3 s). 95% of keys are drawn within 10 ms at the start, 9 ms in the middle and 8 ms at the end (limit 50 ms). The very first key at the start takes 64 ms. With six cores kept busy by another program, commit b52af92 stayed within 0.75 s and 28 ms, with one key of 206 ms that did not come back in three more runs. Idle use on b52af92 is 0.07% of one core over 60 s (limit 1%), with 112 MB of memory, measured on a second copy of the same release build under its own bundle identifier.",
       "observed_artifacts": [
         "testABookOpensAndTypesWithoutWaiting",
         "mac/scripts/measure.sh"
@@ -59,7 +59,7 @@
     {
       "id": "M55",
       "status": "PASS",
-      "reason": "Thread and Address Sanitizer pass for the storage package on the Mac and for the text, export and Nostr packages on Linux. Damaged Markdown, archives, events, links, ciphertexts and signed records are fed to every importer in each test run. Three serious defects were found and fixed: typing inside a text moved the caret to the end of the paragraph, a damaged archive could stop the app, and Apple's Markdown library read past its own memory for odd footnote signs. No known problem loses text, leaks a key or claims a proof.",
+      "reason": "Address Sanitizer passes for all four packages on the Mac, and Thread Sanitizer finds no race in any of them. One speed test of the text package, `testAnEditInABookIsQuick`, misses its 50 ms limit under Thread Sanitizer (58 ms); it takes 7 ms in a normal debug build. Damaged Markdown, archives, events, links, ciphertexts and signed records are fed to every importer in each test run. Three serious defects were found and fixed: typing inside a text moved the caret to the end of the paragraph, a damaged archive could stop the app, and Apple's Markdown library read past its own memory for odd footnote signs. No known problem loses text, leaks a key or claims a proof.",
       "observed_artifacts": [
         "testTheCaretStaysWhereTheAuthorWrites",
         "testDamagedArchivesNeverOpenAsSomethingElse",
