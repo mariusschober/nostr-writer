@@ -96,6 +96,12 @@ final class Hands {
         return true
     }
 
+    /// A move that was worked out for the whole text.
+    func make(_ move: TextMove, as origin: EditOrigin? = nil) {
+        guard !editor.hasMarkedText(), editor.isEditable, move.range.upperBound <= page.length else { return }
+        put(move, as: origin)
+    }
+
     private func put(_ move: TextMove, as origin: EditOrigin?) {
         guard let storage = editor.textStorage else { return }
         let range = NSRange(move.range), selection = NSRange(move.selection), caret = editor.selectedRange().location
@@ -214,6 +220,12 @@ final class Hands {
     var hole: NSRange {
         let (moves, offset) = moves(for: editor.selectedRange()), hole = moves.hole(moves.selection)
         return NSRange(location: hole.lowerBound + offset, length: hole.count)
+    }
+
+    /// The same for a passage that isn't selected.
+    func hole(of range: NSRange) -> Range<Int> {
+        let (moves, offset) = moves(for: range), hole = moves.hole(moves.selection)
+        return (hole.lowerBound + offset)..<(hole.upperBound + offset)
     }
 
     // MARK: Clicking

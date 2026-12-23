@@ -39,6 +39,12 @@ final class MarkdownTextView: NSTextView {
     /// Off while a session keeps text from outside away.
     var allowsServices = true
     var onRefusedCopy: (() -> Void)?
+    /// Asked first about every key while one reads over the text. True if it was meant for something else.
+    var onKey: ((NSEvent) -> Bool)?
+    /// Asked about a click, with its place in the view.
+    var onClick: ((NSPoint, NSEvent) -> Bool)?
+    /// The marks of words that are being copied.
+    var carry: ((NSRange) -> SourceMarks.Carried?)?
     /// What the keys do beyond their letter.
     var hands: Hands?
     /// Whether a paragraph lies in a block of code.
@@ -149,6 +155,11 @@ final class MarkdownTextView: NSTextView {
         if pendingDelivery == .unknown { delivering(.typed, body) } else { body() }
     }
 
+    override func keyDown(with event: NSEvent) {
+        if !hasMarkedText(), onKey?(event) == true { return }
+        super.keyDown(with: event)
+    }
+
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let isCommit = hasMarkedText() || heldComposition
         heldComposition = false
@@ -244,6 +255,7 @@ final class MarkdownTextView: NSTextView {
 
     /// Three clicks take the sentence, four the paragraph, and dragging goes on like that.
     override func mouseDown(with event: NSEvent) {
+        if onClick?(convert(event.locationInWindow, from: nil), event) == true { return }
         guard let hands, event.clickCount >= 3, !hasMarkedText(), event.modifierFlags.isDisjoint(with: [.shift, .command, .control, .option]) else { return super.mouseDown(with: event) }
         let unit: TextMoves.Unit = event.clickCount == 3 ? .sentence : .paragraph
         func place(_ event: NSEvent) -> Int { characterIndexForInsertion(at: convert(event.locationInWindow, from: nil)) }
@@ -291,22 +303,23 @@ final class MarkdownTextView: NSTextView {
 
     override func copy(_ sender: Any?) {
         guard allowsClipboard else { onRefusedCopy?(); return }
-        let words = selectedWords
+        let words = selectedWords, carried = carry?(selectedRange())
         super.copy(sender)
-        OwnClipboard.remember(words, as: .internalCopy)
+        OwnClipboard.remember(words, as: .internalCopy, carried)
     }
 
     override func cut(_ sender: Any?) {
         guard allowsClipboard else { onRefusedCopy?(); return }
         let words = selectedWords
         guard words != nil else { return }
+        let carried = carry?(selectedRange())
         super.copy(sender)
         let hole = hands?.hole ?? selectedRange()
         breakUndoCoalescing()
         delivering(.cut) { super.insertText("", replacementRange: hole) }
         undoManager?.setActionName("Cut")
         breakUndoCoalescing()
-        OwnClipboard.remember(words, as: .internalMove)
+        OwnClipboard.remember(words, as: .internalMove, carried)
     }
 
     override func paste(_ sender: Any?) {
@@ -372,15 +385,17 @@ final class MarkdownTextView: NSTextView {
 enum OwnClipboard {
     private static var token: AncestryToken?
     private static var changeCount = 0
+    /// Where the words came from, for the text they are put into.
+    private(set) static var carried: SourceMarks.Carried?
 
-    static func remember(_ words: Data?, as kind: EditOriginCategory) {
+    static func remember(_ words: Data?, as kind: EditOriginCategory, _ marks: SourceMarks.Carried? = nil) {
         let board = NSPasteboard.general
         guard let words, let copied = board.string(forType: .string), Data(copied.utf8) == words else { return }
         let new = AncestryToken(originCategory: kind, sourceRecordID: UUID(), payloadDigest: SourceSnapshot.sha256(words))
         // Added after the copy, which clears whatever was there before.
         board.addTypes([MarkdownTextView.ancestryPasteboardType], owner: nil)
         board.setData(Data(new.id.uuidString.utf8), forType: MarkdownTextView.ancestryPasteboardType)
-        token = new
+        token = new; carried = marks
         changeCount = board.changeCount
     }
 

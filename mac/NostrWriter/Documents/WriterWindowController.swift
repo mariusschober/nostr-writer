@@ -13,7 +13,12 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     let frame = WriterFrame()
     private let preferences = WritePreferences.shared
     private var chrome: QuietChrome?
-    private let sources = SourcePanel()
+    var revise: ReviseController?
+    let reader = Reader()
+    var pastCard: SentencePastCard?
+    var asideList: AsideList?
+    var asideStays = false
+    var ownWords: OwnWords?
     private let held = HeldKey()
     private(set) var preview: ExportPreviewController?
     private var nostrPresenter: NostrPresenter?
@@ -53,6 +58,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         chrome = QuietChrome(window: window, around: frame.around, circles: frame.circles)
         frame.onMouseMove = { [weak self] in self?.mouseMoved(to: $0) }
         frame.onRoomChange = { [weak self] in self?.roomChanged() }
+        frame.lenses.onChoice = { [weak self] in self?.revise?.show($0) }
         frame.places.onChoice = { [weak self] in self?.go(to: $0) }
         frame.name.onRename = { [weak self] in self?.renameText(nil) }
         held.onHold = { [weak self] in self?.showKeys() }
@@ -77,10 +83,14 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         page.onSelection = { [weak self] in self?.selectionChanged() }
         page.onStatus = { [weak self] in self?.statusChanged() }
         page.onEscape = { [weak self] in self?.escape() ?? false }
+        page.onEdit = { [weak self] in self?.textEdited($0) }
+        page.onPageMoved = { [weak self] in self?.revise?.pageMoved() }
+        page.onSources = { [weak self] in if self?.revise?.lens == .sources { self?.revise?.textChanged() } }
+        page.onAside = { [weak self] in self?.asideList?.write() }
+        page.onSetAside = { [weak self] in if self?.asideList == nil { self?.showAside(stays: false) } }
         frame.show(page)
         page.applyPreferences()
         window?.initialFirstResponder = page.editor
-        sources.use(page)
         arrive(at: writerDocument.place)
         page.refreshStatus()
     }
@@ -115,10 +125,10 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     private func change(to new: WriterDocument) {
         guard let next = new.openPage() else { return }
         let old = writerDocument
-        closeOpener(); closePreview()
+        closeOpener(); closePreview(); closePast(); leaveOwnWords(); closeAside(); reader.stop(); endRevise()
         counting?.cancel()
         page.dictation.stop()
-        page.onTyping = nil; page.onChange = nil; page.onSelection = nil; page.onStatus = nil; page.onEscape = nil
+        page.onTyping = nil; page.onChange = nil; page.onSelection = nil; page.onStatus = nil; page.onEscape = nil; page.onEdit = nil; page.onPageMoved = nil; page.onSources = nil; page.onAside = nil; page.onSetAside = nil
         old.removeWindowController(self)
         writerDocument = new
         page = next
@@ -196,7 +206,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     }
 
     func windowWillClose(_ notification: Notification) {
-        held.rest(); sources.close(); counting?.cancel(); resting?.cancel()
+        held.rest(); reader.stop(); endRevise(); counting?.cancel(); resting?.cancel()
         closePreview()
         NotificationCenter.default.removeObserver(self)
     }
@@ -235,6 +245,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     // MARK: - What the page says
 
     private func typed() {
+        if asideList != nil, !asideStays { closeAside() }
         chrome?.typing()
         // Over a narrow page, the next key wants the page back.
         if frame.isNarrow, frame.isShown(.drawer) { closeDrawer() }
@@ -243,12 +254,13 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     private func textChanged() {
         count()
+        revise?.textChanged()
         preview?.model.sourceChanged(to: writerDocument.sessionSnapshot)
     }
 
     private func selectionChanged() {
         count()
-        sources.selectionChanged()
+        revise?.selectionChanged()
     }
 
     private func statusChanged() {
@@ -256,7 +268,6 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         if writerDocument.notice?.isProblem == true { chrome?.show() }
         if !frame.name.isHidden { frame.name.show(shownTitle, writerDocument.fileURL) }
         if !showsSettings { showMargin() }
-        sources.refresh()
         preview?.model.sourceChanged(to: writerDocument.sessionSnapshot)
     }
 
@@ -266,6 +277,9 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         switch writerDocument.place {
         case .write:
             guard selection.length > 0, NSMaxRange(selection) <= text.length else { frame.say(""); return }
+            frame.say("\(text.words(in: selection).formatted()) of \(Self.words(text.words))")
+        case .revise where revise != nil:
+            guard selection.length > 0, NSMaxRange(selection) <= text.length else { if let said { frame.say(said) }; return }
             frame.say("\(text.words(in: selection).formatted()) of \(Self.words(text.words))")
         case .revise:
             counting?.cancel()
@@ -280,13 +294,25 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         }
     }
 
+    /// What the lens says, at the foot of the window.
+    func say(_ words: String) { said = words; count() }
+
+    private func textEdited(_ span: EditSpan) {
+        revise?.textEdited(span)
+        if let ownWords, !ownWords.edited(span) { DispatchQueue.main.async { [weak self] in self?.leaveOwnWords() } }
+    }
+
     private static func words(_ count: Int) -> String { "\(count.formatted()) \(count == 1 ? "word" : "words")" }
 
     /// Closes what lies over or beside the page, the last thing first.
     private func escape() -> Bool {
         if opener != nil { closeOpener(); return true }
+        if reader.isReading { reader.cancel(); return true }
+        if asideList != nil { closeAside(); return true }
         if showsSettings { showsSettings = false; showMargin(); return true }
         if frame.isShown(.drawer) { closeDrawer(); return true }
+        if ownWords != nil { leaveOwnWords(); return true }
+        if revise?.escape() == true { return true }
         guard let focus, focus.isRunning(in: writerDocument) else { return false }
         if focus.state.phase == .exiting { focus.cancelEnd() } else if focus.isLocked { focus.explain(.close) } else { focus.requestEnd() }
         return true
@@ -295,7 +321,11 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     // MARK: - Three places
 
     @objc func showWrite(_ sender: Any?) { go(to: .write) }
-    @objc func showRevise(_ sender: Any?) { go(to: .revise) }
+    /// Pressed again, it takes the next lens.
+    @objc func showRevise(_ sender: Any?) {
+        guard writerDocument.place == .revise, let revise else { go(to: .revise); return }
+        revise.show(revise.lens.next)
+    }
     @objc func showPublish(_ sender: Any?) { go(to: .publish) }
 
     func go(to place: WriterPlace) {
@@ -307,8 +337,12 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     private func arrive(at place: WriterPlace) {
         frame.places.show(place)
+        reader.stop(); closePast()
+        if place != .revise { said = nil; endRevise() }
+        if place != .write { leaveOwnWords() }
         chrome?.isHeld = place != .write
         if place == .publish { showPreview() } else { closePreview(); window?.makeFirstResponder(page.editor) }
+        if place == .revise { closeAside(); beginRevise() }
         count()
     }
 
@@ -362,7 +396,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         showMargin()
     }
 
-    private func showMargin() {
+    func showMargin() {
         let isRaised = frame.isNarrow
         if showsSettings {
             frame.set(.margin, NSHostingView.laid(InMargin(isRaised: isRaised) { PageSettings { [weak self] in
@@ -371,11 +405,13 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
             } }))
             return
         }
-        let notes = frame.isBare ? [] : notes
+        if let asideList { shownNotes = []; asideList.isRaised = isRaised; frame.set(.margin, asideList); frame.view.needsLayout = true; return }
+        let notes = frame.isBare ? [ownWordsNote].compactMap { $0 } : notes
         guard notes.map(\.id) != shownNotes || frame.isShown(.margin) == notes.isEmpty || wasRaised != isRaised else { return }
         (shownNotes, wasRaised) = (notes.map(\.id), isRaised)
         frame.set(.margin, notes.isEmpty ? nil : NSHostingView.laid(InMargin(isRaised: isRaised) { MarginNotes(notes: notes) }, label: "Notes"))
     }
+    private var said: String?
     private var shownNotes: [String] = []
     private var wasRaised = false
 
@@ -383,6 +419,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     private var notes: [MarginNote] {
         var notes: [MarginNote] = []
         let document = writerDocument
+        if let ownWordsNote { notes.append(ownWordsNote) }
         if document.nostrStatus.hasConflict {
             notes.append(.init(id: "draft", title: "A newer draft", text: "The draft on your relays was changed after this one.", buttons: [.init(title: "Look at it", isStrong: true) { document.reviewNewerDraft(nil) }]))
         }
@@ -507,7 +544,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         page.dictation.stop()
         beforeFocus = frame.isShown(.drawer)
         showsSettings = false
-        frame.set(.drawer, nil); frame.set(.keys, nil); sources.close()
+        frame.set(.drawer, nil); frame.set(.keys, nil); closeAside(); closePast()
         chrome?.show()
         frame.isBare = true
         showMargin()
@@ -544,7 +581,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     /// What is done to the words is the page's work, wherever the keys are.
     override func supplementalTarget(forAction action: Selector, sender: Any?) -> Any? {
-        let toPage: [Selector] = [#selector(PageController.useHands(_:)), #selector(PageController.leaveLine(_:)), #selector(PageController.toggleDictation(_:))]
+        let toPage: [Selector] = [#selector(PageController.setSelectionAside(_:)), #selector(PageController.useHands(_:)), #selector(PageController.leaveLine(_:)), #selector(PageController.toggleDictation(_:))]
         return toPage.contains(action) ? page : super.supplementalTarget(forAction: action, sender: sender)
     }
 
@@ -563,7 +600,6 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         preferences.paper = paper
     }
 
-    @objc func markSource(_ sender: Any?) { if let window { sources.show(beside: window) } }
 
     /// Publishes at once where the author allowed that, otherwise asks first.
     @objc func publishDocument(_ sender: Any?) { presenter?.publish(writerDocument) }
@@ -588,7 +624,11 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         case #selector(toggleDrawer(_:)): item.state = frame.isShown(.drawer) ? .on : .off
         case #selector(makeLarger(_:)): return preferences.shownSize < WritePreferences.sizes.upperBound
         case #selector(makeSmaller(_:)): return preferences.shownSize > WritePreferences.sizes.lowerBound
-        case #selector(markSource(_:)): return preview == nil
+        case #selector(markSource(_:)), #selector(sayInOwnWords(_:)): return preview == nil && revise?.compare == nil
+        case #selector(toggleAside(_:)): item.state = asideList == nil ? .off : .on; return preview == nil
+        case #selector(listen(_:)): item.title = reader.isReading ? "Stop Listening" : "Listen"; return preview == nil && revise?.compare == nil
+        case #selector(showLaterWording(_:)): return pastCard != nil
+        case #selector(showEarlierWording(_:)): return preview == nil && revise?.compare == nil
         default: break
         }
         return true

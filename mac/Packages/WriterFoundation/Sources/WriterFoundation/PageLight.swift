@@ -54,3 +54,11 @@ extension Range<Int> {
         return lower..<Swift.max(lower, upper)
     }
 }
+
+extension EditSpan {
+    /// Where a stretch lies after the change, or nil if nothing of it is left.
+    public func moves(_ range: Range<Int>) -> Range<Int>? {
+        let new = range.moved(by: self)
+        return new.isEmpty || range.lowerBound >= start && range.upperBound <= oldEnd ? nil : new
+    }
+}
