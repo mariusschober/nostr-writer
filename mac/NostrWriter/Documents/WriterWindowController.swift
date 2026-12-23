@@ -105,18 +105,23 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
 
     /// AppKit draws the arrow beside Publish itself and leaves it without a
-    /// name, so VoiceOver would only say "menu button".
+    /// name, so VoiceOver would only say "menu button". Only the views of the
+    /// title bar are looked at: following accessibility children further can
+    /// lead back to where it began.
     private func nameToolbarMenu() {
-        var next: [(element: Any, depth: Int)] = window.map { [($0, 0)] } ?? []
-        while let (element, depth) = next.popLast() {
-            guard let part = element as? any NSAccessibilityProtocol, depth < 12 else { continue }
-            if part.accessibilityRole() == .menuButton, (part.accessibilityLabel() ?? "").isEmpty {
+        guard !hasNamedToolbarMenu, let content = window?.contentView, let frame = content.superview else { return }
+        var next = frame.subviews.filter { $0 !== content }
+        while let view = next.popLast() {
+            next += view.subviews
+            let parts = [view as Any] + (view.accessibilityChildren() ?? [])
+            for case let part as any NSAccessibilityProtocol in parts
+            where part.accessibilityRole() == .menuButton && (part.accessibilityLabel() ?? "").isEmpty {
                 part.setAccessibilityLabel("More ways to publish")
+                hasNamedToolbarMenu = true
             }
-            if element as AnyObject === editor { continue }
-            next += (part.accessibilityChildren() ?? []).map { ($0, depth + 1) }
         }
     }
+    private var hasNamedToolbarMenu = false
 
     func windowDidResignKey(_ notification: Notification) { chrome?.show(); writerDocument.checkpointForInterruption(.interruption) }
 

@@ -63,14 +63,14 @@ final class PerformanceTests: XCTestCase {
         defer { document.close() }
 
         let editor = controller.editor, length = editor.string.utf16.count
-        // The last place is only watched, because watching slows the keys down.
+        // Watching slows the keys down, so a watched run only tells where time goes.
         let isWatched = ProcessInfo.processInfo.environment["NW_SAMPLE_OUT"] != nil
-        for (place, position) in [("start", 0), ("middle", length / 2), ("end", length)] + (isWatched ? [("watched", length / 4)] : []) {
+        for (place, position) in [("start", 0), ("middle", length / 2), ("end", length)] {
             let location = (editor.string as NSString).paragraphRange(for: NSRange(location: position, length: 0)).location
             editor.setSelectedRange(NSRange(location: location, length: 0))
             editor.scrollRangeToVisible(editor.selectedRange())
             controller.window?.displayIfNeeded()
-            let sampler = place == "watched" ? try sampleThisProcess() : nil
+            let sampler = place == "middle" ? try sampleThisProcess() : nil
             var keys: [Double] = [], parts: [(Double, Double, Double)] = []
             for letter in String(repeating: "writing ", count: 8) {
                 // Everything the keystroke set off, up to the drawn frame.
@@ -85,7 +85,8 @@ final class PerformanceTests: XCTestCase {
             keys.sort()
             let p95 = keys[keys.count * 95 / 100]
             print("PERFORMANCE words=\(words) place=\(place) openMS=\(Int(opening)) keyMedianMS=\(String(format: "%.1f", keys[keys.count / 2])) keyP95MS=\(String(format: "%.1f", p95)) keyMaxMS=\(String(format: "%.1f", keys.last!))")
-            if let sampler { sampler.waitUntilExit() } else { XCTAssertLessThanOrEqual(p95, limit, "typing at the \(place)") }
+            sampler?.waitUntilExit()
+            if !isWatched { XCTAssertLessThanOrEqual(p95, limit, "typing at the \(place)") }
         }
         // Where the time goes, to know what to look at when a number grows.
         let source = try XCTUnwrap(document.sessionSnapshot)

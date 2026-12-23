@@ -6,14 +6,20 @@ set -euo pipefail
 source "$(dirname "$0")/environment.sh"
 data="$WRITER_MAC_ROOT/.build/MeasureDerivedData"
 echo "MEASURE machine=$(sysctl -n hw.model) chip=$(sysctl -n machdep.cpu.brand_string) memoryGB=$(($(sysctl -n hw.memsize) / 1073741824)) macOS=$(sw_vers -productVersion)"
+performance() {
+  "$DEVELOPER_DIR/usr/bin/xcodebuild" -project "$WRITER_MAC_ROOT/NostrWriter.xcodeproj" \
+    -scheme NostrWriter -configuration Release -derivedDataPath "$data" -destination 'platform=macOS' \
+    -skipPackagePluginValidation ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES ENABLE_TESTABILITY=YES CODE_SIGN_IDENTITY=- \
+    -only-testing:NostrWriterTests/PerformanceTests "$1"
+}
+# First a watched run, which shows where a pause comes from, then the one that counts.
 sample="$WRITER_MAC_ROOT/.build/pause.txt"; rm -f "$sample"
-TEST_RUNNER_NW_SAMPLE_OUT="$sample" "$DEVELOPER_DIR/usr/bin/xcodebuild" -project "$WRITER_MAC_ROOT/NostrWriter.xcodeproj" \
-  -scheme NostrWriter -configuration Release -derivedDataPath "$data" -destination 'platform=macOS' \
-  -skipPackagePluginValidation ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES ENABLE_TESTABILITY=YES CODE_SIGN_IDENTITY=- \
-  -only-testing:NostrWriterTests/PerformanceTests test
+TEST_RUNNER_NW_SAMPLE_OUT="$sample" performance test
 if [[ -f "$sample" ]]; then
-  awk '/Call graph/ { on = 1 } /Total number/ { on = 0 } on && NF && ++n <= 400 { print "SAMPLE " substr($0, 1, 260) }' "$sample"
+  # What the main thread spent at least 60 ms on.
+  awk '/Call graph/ { on = 1; next } /Total number/ { on = 0 } on && NF { line = $0; gsub(/^[ +!:|]*/, ""); if ($1 >= 60 && ++n <= 400) print "SAMPLE " substr(line, 1, 280) }' "$sample"
 fi
+performance test-without-building
 
 app="$data/Build/Products/Release/NostrWriter.app"
 "$WRITER_MAC_ROOT/scripts/scan_release.sh" "$app"
