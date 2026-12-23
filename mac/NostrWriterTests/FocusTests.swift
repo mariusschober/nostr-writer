@@ -29,6 +29,7 @@ final class FocusTests: XCTestCase {
     private var controller: WriterWindowController!
 
     override func setUp() async throws {
+        PrivateClipboard.use()
         setenv("NW_TEST_DEFAULTS", suite, 1)
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)

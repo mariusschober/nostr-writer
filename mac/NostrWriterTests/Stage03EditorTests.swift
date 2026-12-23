@@ -108,6 +108,7 @@ final class Stage03EditorTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        PrivateClipboard.use()
         // Keep preferences out of the owner's real defaults and prevent an
         // accidental Keychain journal from being requested during tests.
         setenv("NW_TEST_DEFAULTS", "com.mariusschober.nostrwriter.tests.stage03", 1)

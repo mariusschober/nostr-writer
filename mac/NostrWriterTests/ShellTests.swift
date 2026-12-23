@@ -52,8 +52,14 @@ final class ShellTests: XCTestCase {
     }
 
     func testTheWordCountFollowsTyping() async throws {
+        setenv("NW_TEST_DEFAULTS", "com.mariusschober.nostrwriter.tests.\(UUID())", 1)
+        defer { unsetenv("NW_TEST_DEFAULTS") }
         _ = NSApplication.shared
-        let controller = WriterWindowController(writerDocument: WriterDocument())
+        let document = WriterDocument()
+        document.consent.choose(.off)
+        document.makeWindowControllers()
+        defer { document.close() }
+        let controller = try XCTUnwrap(document.windowControllers.first as? WriterWindowController)
         let editor = controller.editor
         editor.insertText("Five words on a page", replacementRange: NSRange(location: 0, length: 0))
         func labels(in view: NSView) -> [String] {

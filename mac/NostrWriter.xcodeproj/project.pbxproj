@@ -82,6 +82,7 @@
 		C0AAF0066D8D6F62F1B592A2 /* DocumentAssets.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFDB39B7F585FD595087FEBF /* DocumentAssets.swift */; };
 		C1A77D63DBCAC924792E2C3A /* PublishFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88EFF01D193BBE5C8AA768CF /* PublishFlow.swift */; };
 		C327130D6506E1DE59250B2B /* AppMenus.swift in Sources */ = {isa = PBXBuildFile; fileRef = BED1B10FC18FF5EAF591BDBE /* AppMenus.swift */; };
+		C741B54C425B359E9ECDA74E /* PrivateClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57105B981B9EBADE5086BED4 /* PrivateClipboard.swift */; };
 		C790E4D2E799BBF69B7EDC16 /* DocumentFileLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAB2AF643068ACB65075FCC0 /* DocumentFileLifecycle.swift */; };
 		CA2F68C0EC64560DC786CECD /* WriterWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B2CC97A9E15AA339FA2EB62 /* WriterWindowController.swift */; };
 		CB9CA4DE50D53A87DD7B14F0 /* OutboxWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02CC8B592A9B5B2C6B750D4 /* OutboxWindow.swift */; };
@@ -136,6 +137,7 @@
 		463544BEAC63A0E407DB6A2E /* EditorInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorInspector.swift; sourceTree = "<group>"; };
 		524779AA563ADE85DBAD3D6E /* WriterStorage */ = {isa = PBXFileReference; lastKnownFileType = folder; name = WriterStorage; path = Packages/WriterStorage; sourceTree = SOURCE_ROOT; };
 		5379FACEF7BAADF1E3D6300F /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowController.swift; sourceTree = "<group>"; };
+		57105B981B9EBADE5086BED4 /* PrivateClipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateClipboard.swift; sourceTree = "<group>"; };
 		589DCEE054F0CFA6B02F5B1E /* ArchiveCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveCommands.swift; sourceTree = "<group>"; };
 		59AF3DDE6066FE93DABDCDDB /* ExportAppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportAppTests.swift; sourceTree = "<group>"; };
 		59BA14EB850AECB207D055C1 /* WriterExport */ = {isa = PBXFileReference; lastKnownFileType = folder; name = WriterExport; path = Packages/WriterExport; sourceTree = SOURCE_ROOT; };
@@ -235,6 +237,7 @@
 				C397434A99D4B27E9F2BC17C /* MainThreadWatcher.swift */,
 				E2194775F5F25BE728391EB1 /* NostrCenterTests.swift */,
 				6F8E90D67B819A65B60894BE /* PerformanceTests.swift */,
+				57105B981B9EBADE5086BED4 /* PrivateClipboard.swift */,
 				977315325C1028F6CBE9D9D5 /* PrivateDataTests.swift */,
 				7EB960820E5E9A29AF3E18BF /* ShellTests.swift */,
 				B737C6A0D8EF7415D8BE472D /* Stage03EditorTests.swift */,
@@ -547,6 +550,7 @@
 				072857BFF8ACF421532BD713 /* NostrSettings.swift in Sources */,
 				CB9CA4DE50D53A87DD7B14F0 /* OutboxWindow.swift in Sources */,
 				FD278FF69535D8ABBAA09F53 /* PerformanceTests.swift in Sources */,
+				C741B54C425B359E9ECDA74E /* PrivateClipboard.swift in Sources */,
 				EBD8DD96489861BE20363E27 /* PrivateData.swift in Sources */,
 				D31716505225D3213BF1130A /* PrivateDataTests.swift in Sources */,
 				C1A77D63DBCAC924792E2C3A /* PublishFlow.swift in Sources */,
