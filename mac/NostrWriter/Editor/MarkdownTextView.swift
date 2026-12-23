@@ -231,6 +231,14 @@ final class MarkdownTextView: NSTextView {
         typing(body)
     }
 
+    /// Taking words away is work at the same place as adding them, so the page moves by the same rule.
+    override func deleteWordBackward(_ sender: Any?) { whileTyping { super.deleteWordBackward(sender) } }
+    override func deleteWordForward(_ sender: Any?) { whileTyping { super.deleteWordForward(sender) } }
+    override func deleteToBeginningOfLine(_ sender: Any?) { whileTyping { super.deleteToBeginningOfLine(sender) } }
+    override func deleteToEndOfLine(_ sender: Any?) { whileTyping { super.deleteToEndOfLine(sender) } }
+    override func deleteToBeginningOfParagraph(_ sender: Any?) { whileTyping { super.deleteToBeginningOfParagraph(sender) } }
+    override func deleteToEndOfParagraph(_ sender: Any?) { whileTyping { super.deleteToEndOfParagraph(sender) } }
+
     // MARK: Clicking
 
     /// Three clicks take the sentence, four the paragraph, and dragging goes on like that.

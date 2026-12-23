@@ -26,7 +26,7 @@ final class LightCoreAppTests: XCTestCase {
 
     /// Stands between the page and the app and measures what the app does.
     @MainActor
-    private final class Stopwatch: NSObject, @preconcurrency NSTextStorageDelegate, @preconcurrency NSTextViewDelegate {
+    private final class Stopwatch: NSObject, @preconcurrency NSTextStorageDelegate, NSTextViewDelegate {
         let controller: WriterWindowController
         var spent = Duration.zero
         init(_ controller: WriterWindowController) { self.controller = controller }
@@ -61,6 +61,8 @@ final class LightCoreAppTests: XCTestCase {
     private func milliseconds(_ time: Duration) -> Double { Double(time.components.seconds) * 1_000 + Double(time.components.attoseconds) / 1e15 }
 
     func testAKeyCostsTheSameInANovel() throws {
+        // `TEST_RUNNER_WRITER_LIGHT=sentence` measures with the light on.
+        if let light = ProcessInfo.processInfo.environment["WRITER_LIGHT"].flatMap(PageLight.Mode.init) { WritePreferences.shared.light = light }
         var ends: [Double] = []
         for words in [2_000, 20_000, 100_000, 300_000] {
             let text = Self.book(words: words)

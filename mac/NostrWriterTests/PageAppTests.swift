@@ -29,6 +29,7 @@ final class PageAppTests: XCTestCase {
         for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "ttf" {
             CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
         }
+        WriterFace.made = [:]
     }
 
     private func page(_ text: String) throws -> (WriterDocument, WriterWindowController) {
@@ -49,7 +50,11 @@ final class PageAppTests: XCTestCase {
         let plain = width(.init())
         XCTAssertGreaterThan(plain, 600)
         for cut in [WriterFace.Cut(isBold: true), .init(isItalic: true), .init(isBold: true, isItalic: true), .init(isNight: true), .init(level: 2), .init(level: 3)] {
-            XCTAssertEqual(width(cut), plain, accuracy: 0.01, "\(cut)")
+            // The slanted cut has one pair of its own: "it" stands 0.8 closer. Every letter is equally wide.
+            XCTAssertEqual(width(cut), plain - (cut.isItalic ? 0.8 : 0), accuracy: 0.01, "\(cut)")
+            for letter in Set(line).map(String.init) {
+                XCTAssertEqual(letter.size(withAttributes: [.font: WriterFace.recursive.font(cut)]).width, letter.size(withAttributes: [.font: WriterFace.recursive.font(.init())]).width, accuracy: 0.01, "\(letter) \(cut)")
+            }
             XCTAssertNotEqual(WriterFace.recursive.font(cut), WriterFace.recursive.font(.init()))
         }
         XCTAssertEqual(WriterFace.natural(WriterFace.recursive.font(.init())), 24)
@@ -118,10 +123,20 @@ final class PageAppTests: XCTestCase {
         let editor = page.editor, layout = try XCTUnwrap(editor.textLayoutManager), content = try XCTUnwrap(layout.textContentManager), text = try XCTUnwrap(editor.textStorage?.mutableString)
         layout.ensureLayout(for: layout.documentRange)
         func start(of word: String) throws -> CGFloat {
+            // Where the letter is drawn. The caret would stand in the middle of the room before it.
             let place = try XCTUnwrap(content.location(content.documentRange.location, offsetBy: text.range(of: word).location))
-            var x = CGFloat.nan
-            layout.enumerateTextSegments(in: NSTextRange(location: place), type: .standard, options: []) { _, frame, _, _ in x = frame.minX; return false }
-            return x
+            let fragment = try XCTUnwrap(layout.textLayoutFragment(for: place)), line = try XCTUnwrap(fragment.textLineFragments.first)
+            let index = content.offset(from: fragment.rangeInElement.location, to: place)
+            let drawn = CTLineCreateWithAttributedString(line.attributedString)
+            for run in try XCTUnwrap(CTLineGetGlyphRuns(drawn) as? [CTRun]) {
+                let range = CTRunGetStringRange(run)
+                guard index >= range.location, index < range.location + range.length else { continue }
+                var indices = [CFIndex](repeating: 0, count: CTRunGetGlyphCount(run)), points = [CGPoint](repeating: .zero, count: indices.count)
+                CTRunGetStringIndices(run, CFRange(), &indices); CTRunGetPositions(run, CFRange(), &points)
+                let glyph = try XCTUnwrap(indices.firstIndex(of: index))
+                return fragment.layoutFragmentFrame.minX + line.typographicBounds.minX + points[glyph].x
+            }
+            return .nan
         }
         for word in ["Plain", "One", "Two", "Quote", "List", "Twelve", "To do", "Last"] { XCTAssertEqual(try start(of: word), editor.gutter, accuracy: 0.6, word) }
         XCTAssertEqual(try start(of: "Deeper"), editor.gutter + 28, accuracy: 0.6)
@@ -131,8 +146,12 @@ final class PageAppTests: XCTestCase {
 
     func testNothingAboutTheLookTouchesTheText() async throws {
         let text = "# On bees\n\nThey *hum*. All **day**, `always`.\n\n- one\n- two [there](https://example.com)\n"
-        let (document, page) = try page(text)
+        // A text with a file, so that a need to save it would show.
+        let desk = WriterDesk.forTests(), url = desk.folder.appending(path: "Look.md")
+        try Data(text.utf8).write(to: url)
+        let document = try WriterDocument.opening(url, desk: desk), page = document.page
         defer { document.close() }
+        XCTAssertFalse(document.needsSaving)
         let bytes = document.sourceBytes, revision = document.sessionSnapshot?.revision, preferences = WritePreferences.shared
         for face in WriterFace.allCases {
             for paper in PaperChoice.allCases {
@@ -208,6 +227,55 @@ final class PageAppTests: XCTestCase {
         XCTAssertEqual(try colour(at: 26, page), paper.ink.colour)
     }
 
+    func testParagraphsOutOfSightGetTheNewPaperToo() throws {
+        WritePreferences.shared.paper = .day
+        let (document, page) = try page((1...300).map { "Line \($0)." }.joined(separator: "\n"))
+        defer { document.close() }
+        let layout = try XCTUnwrap(page.editor.textLayoutManager), clip = try XCTUnwrap(page.editor.enclosingScrollView?.contentView)
+        let far = (page.editor.string as NSString).range(of: "Line 200").location
+        func look(at place: Int) {
+            page.editor.put(place, at: 0); layout.textViewportLayoutController.layoutViewport()
+        }
+        look(at: far); XCTAssertGreaterThan(clip.bounds.minY, 2000)
+        XCTAssertEqual(try colour(at: far, page), Paper(.day).ink.colour)
+        look(at: 0)
+        WritePreferences.shared.paper = .night
+        look(at: far)
+        XCTAssertEqual(try colour(at: far, page), Paper(.night).ink.colour)
+        WritePreferences.shared.light = .sentence
+        page.look.step(at: page.look.clock() + 1)
+        look(at: 0); look(at: far)
+        XCTAssertEqual(try colour(at: far, page), Paper(.night).rest.colour)
+    }
+
+    func testTheLightGoesOnEverywhereAlsoWhenTheCaretMovesMeanwhile() throws {
+        WritePreferences.shared.paper = .night
+        let (document, page) = try page("One.\n\nTwo.\n\nThree.")
+        defer { document.close() }
+        page.editor.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        WritePreferences.shared.light = .sentence
+        page.editor.setSelectedRange(NSRange(location: 7, length: 0))
+        page.look.step(at: page.look.clock() + 1)
+        XCTAssertEqual(try colour(at: 0, page), Paper(.night).rest.colour)
+        XCTAssertEqual(try colour(at: 7, page), Paper(.night).ink.colour)
+        XCTAssertEqual(try colour(at: 13, page), Paper(.night).rest.colour)
+    }
+
+    func testUndoIsDressedAtOnce() throws {
+        let (document, page) = try page("One.")
+        defer { document.close() }
+        page.editor.setSelectedRange(NSRange(location: 0, length: 0))
+        document.type("# ")
+        let large = try XCTUnwrap(page.editor.textStorage?.attribute(.font, at: 3, effectiveRange: nil) as? NSFont).pointSize
+        document.undoManager?.undo()
+        XCTAssertEqual(page.editor.string, "One.")
+        XCTAssertLessThan(try XCTUnwrap(page.editor.textStorage?.attribute(.font, at: 1, effectiveRange: nil) as? NSFont).pointSize, large)
+        XCTAssertEqual(page.look.caret.place.midX, page.editor.columnStart, accuracy: 1)
+        // A click right after it is not overlooked.
+        page.editor.setSelectedRange(NSRange(location: 4, length: 0))
+        XCTAssertGreaterThan(page.look.caret.place.midX, page.editor.columnStart + 20)
+    }
+
     // MARK: Caret and writing line
 
     func testTheCaretStandsBehindTheLastLetter() throws {
@@ -241,6 +309,10 @@ final class PageAppTests: XCTestCase {
         let height = try XCTUnwrap(editor.height(of: editor.selectedRange().location))
         for _ in 0..<6 {
             editor.insertNewline(nil)
+            XCTAssertEqual(try XCTUnwrap(editor.height(of: editor.selectedRange().location)), height, accuracy: 1.5)
+        }
+        for _ in 0..<4 {
+            editor.deleteBackward(nil)
             XCTAssertEqual(try XCTUnwrap(editor.height(of: editor.selectedRange().location)), height, accuracy: 1.5)
         }
         // A click moves nothing.

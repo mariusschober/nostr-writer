@@ -88,7 +88,6 @@ final class GlowView: NSView {
         light.bounds = CGRect(x: 0, y: 0, width: 1600, height: 460)
         light.actions = ["position": NSNull()]
         layer?.addSublayer(light)
-        layer?.zPosition = -1
         isHidden = true
         setAccessibilityElement(false)
     }

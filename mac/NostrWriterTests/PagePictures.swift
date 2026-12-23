@@ -11,15 +11,21 @@ enum PagePictures {
     }
 
     /// Lays a window out at the size of the design's boards and draws it into a PNG.
-    static func take(_ window: NSWindow, as name: String, size: NSSize = NSSize(width: 1240, height: 800)) throws {
+    static func take(_ window: NSWindow, as name: String) throws {
         guard let folder else { throw XCTSkip("Pictures are made on request.") }
-        window.setContentSize(size)
         let view = try XCTUnwrap(window.contentView)
-        view.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        settle(window)
         let picture = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: picture)
         try XCTUnwrap(picture.representation(using: .png, properties: [:])).write(to: folder.appending(path: "\(name).png"))
+    }
+
+    static func settle(_ window: NSWindow, size: NSSize? = nil) {
+        if let size { window.setContentSize(size) }
+        for _ in 0..<2 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+        }
     }
 }
 
@@ -56,10 +62,14 @@ final class PagePictureTests: XCTestCase {
             let page = document.page, window = try XCTUnwrap(page.window), length = page.editor.textStorage?.length ?? 0
             window.makeFirstResponder(page.editor)
             page.look.alwaysShowsCaret = true
+            PagePictures.settle(window, size: NSSize(width: 1240, height: 800))
             // As if the last words were being written.
             page.editor.setSelectedRange(NSRange(location: length, length: 0))
             page.editor.insertText(" ", replacementRange: NSRange(location: NSNotFound, length: 0))
             page.editor.insertText("a", replacementRange: NSRange(location: NSNotFound, length: 0))
+            // Nothing ticks in a window that is not on the screen.
+            page.look.step(at: page.look.clock() + 1)
+            page.editor.textLayoutManager?.textViewportLayoutController.layoutViewport()
             try PagePictures.take(window, as: "\(text.deletingPathExtension().lastPathComponent)-\(paper.rawValue)")
         }
         }

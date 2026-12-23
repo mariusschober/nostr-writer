@@ -153,6 +153,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         editor.onLayout = { [weak self] in self?.look.showCaret(); self?.page.placePlaceholder(); self?.nextLine.place() }
         editor.onAppearanceChange = { [weak self] in self?.applyPreferences() }
         page.onScrollByHand = { [weak self] in self?.look.scrolledByHand() }
+        page.lay(look.glow)
+        NotificationCenter.default.addObserver(self, selector: #selector(pageMoved(_:)), name: NSView.boundsDidChangeNotification, object: page.scroll.contentView)
         editor.onEscape = { [weak self] in self?.exitFocusIfNeeded() ?? false }
         editor.onRefusedCopy = { [weak self] in self?.focus?.explain(.copy) }
         gateway.onRefusal = { [weak self] in self?.focus?.explain(.externalInsertion) }
@@ -226,8 +228,12 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         // usual callback is harmless because identical bytes do not mutate.
         let origin: EditOrigin = notification.name == .NSUndoManagerDidRedoChange ? .redo(UUID()) : .undo(UUID())
         gateway.commitWhatChanged(as: origin)
+        if let storage = editor.textStorage { styler.dressChanges(in: storage) }
+        look.textChanged(byHand: false)
         pageChanged()
     }
+
+    @objc private func pageMoved(_ notification: Notification) { look.pageMoved() }
 
     func undoManager(for view: NSTextView) -> UndoManager? { writerDocument.undoManager }
 
@@ -360,13 +366,15 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     func takeIn(_ text: String, named name: String) -> [NSRange] {
         isTakingIn = true
-        let places = PageChange.apply(text, to: editor, gateway: gateway, undo: writerDocument.undoManager, named: name)
-        if let storage = editor.textStorage { styler.dressChanges(in: storage) }
+        let places = PageChange.apply(text, to: editor, gateway: gateway, undo: writerDocument.undoManager, named: name) { places in
+            guard let storage = editor.textStorage else { return }
+            styler.dressChanges(in: storage)
+            for place in places where place.length > 0 && NSMaxRange(place) <= storage.length {
+                storage.addAttribute(.backgroundColor, value: WriterColor.mark, range: place)
+            }
+        }
         isTakingIn = false
         look.textChanged(byHand: false)
-        for place in places where place.length > 0 && NSMaxRange(place) <= editor.textStorage?.length ?? 0 {
-            editor.textStorage?.addAttribute(.backgroundColor, value: WriterColor.mark, range: place)
-        }
         clearingMarks?.cancel()
         clearingMarks = Task { [weak self] in
             guard (try? await Task.sleep(for: .seconds(600))) != nil, let storage = self?.editor.textStorage else { return }

@@ -5,8 +5,9 @@ import WriterFoundation
 /// is changed, the caret stays in its sentence, and its line where it was.
 @MainActor
 enum PageChange {
+    /// - Parameter dress: gives the new words their look. Any change of it can move the lines, so the page is put back after it.
     /// - Returns: where the page is different now, sentence by sentence.
-    static func apply(_ new: String, to editor: MarkdownTextView, gateway: EditorMutationGateway, undo: UndoManager?, named name: String) -> [NSRange] {
+    static func apply(_ new: String, to editor: MarkdownTextView, gateway: EditorMutationGateway, undo: UndoManager?, named name: String, dress: ([NSRange]) -> Void = { _ in }) -> [NSRange] {
         guard let storage = editor.textStorage else { return [] }
         let changes = TextChange.between(String(storage.mutableString), new)
         guard !changes.isEmpty else { return [] }
@@ -29,13 +30,14 @@ enum PageChange {
 
         let start = TextChange.place(selection.location, after: changes), end = TextChange.place(NSMaxRange(selection), after: changes)
         editor.setSelectedRange(NSRange(location: start, length: max(0, end - start)))
-        if let height { editor.put(TextChange.place(anchor, after: changes), at: height) }
-
         var moved = 0
-        return changes.map { change in
+        let places = changes.map { change in
             defer { moved += change.text.utf16.count - change.range.length }
             return NSRange(location: change.range.location + moved, length: change.text.utf16.count)
         }
+        dress(places)
+        if let height { editor.put(TextChange.place(anchor, after: changes), at: height) }
+        return places
     }
 }
 
@@ -56,7 +58,12 @@ extension MarkdownTextView {
     func spot(of place: Int) -> CGRect? {
         guard let window, let manager = textLayoutManager, let content = manager.textContentManager,
               let start = content.location(content.documentRange.location, offsetBy: min(place, textStorage?.length ?? 0)) else { return nil }
-        manager.ensureLayout(for: NSTextRange(location: start))
+        let spot = NSTextRange(location: start)
+        manager.ensureLayout(for: spot)
+        var found: CGRect?
+        manager.enumerateTextSegments(in: spot, type: .standard, options: []) { _, frame, _, _ in found = frame; return false }
+        if let found { return found.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y) }
+        // An empty page has no line yet. `firstRect` knows only what is in sight.
         let onScreen = firstRect(forCharacterRange: NSRange(location: min(place, textStorage?.length ?? 0), length: 0), actualRange: nil)
         guard onScreen.origin.y.isFinite, onScreen != .zero else { return nil }
         return convert(window.convertFromScreen(onScreen), from: nil)
@@ -82,15 +89,15 @@ extension MarkdownTextView {
     /// Scrolls so that the line with this letter is `height` below the upper edge.
     func put(_ place: Int, at height: CGFloat) {
         guard let clip, let scroll = enclosingScrollView else { return }
-        // Far lines get their real place only when they come near.
-        for _ in 0..<3 {
+        // After a change, and for far lines, the real place is known only once what is in sight is laid out.
+        for _ in 0..<4 {
+            layoutSubtreeIfNeeded()
+            textLayoutManager?.textViewportLayoutController.layoutViewport()
             guard let top = top(of: place) else { return }
             let y = clip.nearest(top - height)
             if abs(y - clip.bounds.minY) < 0.5 { break }
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
             scroll.reflectScrolledClipView(clip)
-            layoutSubtreeIfNeeded()
-            textLayoutManager?.textViewportLayoutController.layoutViewport()
         }
     }
 }

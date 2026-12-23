@@ -5,17 +5,22 @@ import WriterFoundation
 /// a sentence, the caret, and the height the hands write at.
 ///
 /// The text itself knows only what each piece is. The colour is given when a
-/// paragraph is drawn, so nothing here ever touches a letter, the undo steps or
-/// the layout, and only what is in sight costs anything.
+/// paragraph is laid out, and again when the look of it changes, so nothing here
+/// ever touches a letter, the undo steps or the layout, and only what is in sight
+/// costs anything.
 @MainActor
 final class PageLook: NSObject {
     private let editor: MarkdownTextView
     let caret = CaretView()
-    private let glow = GlowView()
+    /// Lies behind the whole page, so that no edge of the text cuts it.
+    let glow = GlowView()
+    private var lamp = CGPoint.zero
     private(set) var paper = Paper(.day)
     private(set) var ink = InkState(), light = PageLight()
     /// The light as it was, while it goes over to the new place.
     private var lightBefore: PageLight?, lightSince = 0.0
+    /// The light is going on or off, which concerns the whole page.
+    private var isWide = false
     private var line = WritingLine()
     private var mode = PageLight.Mode.off, hasInk = true
     private var size: CGFloat = 20
@@ -31,10 +36,8 @@ final class PageLook: NSObject {
         super.init()
         editor.insertionPointColor = .clear
         editor.drawsBackground = false
-        for view in [glow, caret] as [NSView] {
-            view.frame = editor.bounds; view.autoresizingMask = [.width, .height]
-            editor.addSubview(view, positioned: view === glow ? .below : .above, relativeTo: nil)
-        }
+        caret.frame = editor.bounds; caret.autoresizingMask = [.width, .height]
+        editor.addSubview(caret, positioned: .above, relativeTo: nil)
         editor.textLayoutManager?.renderingAttributesValidator = { [weak self] layout, fragment in
             MainActor.assumeIsolated { self?.colour(fragment, in: layout) }
         }
@@ -52,7 +55,7 @@ final class PageLook: NSObject {
         glow.isHidden = !(paper.isDark && mode != .off)
         if !hasInk { ink.dryAtOnce() }
         if turned { turnLight(to: here) }
-        if isOther { lightBefore = nil; invalidate(nil) }
+        if isOther { lightBefore = nil; recolour(nil) }
         line.isOn = keepsLine
         if held, keepsLine { follow(.switchedOn) }
         showCaret(.stepped)
@@ -67,7 +70,7 @@ final class PageLook: NSObject {
         if byHand, hasInk { ink.changed(here.sentence, ending: here.ending, at: now) } else { ink.visits(here.sentence, at: now) }
         if Motion.isReduced { ink.endDrying() }
         turnLight(to: here)
-        invalidate(here.paragraph)
+        recolour(here.paragraph)
         showCaret(.typed)
         if byHand { follow(.typing) }
         keepTime()
@@ -77,7 +80,7 @@ final class PageLook: NSObject {
     func caretMoved(whileTyping: Bool = false) {
         let here = here
         ink.visits(here.sentence, at: clock())
-        if Motion.isReduced, ink.isDrying { let last = ink.drying.map(\.range); ink.endDrying(); last.forEach(invalidate) }
+        if Motion.isReduced, ink.isDrying { let last = ink.drying.map(\.range); ink.endDrying(); last.forEach { recolour($0) } }
         turnLight(to: here)
         let place = editor.selectedRange().location
         showCaret(whileTyping ? .typed : abs(place - lastCaret) > 1 ? .jumped : .stepped)
@@ -110,10 +113,15 @@ final class PageLook: NSObject {
     // MARK: Colour
 
     private func colour(_ fragment: NSTextLayoutFragment, in layout: NSTextLayoutManager) {
-        guard let content = layout.textContentManager, let storage = editor.textStorage, let element = fragment.textElement?.elementRange else { return }
+        guard let content = layout.textContentManager, let element = fragment.textElement?.elementRange else { return }
         let start = content.offset(from: content.documentRange.location, to: element.location)
-        let end = min(storage.length, start + content.offset(from: element.location, to: element.endLocation))
-        guard start >= 0, start < end else { return }
+        colour(start..<(start + content.offset(from: element.location, to: element.endLocation)), in: layout, content)
+    }
+
+    private func colour(_ stretch: Range<Int>, in layout: NSTextLayoutManager, _ content: NSTextContentManager) {
+        guard let storage = editor.textStorage else { return }
+        let start = stretch.lowerBound, end = min(storage.length, stretch.upperBound)
+        guard start >= 0, start < end, let first = content.location(content.documentRange.location, offsetBy: start) else { return }
         let now = clock(), part = lightBefore == nil ? 1 : Motion.eased((now - lightSince) / Motion.light.seconds)
         let edges = (ink.edges + light.edges + (lightBefore?.edges ?? [])).filter { $0 > start && $0 < end }.sorted()
         storage.enumerateAttribute(.writerRole, in: NSRange(location: start, length: end - start), options: .longestEffectiveRangeNotRequired) { value, run, _ in
@@ -123,7 +131,7 @@ final class PageLook: NSObject {
                 let wetness = ink.wetness(at: from, now: now)
                 var colour = paper.colour(role, light.level(at: from), wetness: wetness)
                 if let lightBefore { colour = paper.colour(role, lightBefore.level(at: from), wetness: wetness).mixed(with: colour, part) }
-                if let lower = content.location(element.location, offsetBy: from - start), let upper = content.location(element.location, offsetBy: to - start),
+                if let lower = content.location(first, offsetBy: from - start), let upper = content.location(first, offsetBy: to - start),
                    let range = NSTextRange(location: lower, end: upper) {
                     layout.setRenderingAttributes([.foregroundColor: colour.colour], for: range)
                 }
@@ -132,15 +140,44 @@ final class PageLook: NSObject {
         }
     }
 
-    /// Asks for new colours, in one stretch or everywhere.
-    private func invalidate(_ range: Range<Int>?) {
+    /// Gives new colours, in one stretch or everywhere.
+    ///
+    /// `invalidateRenderingAttributes` only takes colours away: TextKit asks for them
+    /// when it lays a paragraph out, and never again for one that is laid out already.
+    private func recolour(_ range: Range<Int>?) {
         guard let layout = editor.textLayoutManager, let content = layout.textContentManager else { return }
-        if let range {
-            guard !range.isEmpty, let lower = content.location(content.documentRange.location, offsetBy: range.lowerBound),
-                  let upper = content.location(lower, offsetBy: range.count), let place = NSTextRange(location: lower, end: upper) else { return }
-            layout.invalidateRenderingAttributes(for: place)
-        } else { layout.invalidateRenderingAttributes(for: layout.documentRange) }
-        editor.needsDisplay = true
+        if let range { colour(range, in: layout, content); redraw(range, in: layout, content); return }
+        // While the light goes over, only what is in sight. In the end, also what has been in sight.
+        if lightBefore == nil {
+            layout.enumerateTextLayoutFragments(from: layout.documentRange.location, options: []) { fragment in
+                if fragment.state == .layoutAvailable { colour(fragment, in: layout) }
+                return true
+            }
+        }
+        guard let sight = layout.textViewportLayoutController.viewportRange else { return }
+        let start = content.offset(from: content.documentRange.location, to: sight.location)
+        let range = start..<(start + content.offset(from: sight.location, to: sight.endLocation))
+        if lightBefore != nil { colour(range, in: layout, content) }
+        redraw(range, in: layout, content)
+    }
+
+    /// Each paragraph has a view of its own inside the text view, and a new colour alone draws none of them again.
+    private func redraw(_ range: Range<Int>, in layout: NSTextLayoutManager, _ content: NSTextContentManager) {
+        guard let start = content.location(content.documentRange.location, offsetBy: range.lowerBound) else { return }
+        var area = CGRect.null
+        layout.enumerateTextLayoutFragments(from: start, options: []) { fragment in
+            guard content.offset(from: start, to: fragment.rangeInElement.location) < range.count else { return false }
+            area = area.union(fragment.layoutFragmentFrame)
+            return true
+        }
+        guard !area.isNull else { return }
+        area = area.offsetBy(dx: editor.textContainerOrigin.x, dy: editor.textContainerOrigin.y).insetBy(dx: -8, dy: 0)
+        editor.setNeedsDisplay(area)
+        func mark(_ view: NSView) {
+            guard view !== caret, view.convert(view.bounds, to: editor).intersects(area) else { return }
+            if view.subviews.isEmpty { view.needsDisplay = true } else { view.subviews.forEach(mark) }
+        }
+        editor.subviews.forEach(mark)
     }
 
     private func turnLight(to here: PagePlace) {
@@ -161,9 +198,13 @@ final class PageLook: NSObject {
 
     /// Draws again what one light or the other lies on.
     private func show(_ old: PageLight, _ new: PageLight) {
-        guard let before = old.near, let after = new.near else { return invalidate(nil) }
-        invalidate(before)
-        if after != before { invalidate(after) }
+        guard !isWide, let before = old.near, let after = new.near else {
+            // Until it is over, also if the caret moves on meanwhile.
+            isWide = lightBefore != nil
+            return recolour(nil)
+        }
+        recolour(before)
+        if after != before { recolour(after) }
     }
 
     // MARK: Time
@@ -194,7 +235,7 @@ final class PageLook: NSObject {
         let wasDrying = ink.drying.map(\.range)
         ink.passes(at: now)
         if Motion.isReduced { ink.endDrying() }
-        for range in Set(wasDrying + ink.drying.map(\.range)) { invalidate(range) }
+        for range in Set(wasDrying + ink.drying.map(\.range)) { recolour(range) }
         if let before = lightBefore {
             if now >= lightSince + Motion.light.seconds { lightBefore = nil }
             show(before, light)
@@ -238,15 +279,20 @@ final class PageLook: NSObject {
               let place = caretPlace else { caret.hide(); shineOnLine(); return }
         caret.isComposing = editor.hasMarkedText()
         caret.show(at: place.caret, move)
-        glow.shine(on: CGPoint(x: editor.columnStart + editor.column / 2, y: place.caret.midY))
+        lamp = CGPoint(x: editor.columnStart + editor.column / 2, y: place.caret.midY)
+        pageMoved()
     }
+
+    /// The light stays with its line while the page moves.
+    func pageMoved() { if !glow.isHidden { glow.shine(on: glow.convert(lamp, from: editor)) } }
 
     /// For pictures of a window that isn't in front.
     var alwaysShowsCaret = false
 
     private func shineOnLine() {
         guard !glow.isHidden, let place = caretPlace else { return }
-        glow.shine(on: CGPoint(x: editor.columnStart + editor.column / 2, y: place.caret.midY))
+        lamp = CGPoint(x: editor.columnStart + editor.column / 2, y: place.caret.midY)
+        pageMoved()
     }
 
     // MARK: The writing line
