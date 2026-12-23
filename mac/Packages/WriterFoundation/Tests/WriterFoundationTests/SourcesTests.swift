@@ -154,3 +154,16 @@ final class SourcesTests: XCTestCase {
         }
     }
 }
+
+final class SpokenTextTests: XCTestCase {
+    func testOnlyWordsAreRead() {
+        let text = "# A **title**\n\nSee [the *mill*](https://a.b/c) now. It ~~was~~ is `x` old. <!-- not this -->\n\n```\ncode\n```\n- snake_case stays"
+        let found = SpokenText.sentences(of: Array(text.utf16), in: 0..<text.utf16.count)
+        XCTAssertEqual(found.map(\.words).prefix(2), ["A title", "See the mill now."])
+        XCTAssertTrue(found[0].isHeading)
+        XCTAssertFalse(found.contains { $0.words.contains("code\n") || $0.words.contains("not this") || $0.words.contains("https") })
+        XCTAssertEqual(found.last?.words, "snake_case stays")
+        let part = SpokenText.sentences(of: Array(text.utf16), in: 15..<30)
+        XCTAssertEqual(part.count, 1)
+    }
+}

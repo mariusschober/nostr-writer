@@ -65,6 +65,12 @@ public struct Paper: Equatable, Sendable {
     /// Behind words that were added since.
     public var insertion: Ink { name == .day ? Ink(0xE9F1F1) : paper.mixed(with: second, name == .lamp ? 0.1 : 0.16) }
 
+    /// The measure of a sentence beside the page.
+    public var bars: Ink { name == .day ? Ink(0xA79FBC) : rest }
+    /// Words that are gone, and the line through them.
+    public var deletion: Ink { name == .day ? Ink(0x8A8497) : quiet }
+    public var strike: Ink { name == .day ? Ink(0xB7B0C4) : rest }
+
     // MARK: What a letter looks like
 
     /// What a piece of the text is. The page keeps this and not a colour.

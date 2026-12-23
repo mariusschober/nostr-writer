@@ -135,8 +135,20 @@ The caret is 2.5 wide and breathes in 3.4 seconds, six times, then it stands sti
 - Drawer, settings, notes and ⌘O lie over the margins and never move the column. Below 280 points beside the column they lie on a paper of their own over the page, and the next key takes them away.
 - ⌘Z in the drawer takes back what was done there with a file; on the page it takes back words.
 - Until Publish gets its own page, it keeps the choice of style and paper size above the pages. Without them nobody could change either.
-- Until Revise shows where words came from, a small panel does: Sentence > Mark Where It Came From….
 - "Save" answers with "Kept at 16:05" and keeps a version, though the text was safe before.
+
+## Reading over a text
+
+- Four lenses lie over the page: Rhythm, Words, Changes, Sources. ⌘2 opens the one this text was last read with, ⌘2 again the next. A mark is chosen or the caret stands in the text, never both; any letter puts the caret back.
+- The lenses point. Only Return on a note, or a click on it, changes a word, and that is one undo step.
+- "Let be" is remembered in the side file by a short fingerprint of the sentence, so it ends when the sentence changes.
+- Words are weighed only around what is in sight. Spelling comes from the system's own dictionary on this Mac.
+- Changes shows a page of its own that can't be written on. Putting something back is counted as the author's own earlier words, not as news from another app, and a version of the text is kept first.
+- Where words came from is kept as places in the side file and moves along with every edit. The name of the app a passage was copied in is taken only when that app was in front while the clipboard changed; the clipboard itself is not read for it.
+- What was marked in earlier versions of the app appears in Sources. New marks also go into the writing record if it is on.
+- A passage of more than a sentence that is deleted in one go lies beside the text for 30 days, one set aside on purpose until it is used or thrown away.
+- Pause and deletion of the detailed history are in Settings, under the writing record. The inspector is gone.
+- A sentence that was moved and changed at once counts as a new one.
 
 ## The hands
 

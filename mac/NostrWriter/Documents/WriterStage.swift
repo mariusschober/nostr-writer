@@ -13,6 +13,8 @@ final class WritingPage: NSViewController {
     private let editor: MarkdownTextView
     private var scrollTop: NSLayoutConstraint?
     private var bar: NSView?
+    /// Where the first line begins, if not at 22 % of the window.
+    var firstLine: CGFloat?
     private var noticeStart: NSLayoutConstraint?
 
     init(editor: MarkdownTextView) { self.editor = editor; super.init(nibName: nil, bundle: nil) }
@@ -52,7 +54,7 @@ final class WritingPage: NSViewController {
         // Six points of paper lie around the sentence, so that words behind it don't disturb.
         noticeStart?.constant = max(18, editor.convert(NSPoint(x: editor.columnStart, y: 0), to: view).x - 6)
         let height = view.bounds.height, above = height - scroll.frame.maxY
-        let insets = NSEdgeInsets(top: max(0, (height * 0.22).rounded() - above), left: 0, bottom: (height * 0.55).rounded(), right: 0)
+        let insets = NSEdgeInsets(top: max(0, (firstLine ?? (height * 0.22).rounded()) - above), left: 0, bottom: (height * 0.55).rounded(), right: 0)
         guard insets.top != scroll.contentInsets.top || insets.bottom != scroll.contentInsets.bottom else { return }
         let clip = scroll.contentView, wasAtTop = clip.bounds.minY <= -scroll.contentInsets.top + 0.5
         scroll.contentInsets = insets

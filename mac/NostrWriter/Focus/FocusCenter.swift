@@ -199,6 +199,7 @@ final class FocusCenter: ObservableObject {
         #selector(WriterWindowController.moveText(_:)): .close,
         #selector(WriterWindowController.togglePageSettings(_:)): .settingsChange,
         #selector(WriterWindowController.markSource(_:)): .openDocument,
+        #selector(WriterWindowController.showChanges(_:)): .openDocument,
         #selector(AppDelegate.openRecent(_:)): .openDocument,
         #selector(WriterWindowController.exportPDF(_:)): .openDocument,
         #selector(WriterWindowController.exportWord(_:)): .openDocument,

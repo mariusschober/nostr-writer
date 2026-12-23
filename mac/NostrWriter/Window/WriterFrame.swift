@@ -11,6 +11,9 @@ final class WriterFrame: NSViewController {
     let footer = NSTextField(labelWithString: "")
     let circles = CirclesView(frame: NSRect(x: 20, y: 24, width: 52, height: 12))
     let name = NameLine()
+    let lenses = LensBar()
+    /// Notes level with the lines they belong to.
+    let beside = BesideView()
     private let veil = VeilView()
     /// Publish: another view of the same text, in front of the page.
     private var other: NSView?
@@ -26,14 +29,15 @@ final class WriterFrame: NSViewController {
         footer.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .regular); footer.textColor = WriterColor.quiet; footer.alignment = .right
         footer.setAccessibilityIdentifier("footer")
         circles.alphaValue = 0; circles.setAccessibilityElement(false)
-        for one in [veil, footer, places, circles, name] as [NSView] { view.addSubview(one) }
+        lenses.isHidden = true
+        for one in [beside, veil, footer, places, circles, name, lenses] as [NSView] { view.addSubview(one) }
         view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
 
     override func mouseMoved(with event: NSEvent) { onMouseMove?(event.locationInWindow); super.mouseMoved(with: event) }
 
     /// What leaves while words are coming.
-    var around: [NSView] { [places, footer, name, veil] }
+    var around: [NSView] { [places, footer, name, veil, lenses] }
 
     // MARK: What lies in it
 
@@ -42,7 +46,7 @@ final class WriterFrame: NSViewController {
         page = new
         addChild(new)
         new.view.frame = view.bounds
-        view.addSubview(new.view, positioned: .below, relativeTo: veil)
+        view.addSubview(new.view, positioned: .below, relativeTo: beside)
         view.needsLayout = true
         view.layoutSubtreeIfNeeded()
     }
@@ -52,7 +56,7 @@ final class WriterFrame: NSViewController {
         other = new
         if let new {
             new.frame = otherRoom
-            view.addSubview(new, positioned: .below, relativeTo: veil)
+            view.addSubview(new, positioned: .below, relativeTo: beside)
             new.alphaValue = 0
         }
         Motion.places.run { new?.animator().alphaValue = 1; old?.animator().alphaValue = 0; page?.view.animator().alphaValue = new == nil ? 1 : 0 } then: { [weak self] in
@@ -108,10 +112,13 @@ final class WriterFrame: NSViewController {
         let bar = places.fittingSize
         places.frame = NSRect(x: ((size.width - bar.width) / 2).rounded(), y: 16, width: bar.width, height: PlacesBar.height)
         name.frame = NSRect(x: 86, y: 16, width: max(0, min(260, places.frame.minX - 106)), height: 28)
+        let bars = lenses.fittingSize
+        lenses.frame = NSRect(x: size.width - 24 - bars.width, y: 16, width: bars.width, height: 28)
         placeFooter()
         // A note needs its own width, the air before it and the edge of the window.
         let isNarrow = column.lowerBound < 32 + 224 + 24
         if isNarrow != self.isNarrow { self.isNarrow = isNarrow; DispatchQueue.main.async { [weak self] in self?.onRoomChange?() } }
+        beside.frame = view.bounds; beside.column = column; beside.isNarrow = isNarrow; beside.needsLayout = true
         if let drawer { drawer.frame = isNarrow ? NSRect(x: 8, y: 56, width: 252, height: max(0, size.height - 64)) : NSRect(x: 16, y: 74, width: 228, height: max(0, size.height - 74 - 18)) }
         if let margin {
             let wanted = margin.fittingSize, height = min(wanted.height, size.height - 84 - 40)
@@ -136,12 +143,13 @@ final class WriterFrame: NSViewController {
     }
 
     /// During a session only the text is left, and the line of the session above it.
-    var isBare = false { didSet { for one in [places, veil, footer, name] as [NSView] { one.isHidden = isBare }; if !isBare { name.isHidden = true } } }
+    var isBare = false { didSet { for one in [places, veil, footer, name] as [NSView] { one.isHidden = isBare }; if !isBare { name.isHidden = true }; lenses.isHidden = isBare || !showsLenses } }
+    var showsLenses = false { didSet { lenses.isHidden = isBare || !showsLenses } }
 
     /// The page steps back behind what lies over it.
     func rest(_ isResting: Bool) { Motion.light.run { page?.view.animator().alphaValue = isResting ? 0.4 : 1 } }
 
-    func dress() { places.dress(); veil.needsDisplay = true; footer.textColor = WriterColor.quiet; circles.needsDisplay = true }
+    func dress() { places.dress(); lenses.dress(); veil.needsDisplay = true; footer.textColor = WriterColor.quiet; circles.needsDisplay = true }
 }
 
 /// Holds something over the whole page. A click beside it takes it away.

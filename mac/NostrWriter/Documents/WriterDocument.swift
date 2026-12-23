@@ -32,6 +32,13 @@ final class WriterDocument: NSDocument {
     var desk = WriterDesk.current
     /// What the app remembers about this text beside its words.
     var note = WriterMemory.Note()
+    var hasFile: Bool { savedFile != nil }
+    /// Words of an earlier version come back; they are no news from another app.
+    private(set) var isPuttingBack = false
+    func puttingBack(_ body: () -> Void) { isPuttingBack = true; defer { isPuttingBack = false }; body() }
+    /// A passage is laid beside on purpose, so it isn't kept a second time.
+    private(set) var isParking = false
+    func parking(_ body: () -> Void) { isParking = true; defer { isParking = false }; body() }
     private var selectedScope: SelectedSourceLease?
     private(set) var derivedFrom: SourceSnapshot?
     private(set) var session: DocumentSession?
@@ -204,6 +211,8 @@ final class WriterDocument: NSDocument {
             else { desk.remember(source.documentID.rawValue, at: fileURL, digest: source.digest) }
         }
         page.goBack(to: note)
+        if candidate == nil { beginSources(bytes) }
+        if note.aside != nil { changeAside { $0.tidy(now: Date().timeIntervalSince1970) } }
         if savedFile != nil { Task { await fileLifecycle.takeInPutAside() } }
         return page
     }
@@ -234,6 +243,7 @@ final class WriterDocument: NSDocument {
                 note = desk.note(number)
                 if let selection = words.selection { note.selection = selection; note.firstVisible = words.firstVisible } else { pageController?.goBack(to: note) }
             }
+            if let opened = words.utf8 as Data? { beginSources(opened) }
             if let savedFile { desk.remember(documentID.rawValue, at: savedFile.url, digest: savedFile.source.digest) }
         }
     }
@@ -680,6 +690,7 @@ final class WriterDocument: NSDocument {
         if let line = pageController?.nextLine.line { note.nextLine = line }
         if let place = pageController?.placeOnPage { (note.selection, note.firstVisible) = place }
         caretMovedAt = nil
+        if note.sources != nil, let source = session?.snapshot { note.sources?.digest = source.digest }
         desk.keep(note, for: documentID.rawValue)
     }
 
@@ -929,7 +940,7 @@ final class WriterDocument: NSDocument {
                 return
             }
             keepVersion(.big)
-            takeIn(text, named: "Revert")
+            puttingBack { takeIn(text, named: "Revert") }
         }
     }
 
@@ -1096,6 +1107,7 @@ extension WriterDocument {
         // the file looking modified after every edit was undone.
         if case .undo = command.origin { updateChangeCount(.changeUndone) } else { updateChangeCount(.changeDone) }
         arm()
+        noteSources(receipt)
         retainAnnotationLineage(through: receipt)
         noteOrigin(receipt.command.origin, capture: capture)
         onReceipt?(receipt)
@@ -1191,6 +1203,7 @@ extension WriterDocument {
                 self.pendingHistory += self.historyBeforeAttachment.map { var edit = $0; edit.epoch = epoch.id; return edit }
                 self.historyBeforeAttachment.removeAll()
                 self.annotations = (try? await journal.annotations(documentID: documentID)) ?? []
+                self.takeInAnnotations()
                 self.historyRetention = (try? await journal.retentionState()) ?? .healthy
                 self.recordingState = .observing
                 self.historyError = nil

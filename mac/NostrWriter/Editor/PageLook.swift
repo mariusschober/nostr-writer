@@ -22,6 +22,11 @@ final class PageLook: NSObject {
     /// The light is going on or off, which concerns the whole page.
     private var isWide = false
     private var line = WritingLine()
+    /// Stretches that have a colour of their own while one reads over the text.
+    struct Passage: Equatable { var range: Range<Int>; let colour: Ink; var strength = 1.0 }
+    private(set) var passages: [Passage] = []
+    /// While a mark is chosen, the caret stands nowhere.
+    var hidesCaret = false { didSet { if hidesCaret != oldValue { showCaret() } } }
     private var mode = PageLight.Mode.off, hasInk = true
     private var size: CGFloat = 20
     private var link: CADisplayLink?
@@ -91,9 +96,18 @@ final class PageLook: NSObject {
     /// Everything behind a change moves along.
     func edited(_ span: EditSpan) {
         ink.edited(span); light.edited(span); lightBefore?.edited(span)
+        if !passages.isEmpty { passages = passages.compactMap { one in span.moves(one.range).map { Passage(range: $0, colour: one.colour, strength: one.strength) } } }
     }
 
     func scrolledByHand() { line.pause() }
+
+    func paint(_ new: [Passage]) {
+        let old = passages
+        guard new != old else { return }
+        passages = new
+        let changed = old.filter { !new.contains($0) } + new.filter { !old.contains($0) }
+        if changed.count > 40 { recolour(nil) } else { for one in changed { recolour(one.range) } }
+    }
 
     // MARK: Where the caret is
 
@@ -123,7 +137,8 @@ final class PageLook: NSObject {
         let start = stretch.lowerBound, end = min(storage.length, stretch.upperBound)
         guard start >= 0, start < end, let first = content.location(content.documentRange.location, offsetBy: start) else { return }
         let now = clock(), part = lightBefore == nil ? 1 : Motion.eased((now - lightSince) / Motion.light.seconds)
-        let edges = (ink.edges + light.edges + (lightBefore?.edges ?? [])).filter { $0 > start && $0 < end }.sorted()
+        let near = passages.filter { $0.range.lowerBound < end && $0.range.upperBound > start }
+        let edges = (ink.edges + light.edges + (lightBefore?.edges ?? []) + near.flatMap { [$0.range.lowerBound, $0.range.upperBound] }).filter { $0 > start && $0 < end }.sorted()
         storage.enumerateAttribute(.writerRole, in: NSRange(location: start, length: end - start), options: .longestEffectiveRangeNotRequired) { value, run, _ in
             let role = (value as? Int).flatMap(Paper.Role.init) ?? .words
             var from = run.location
@@ -131,6 +146,7 @@ final class PageLook: NSObject {
                 let wetness = ink.wetness(at: from, now: now)
                 var colour = paper.colour(role, light.level(at: from), wetness: wetness)
                 if let lightBefore { colour = paper.colour(role, lightBefore.level(at: from), wetness: wetness).mixed(with: colour, part) }
+                if let one = near.last(where: { $0.range.contains(from) }) { colour = colour.mixed(with: one.colour, one.strength) }
                 if let lower = content.location(first, offsetBy: from - start), let upper = content.location(first, offsetBy: to - start),
                    let range = NSTextRange(location: lower, end: upper) {
                     layout.setRenderingAttributes([.foregroundColor: colour.colour], for: range)
@@ -275,7 +291,7 @@ final class PageLook: NSObject {
 
     func showCaret(_ move: CaretView.Move = .stepped) {
         lastCaret = editor.selectedRange().location
-        guard let window = editor.window, window.isKeyWindow || alwaysShowsCaret, window.firstResponder === editor, editor.selectedRange().length == 0 || editor.hasMarkedText(),
+        guard !hidesCaret, let window = editor.window, window.isKeyWindow || alwaysShowsCaret, window.firstResponder === editor, editor.selectedRange().length == 0 || editor.hasMarkedText(),
               let place = caretPlace else { caret.hide(); shineOnLine(); return }
         caret.isComposing = editor.hasMarkedText()
         caret.show(at: place.caret, move)
@@ -304,6 +320,15 @@ final class PageLook: NSObject {
         let visible = scroll.contentView.bounds
         let new = line.follow(caret: (place.line.minY, place.line.height), visible: (goal ?? visible.minY, visible.height), reason)
         if let new { glide(to: new, scroll) }
+    }
+
+    /// Moves the page so that a place can be read, if it can't be already.
+    func bring(_ place: Int, spare: CGFloat = 90) {
+        guard let scroll = editor.enclosingScrollView, let height = editor.height(of: place) else { return }
+        let visible = scroll.contentView.bounds, wanted = (visible.height * 0.38).rounded()
+        guard height < spare || height > visible.height - spare - 60 else { return }
+        line.pause()
+        if abs(height) > visible.height * 3 { editor.put(place, at: wanted) } else { glide(to: visible.minY + height - wanted, scroll) }
     }
 
     private func glide(to y: CGFloat, _ scroll: NSScrollView) {

@@ -35,6 +35,13 @@ final class PageController: NSViewController, NSTextViewDelegate {
     var onStatus: (() -> Void)?
     /// Returns true if Escape had something to close.
     var onEscape: (() -> Bool)?
+    /// Something in the text moved, before anything is drawn.
+    var onEdit: ((EditSpan) -> Void)?
+    var onPageMoved: (() -> Void)?
+    /// More is known about where the words came from.
+    var onSources: (() -> Void)?
+    var onAside: (() -> Void)?
+    var onSetAside: (() -> Void)?
 
     init(writerDocument: WriterDocument, dictationGate: DictationGate = .live) {
         self.writerDocument = writerDocument
@@ -79,7 +86,8 @@ final class PageController: NSViewController, NSTextViewDelegate {
             writerDocument.assets.insert(pictures, at: place)
         }
         nextLine.onChange = { [weak self] in self?.writerDocument.nextLine = $0 }
-        text.onEdit = { [weak self] in self?.nextLine.edited($0) }
+        text.onEdit = { [weak self] in self?.nextLine.edited($0); self?.onEdit?($0) }
+        editor.carry = { [weak self] in self?.writerDocument.carry($0) }
         editor.usesFindBar = true
         page.scroll.findBarPosition = .belowContent
         editor.setAccessibilityLabel("Markdown editor")
@@ -121,7 +129,7 @@ final class PageController: NSViewController, NSTextViewDelegate {
         pageChanged()
     }
 
-    @objc private func pageMoved(_ notification: Notification) { look.pageMoved() }
+    @objc private func pageMoved(_ notification: Notification) { look.pageMoved(); onPageMoved?() }
 
     func undoManager(for view: NSTextView) -> UndoManager? { writerDocument.undoManager }
 
@@ -296,6 +304,27 @@ final class PageController: NSViewController, NSTextViewDelegate {
         dictation.onStateChange = { [weak self] _ in self?.refreshStatus() }
         dictation.toggle()
         refreshStatus()
+    }
+
+    // MARK: - Set aside
+
+    /// Takes a passage out of the text and lays it beside.
+    func setAside(_ passage: Range<Int>) {
+        let hole = hands.hole(of: NSRange(passage)), words = text.read(passage)
+        guard let start = text.byte(at: passage.lowerBound), !words.isEmpty else { return }
+        let document = writerDocument, bytes = NativeText.utf8(of: words), source = document.note.sources?.carry(bytes, at: start).marks
+        let one = SetAside.Passage(text: String(decoding: words, as: UTF16.self), when: Date().timeIntervalSince1970, how: .parked, after: document.sentence(before: start), source: source?.isEmpty == false ? source : nil)
+        document.parking { hands.make(TextMove(range: hole, replacement: "", selection: hole.lowerBound..<hole.lowerBound, name: "Set Aside", cause: .moving), as: .cut) }
+        document.changeAside { $0.park(one) }
+    }
+
+    /// The selection, or the sentence with the caret.
+    @objc func setSelectionAside(_ sender: Any?) {
+        guard !editor.hasMarkedText() else { return }
+        let selection = editor.selectedRange(), range = selection.length > 0 ? Range(selection)! : SentencePast.range(of: selection.location, in: text.read(0..<text.length))
+        guard let range, !range.isEmpty else { return }
+        setAside(range)
+        onSetAside?()
     }
 
     /// Shows a stretch of the text, selected, a little above the middle.

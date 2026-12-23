@@ -131,8 +131,17 @@ private struct RecordSettings: View {
                 .font(.callout).foregroundStyle(.quiet)
             Text("Recording starts from the moment you turn it on. Deleting a document's history leaves the document alone and can't recall a writing record you already exported.")
                 .font(.callout).foregroundStyle(.quiet)
+            if let document = Self.front {
+                Button("Delete the History of “\(document.displayName ?? "Untitled")”…") { isDeleting = true }
+                    .confirmationDialog("Delete this text’s detailed writing history?", isPresented: $isDeleting) {
+                        Button("Delete History", role: .destructive) { Task { await document.deleteLocalHistory() } }
+                    } message: { Text("Deleted words and times that were recorded go for good. The text and its earlier versions stay.") }
+            }
         }
     }
+    @State private var isDeleting = false
+    /// The text in the window behind this one.
+    private static var front: WriterDocument? { NSApp.orderedWindows.lazy.compactMap { ($0.windowController as? WriterWindowController)?.writerDocument }.first }
 }
 
 private struct EraseSettings: View {
