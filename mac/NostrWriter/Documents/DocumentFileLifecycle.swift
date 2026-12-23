@@ -19,6 +19,7 @@ final class DocumentFileLifecycle {
     private weak var document: WriterDocument?
     private let files = CoordinatedSourceFiles()
     private var checkTask: Task<Void, Never>?
+    private var putAside: Task<Void, Never>?
     private var needsCheck = false
     private var stopped = false
     private var asked: ContinuousClock.Instant?
@@ -103,6 +104,15 @@ final class DocumentFileLifecycle {
     /// Of two Macs that wrote, a cloud drive takes one version and puts the other
     /// aside. Its words come in the same way; nobody has to choose.
     func takeInPutAside() async {
+        // Opening a text and the drive's own message can come together. One after
+        // the other, or both would bring in the same words.
+        let before = putAside
+        let task = Task { await before?.value; await bringInPutAside() }
+        putAside = task
+        await task.value
+    }
+
+    private func bringInPutAside() async {
         guard let document, !stopped, let url = document.fileURL, document.savedFile != nil else { return }
         let source = cloud, others = await Task.detached { source.unresolved(url) }.value
         guard !others.isEmpty else { return }

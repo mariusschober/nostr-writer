@@ -142,10 +142,9 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     }
 
     private func emptyText() throws -> WriterDocument {
-        let controller = NSDocumentController.shared
-        guard let new = try controller.makeUntitledDocument(ofType: controller.defaultType ?? WriterDocument.markdown) as? WriterDocument else { throw CocoaError(.featureUnsupported) }
+        let new = try WriterDocument(type: WriterDocument.markdown)
         new.desk = writerDocument.desk
-        controller.addDocument(new)
+        NSDocumentController.shared.addDocument(new)
         return new
     }
 
@@ -618,7 +617,7 @@ private final class Raised: NSView {
 private struct NameField: View {
     @State var name: String
     var onDone: (String?) -> Void
-    @FocusState private var hasKeys: Bool
+    @SwiftUI.FocusState private var hasKeys: Bool
 
     var body: some View {
         TextField("Name", text: $name).textFieldStyle(.plain).font(.system(size: 14)).focused($hasKeys)

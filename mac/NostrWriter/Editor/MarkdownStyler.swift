@@ -80,7 +80,7 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
 
     func restyle(_ storage: NSTextStorage) {
         unfinished = []; changed = nil
-        dress(storage) { self.style(storage, covering: NSRange(location: 0, length: storage.length)) }
+        dress(storage) { self.style(storage, covering: NSRange(location: 0, length: storage.length), isNew: true) }
     }
 
     /// Only notes what changed. Dressing here would widen the edit to the whole
@@ -134,7 +134,8 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
         }
     }
 
-    private func style(_ storage: NSTextStorage, covering edited: NSRange) {
+    /// - Parameter isNew: nothing is worth comparing, everything is dressed again.
+    private func style(_ storage: NSTextStorage, covering edited: NSRange, isNew: Bool = false) {
         let text = storage.mutableString as NSString
         guard text.length > 0 else { return }
         let first = text.paragraphRange(for: NSRange(location: min(edited.location, text.length), length: 0))
@@ -166,9 +167,37 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
                 beyond += 1
             }
             let line = text.substring(with: range)
-            heading = clothe(line, range, isInside, after: heading, storage)
+            if isNew {
+                heading = clothe(line, range, isInside, after: heading, storage)
+            } else {
+                let wanted = NSMutableAttributedString(string: line)
+                heading = clothe(line, NSRange(location: 0, length: range.length), isInside, after: heading, wanted)
+                wear(wanted, range, storage)
+            }
             if Self.isFence(line) { isInside.toggle() }
             location = NSMaxRange(range)
+        }
+    }
+
+    /// Changes only what a letter does not wear yet. Each stretch that changes moves
+    /// everything the text keeps about what follows, so a key in a book would cost
+    /// more than one in a note.
+    private func wear(_ clothes: NSAttributedString, _ range: NSRange, _ storage: NSTextStorage) {
+        clothes.enumerateAttributes(in: NSRange(location: 0, length: clothes.length)) { wanted, part, _ in
+            func put(_ stretch: Range<Int>) {
+                storage.addAttributes(wanted, range: NSRange(stretch))
+                if wanted[.kern] == nil { storage.removeAttribute(.kern, range: NSRange(stretch)) }
+            }
+            let end = range.location + NSMaxRange(part)
+            var location = range.location + part.location, different: Int?
+            while location < end {
+                var worn = NSRange()
+                let now = storage.attributes(at: location, effectiveRange: &worn)
+                let isWorn = (now[.kern] == nil) == (wanted[.kern] == nil) && wanted.allSatisfy { key, value in (now[key] as? NSObject)?.isEqual(value) == true }
+                if isWorn, let start = different { put(start..<location); different = nil } else if !isWorn, different == nil { different = location }
+                location = min(end, NSMaxRange(worn))
+            }
+            if let start = different { put(start..<end) }
         }
     }
 
@@ -181,7 +210,7 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
 
     /// - Parameter above: how large the heading in the line before is, or 0.
     /// - Returns: the same for this line.
-    private func clothe(_ line: String, _ range: NSRange, _ isInside: Bool, after above: Int, _ storage: NSTextStorage) -> Int {
+    private func clothe(_ line: String, _ range: NSRange, _ isInside: Bool, after above: Int, _ storage: NSMutableAttributedString) -> Int {
         func part(_ found: NSRange) -> NSRange { NSRange(location: range.location + found.location, length: found.length) }
         func set(_ role: Paper.Role, _ found: NSRange) { storage.addAttribute(.writerRole, value: role.rawValue, range: part(found)) }
         func dress(_ cut: WriterFace.Cut, _ style: NSParagraphStyle, _ role: Paper.Role = .words) {

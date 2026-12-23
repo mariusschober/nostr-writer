@@ -85,7 +85,10 @@ final class WriterFrame: NSViewController {
         Motion.drawer.run { new?.animator().alphaValue = 1; old?.animator().alphaValue = 0 } then: { old?.removeFromSuperview() }
     }
 
-    func isShown(_ part: Part) -> Bool { (switch part { case .drawer: drawer; case .margin: margin; case .sheet: sheet; case .keys: keys }) != nil }
+    func isShown(_ part: Part) -> Bool {
+        let view = switch part { case .drawer: drawer; case .margin: margin; case .sheet: sheet; case .keys: keys }
+        return view != nil
+    }
 
     // MARK: Where it lies
 
@@ -143,11 +146,11 @@ final class WriterFrame: NSViewController {
 
 /// Holds something over the whole page. A click beside it takes it away.
 final class Backdrop: NSView {
-    private let content: NSView, width: CGFloat, top: CGFloat, shadow: CGFloat
+    private let content: NSView, width: CGFloat, top: CGFloat, air: CGFloat
     var onClick: (() -> Void)?
 
     init(_ content: NSView, width: CGFloat, top: CGFloat, shadow: CGFloat) {
-        self.content = content; self.width = width; self.top = top; self.shadow = shadow
+        self.content = content; self.width = width; self.top = top; air = shadow
         super.init(frame: .zero)
         addSubview(content)
     }
@@ -156,12 +159,12 @@ final class Backdrop: NSView {
     override func layout() {
         super.layout()
         // The view is larger than the paper by the room its shadow needs.
-        let width = min(width, bounds.width - 48), height = min(content.fittingSize.height, bounds.height - top + shadow)
-        content.frame = NSRect(x: ((bounds.width - width) / 2).rounded(.down) - shadow, y: top - shadow, width: width + 2 * shadow, height: height)
+        let width = min(width, bounds.width - 48), height = min(content.fittingSize.height, bounds.height - top + air)
+        content.frame = NSRect(x: ((bounds.width - width) / 2).rounded(.down) - air, y: top - air, width: width + 2 * air, height: height)
     }
     override func hitTest(_ point: NSPoint) -> NSView? {
         let here = superview.map { convert(point, from: $0) } ?? point
-        return content.frame.insetBy(dx: shadow, dy: shadow).contains(here) ? super.hitTest(point) : self
+        return content.frame.insetBy(dx: air, dy: air).contains(here) ? super.hitTest(point) : self
     }
     override func mouseDown(with event: NSEvent) { onClick?() }
 }

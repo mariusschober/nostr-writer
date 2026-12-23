@@ -52,10 +52,13 @@ struct PastedTextTests {
         #expect(PastedText(page: Reader.read("<p>a <b>b</b></p>")).hasForm)
     }
 
-    @Test func deepPagesEnd() {
+    /// On the main thread, like the app: the others have only a sixteenth of its stack.
+    @MainActor @Test func deepPagesEnd() {
         var node = PastedText.Node.words("in")
         for _ in 0..<5_000 { node = .element("div", [:], [node]) }
         #expect(PastedText(page: node).markdown == "")
+        // Part of a page is worse than its plain words.
+        #expect(!PastedText(page: .element("body", [:], [.element("h1", [:], [.words("Title")]), node])).hasForm)
     }
 
     @Test func quotation() {

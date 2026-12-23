@@ -59,6 +59,12 @@ final class WritingPage: NSViewController {
         if wasAtTop { clip.scroll(to: NSPoint(x: clip.bounds.minX, y: -insets.top)); scroll.reflectScrolledClipView(clip) }
     }
 
+    /// Behind the text and the line below it.
+    func lay(_ glow: NSView) {
+        glow.frame = view.bounds; glow.autoresizingMask = [.width, .height]
+        view.addSubview(glow, positioned: .below, relativeTo: nil)
+    }
+
     var onScrollByHand: (() -> Void)? { get { scroll.onScrollByHand } set { scroll.onScrollByHand = newValue } }
 
     func showPlaceholder(in font: NSFont) { placeholder.font = font; placeholder.sizeToFit(); placePlaceholder() }
@@ -170,6 +176,18 @@ final class CirclesView: NSView {
 /// The room around the text belongs to it: a click above or below puts the caret there.
 final class PageScroll: NSScrollView {
     var onScrollByHand: (() -> Void)?
+
+    /// The system sets its own choice again whenever a mouse comes or goes. A bar
+    /// that takes room would push the column out of the middle.
+    override var scrollerStyle: NSScroller.Style { get { .overlay } set { super.scrollerStyle = .overlay } }
+
+    /// The system lays the find bar above the inset, which is half a page high here.
+    override func tile() {
+        super.tile()
+        guard isFindBarVisible, let findBarView, findBarView.superview === self else { return }
+        let y = isFlipped ? bounds.maxY - findBarView.frame.height : bounds.minY
+        if findBarView.frame.minY != y { findBarView.setFrameOrigin(NSPoint(x: findBarView.frame.minX, y: y)) }
+    }
 
     override func mouseDown(with event: NSEvent) {
         guard let editor = documentView as? NSTextView else { return super.mouseDown(with: event) }

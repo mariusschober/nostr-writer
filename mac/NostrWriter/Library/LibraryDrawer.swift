@@ -16,8 +16,8 @@ struct LibraryDrawer: View {
     @State private var name = ""
     @State private var typed = ""
     @State private var typedAt = Date.distantPast
-    @FocusState private var hasKeys: Bool
-    @FocusState private var isNaming: Bool
+    @SwiftUI.FocusState private var hasKeys: Bool
+    @SwiftUI.FocusState private var isNaming: Bool
 
     static let width: CGFloat = 228
 

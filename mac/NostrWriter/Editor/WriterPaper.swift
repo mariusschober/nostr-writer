@@ -58,7 +58,8 @@ enum PaperChoice: String, CaseIterable, Sendable {
 /// The colours of the paper on the desk, for everything around the page.
 enum WriterColor {
     static var paper: NSColor { dynamic(\.paper) }
-    static var ink: NSColor { dynamic(\.ink) }
+    /// Always the same object, so that the page can tell that a letter wears it already.
+    static let ink = dynamic(\.ink)
     static var caret: NSColor { dynamic(\.caret) }
     static var mark: NSColor { dynamic(\.mark) }
     static var link: NSColor { dynamic(\.violet) }

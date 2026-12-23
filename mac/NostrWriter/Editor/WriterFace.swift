@@ -37,8 +37,9 @@ enum WriterFace: String, CaseIterable, Sendable {
         var line: CGFloat { (size * (level == 1 ? 1.9 : 1.7)).rounded() }
     }
 
-    @MainActor private static var made: [Key: NSFont] = [:]
-    private struct Key: Hashable { let face: WriterFace, cut: Cut }
+    /// Tests that bring the faces late empty it.
+    @MainActor static var made: [Key: NSFont] = [:]
+    struct Key: Hashable { let face: WriterFace, cut: Cut }
 
     /// Building a font costs more than drawing with it, so each is built once.
     @MainActor

@@ -1,4 +1,6 @@
 import AppKit
+import Network
+import os
 import WriterFoundation
 import XCTest
 
@@ -68,7 +70,7 @@ final class HandsAppTests: XCTestCase {
             checkBytes(document)
             rest()
             if after.filter({ $0 != "|" }) != before.filter({ !"|⟦⟧".contains($0) }) {
-                XCTAssertEqual(document.session?.lastMutation?.command.origin, .directNativeInput, "\(before) \(act)")
+                XCTAssertEqual(document.session?.lastMutation?.command.origin, act.hasSuffix("tab") ? .formatting : .directNativeInput, "\(before) \(act)")
                 document.undoManager?.undo()
                 XCTAssertEqual(page.editor.string, before.filter { !"|⟦⟧".contains($0) }, "undo \(before) \(act)")
                 document.undoManager?.redo()
@@ -211,6 +213,62 @@ final class HandsAppTests: XCTestCase {
         document.close()
     }
 
+    func testRichLists() throws {
+        let plain = NSFont.systemFont(ofSize: 12), text = NSMutableAttributedString()
+        func add(_ words: String, _ change: (NSMutableParagraphStyle) -> Void = { _ in }) {
+            let style = NSMutableParagraphStyle(); change(style)
+            text.append(NSAttributedString(string: words + "\n", attributes: [.font: plain, .paragraphStyle: style]))
+        }
+        let bullets = NSTextList(markerFormat: .disc, options: 0), inner = NSTextList(markerFormat: .disc, options: 0), numbers = NSTextList(markerFormat: .decimal, options: 0)
+        add("Words before.")
+        add("\t•\tsoft") { $0.textLists = [bullets] }
+        add("\t•\tvery soft") { $0.textLists = [bullets, inner] }
+        add("\t•\thard") { $0.textLists = [bullets] }
+        add("Between.")
+        add("\t1.\tsharpen") { $0.textLists = [numbers] }
+        add("\t2.\twrite") { $0.textLists = [numbers] }
+        let data = try XCTUnwrap(text.rtf(from: NSRange(location: 0, length: text.length)))
+        XCTAssertEqual(PageReading.readRich(data)?.markdown, "Words before.\n\n- soft\n  - very soft\n- hard\n\nBetween.\n\n1. sharpen\n2. write")
+    }
+
+    /// Whoever put a picture into a page would learn who pastes it, and when.
+    func testNothingIsLoadedFromAPage() async throws {
+        let calls = OSAllocatedUnfairLock(initialState: 0), listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { calls.withLock { $0 += 1 }; $0.cancel() }
+        let isReady = expectation(description: "ready")
+        listener.stateUpdateHandler = { if case .ready = $0 { isReady.fulfill() } }
+        listener.start(queue: .global())
+        await fulfillment(of: [isReady], timeout: 5)
+        defer { listener.cancel() }
+        let here = "http://127.0.0.1:\(try XCTUnwrap(listener.port).rawValue)"
+        let page = "<!DOCTYPE html SYSTEM '\(here)/a.dtd'><html><head><link rel='stylesheet' href='\(here)/a.css'></head><body><h1>Für Übermut</h1><img src='\(here)/a.png'><iframe src='\(here)/b'></iframe></body></html>"
+        XCTAssertEqual(PageReading.read(Data(page.utf8))?.markdown, "# Für Übermut")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(calls.withLock { $0 }, 0)
+    }
+
+    func testTheFindBarLiesBelowThePageAndMovesNoWord() throws {
+        let (document, page) = try page((1...200).map { "Line \($0)." }.joined(separator: "\n\n") + "|")
+        defer { document.close() }
+        let editor = page.editor, scroll = try XCTUnwrap(editor.enclosingScrollView), place = (editor.string as NSString).range(of: "Line 100.").location
+        editor.setSelectedRange(NSRange(location: place, length: 0)); editor.put(place, at: 200)
+        func top() throws -> CGFloat {
+            page.window?.contentView?.layoutSubtreeIfNeeded()
+            return try editor.convert(XCTUnwrap(editor.spot(of: place)), to: nil).maxY
+        }
+        let before = try top(), item = NSMenuItem()
+        item.tag = NSTextFinder.Action.showFindInterface.rawValue
+        editor.performTextFinderAction(item)
+        XCTAssertTrue(scroll.isFindBarVisible)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+        XCTAssertEqual(try top(), before, accuracy: 1)
+        let bar = try XCTUnwrap(scroll.findBarView)
+        XCTAssertEqual(bar.convert(bar.bounds, to: scroll).maxY, scroll.bounds.maxY, accuracy: 0.5)
+        scroll.isFindBarVisible = false
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+        XCTAssertEqual(try top(), before, accuracy: 1)
+    }
+
     func testBrokenAndHugePagesFallBackToPlainWords() throws {
         let (document, page) = try page("|")
         copyElsewhere("<b><i>one</b></i><p", plain: "one")
@@ -233,6 +291,10 @@ final class HandsAppTests: XCTestCase {
         line.use(document.nextLine)
         XCTAssertTrue(line.isShown)
         XCTAssertFalse(String(decoding: document.sourceBytes, as: UTF8.self).contains("sheath"))
+        let view = try XCTUnwrap(page.editor.subviews.first { $0.accessibilityIdentifier() == "next-line" }), spot = try XCTUnwrap(page.editor.spot(of: place))
+        XCTAssertEqual(view.frame.minX, spot.maxX + 8, accuracy: 0.5)
+        XCTAssertLessThan(abs(view.frame.midY - spot.midY), 6)
+        type("T", in: page); XCTAssertFalse(line.isShown, "the first key"); page.editor.deleteBackward(nil); XCTAssertTrue(line.isShown)
         type("The", in: page); XCTAssertFalse(line.isShown)
         for _ in 0..<3 { page.editor.deleteBackward(nil) }
         XCTAssertTrue(line.isShown, "Everything is deleted again")
