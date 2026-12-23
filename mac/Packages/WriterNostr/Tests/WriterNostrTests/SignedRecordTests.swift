@@ -35,6 +35,23 @@ final class SignedRecordTests: XCTestCase {
         XCTAssertEqual(try SignedRecord.check(record.html(signature: .init(event: "{}", signer: identity.npub))).verdict, .invalid)
     }
 
+    func testADamagedRecordNeverKeepsItsSignature() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let vault = try NostrIdentityVault(folder: DurableFolder(folder), keys: MemoryKeyStore())
+        let identity = try await vault.add(.generate(), label: "")
+        let record = try record(), html = try await SignedRecord.html(record, as: identity, vault: vault)
+        // Every byte in turn, so no part of the file is left out.
+        for place in html.indices {
+            var damaged = html
+            damaged[place] ^= 1
+            guard let checked = try? SignedRecord.check(damaged), case .signed(let signer) = checked.verdict else { continue }
+            XCTAssertEqual(checked.record, record, "byte \(place)")
+            XCTAssertEqual(signer, identity.npub, "byte \(place)")
+        }
+        for length in stride(from: 0, to: html.count, by: 37) { _ = try? SignedRecord.check(html.prefix(length)) }
+    }
+
     func testReadOnlyIdentityCannotSign() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

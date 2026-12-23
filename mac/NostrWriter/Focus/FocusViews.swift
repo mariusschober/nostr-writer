@@ -108,6 +108,7 @@ struct FocusBar: View {
     @ObservedObject var center: FocusCenter
     @ObservedObject var sound: SoundPlayer
     @State private var showsSound = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(center: FocusCenter, sound: SoundPlayer) { self.center = center; self.sound = sound }
 
@@ -119,7 +120,7 @@ struct FocusBar: View {
             .padding(.horizontal, 18).frame(maxWidth: .infinity, maxHeight: .infinity)
             GeometryReader { space in
                 Rectangle().fill(Color.accentColor.opacity(0.75)).frame(width: space.size.width * progress)
-                    .animation(.linear(duration: 0.4), value: progress)
+                    .animation(reduceMotion ? nil : .linear(duration: 0.4), value: progress)
             }
             .frame(height: 2).accessibilityHidden(true)
         }

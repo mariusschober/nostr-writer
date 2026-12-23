@@ -54,6 +54,43 @@ final class ShellUITests: XCTestCase {
         app.terminate()
     }
 
+    /// Apple's own audit of what VoiceOver and other aids are told, for the page,
+    /// a focus setup, the settings and the help.
+    @MainActor
+    func testAccessibilityAudit() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["NW_TEST_DEFAULTS"] = "com.mariusschober.nostrwriter.tests.\(UUID())"
+        app.launchArguments = ["-recordingChoice", "off", "-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        let editor = app.textViews["markdown-editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        editor.typeText("# A page\n\nSynthetic text for the audit.")
+        try audit(app, "page")
+        app.typeKey("f", modifierFlags: [.command, .option])
+        XCTAssertTrue(app.buttons["focus-start"].waitForExistence(timeout: 5))
+        try audit(app, "focus setup")
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(app.radioButtons["Privacy"].firstMatch.waitForExistence(timeout: 5))
+        try audit(app, "settings")
+        app.typeKey("w", modifierFlags: .command)
+        app.menuBars.menuBarItems["Help"].click()
+        app.menuBars.menuItems["Nostr Writer Help"].click()
+        XCTAssertTrue(app.windows["Nostr Writer Help"].waitForExistence(timeout: 5))
+        try audit(app, "help")
+        app.terminate()
+    }
+
+    /// Reports everything and fails for controls without a name.
+    @MainActor
+    private func audit(_ app: XCUIApplication, _ screen: String) throws {
+        try app.performAccessibilityAudit { issue in
+            let element = issue.element.map { "\($0.elementType.rawValue) id=\($0.identifier) label=\($0.label) frame=\($0.frame)" } ?? "no element"
+            print("AUDIT \(screen): \(issue.compactDescription) — \(element)")
+            return issue.auditType != .sufficientElementDescription
+        }
+    }
+
     @MainActor
     private func keep(_ window: XCUIElement, _ name: String) {
         let attachment = XCTAttachment(screenshot: window.screenshot())

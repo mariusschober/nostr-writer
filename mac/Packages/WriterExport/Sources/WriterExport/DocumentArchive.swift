@@ -132,33 +132,23 @@ enum ZipFiles {
 
     static func unpack(_ data: Data, maximumOutput: Int = maximumOutput, maximumRatio: Int? = nil) throws -> [String: Data] {
         guard data.count <= maximumInput else { throw ArchiveError.tooLarge }
-        guard let archive = try? Archive(data: data, accessMode: .read, pathEncoding: nil) else { throw ArchiveError.notAnArchive }
-        var result: [String: Data] = [:], names: Set<String> = [], total = 0, count = 0
-        for entry in archive {
+        let zip = ZipReader(bytes: data)
+        let entries = try zip.entries(limit: maximumEntries)
+        var result: [String: Data] = [:], names: Set<String> = [], total = 0
+        for entry in entries {
             try Task.checkCancellation()
-            count += 1
-            guard count <= maximumEntries else { throw ArchiveError.tooLarge }
             let path = entry.path
-            if entry.type == .directory {
+            if entry.kind == .folder {
                 guard isSafe(path.hasSuffix("/") ? String(path.dropLast()) : path) else { throw ArchiveError.unsafePath }
                 continue
             }
             // Mac file systems ignore case and compose accents, so names that differ only there collide.
-            guard entry.type == .file, isSafe(path), names.insert(path.precomposedStringWithCanonicalMapping.lowercased()).inserted else { throw ArchiveError.unsafePath }
-            guard entry.uncompressedSize <= UInt64(maximumOutput - total) else { throw ArchiveError.tooLarge }
-            var bytes = Data()
-            do {
-                // The size in the file's own list can lie, so the real bytes are counted too.
-                let checksum = try archive.extract(entry, bufferSize: 64 * 1024) { part in
-                    guard total + bytes.count + part.count <= maximumOutput else { throw ArchiveError.tooLarge }
-                    bytes.append(part)
-                }
-                guard checksum == entry.checksum else { throw ArchiveError.damaged }
-            } catch let error as ArchiveError { throw error } catch is CancellationError { throw CancellationError() } catch { throw ArchiveError.damaged }
+            guard entry.kind == .file, isSafe(path), names.insert(path.precomposedStringWithCanonicalMapping.lowercased()).inserted else { throw ArchiveError.unsafePath }
+            let bytes = try zip.contents(of: entry, limit: maximumOutput - total)
             total += bytes.count
             result[path] = bytes
         }
-        guard count > 0 else { throw ArchiveError.notAnArchive }
+        guard !entries.isEmpty else { throw ArchiveError.notAnArchive }
         // Small files compress very well by nature; only a large result can be an attack.
         if let maximumRatio, total > 1024 * 1024, total > data.count * maximumRatio { throw ArchiveError.tooLarge }
         return result
