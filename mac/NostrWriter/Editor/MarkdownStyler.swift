@@ -71,24 +71,52 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
     private var unfinished: [Int] = []
     private weak var unfinishedStorage: NSTextStorage?
     private var edits = 0
-    /// Paragraphs dressed so far, for tests that watch how far a key reaches.
-    private(set) var dressed = 0
     var hasUnfinishedWork: Bool { !unfinished.isEmpty }
 
+    /// The text view that shows the text, so that dressing leaves its caret alone.
+    weak var editor: NSTextView?
+    /// Changed characters that wait to be dressed.
+    private var changed: NSRange?
+
     func restyle(_ storage: NSTextStorage) {
-        unfinished = []
-        storage.beginEditing()
-        style(storage, covering: NSRange(location: 0, length: storage.length))
-        storage.endEditing()
+        unfinished = []; changed = nil
+        dress(storage) { self.style(storage, covering: NSRange(location: 0, length: storage.length)) }
     }
 
-    func textStorage(_ storage: NSTextStorage, willProcessEditing editedMask: NSTextStorageEditActions, range: NSRange, changeInLength delta: Int) {
+    /// Only notes what changed. Dressing here would widen the edit to the whole
+    /// paragraph, and the text view would then put the caret at its end.
+    func textStorage(_ storage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions, range: NSRange, changeInLength delta: Int) {
         guard editedMask.contains(.editedCharacters) else { return }
         let oldEnd = NSMaxRange(range) - delta
         unfinished = unfinished.map { $0 >= oldEnd ? $0 + delta : min($0, range.location) }
-        style(storage, covering: range)
+        if let earlier = changed {
+            let start = min(earlier.location, range.location), earlierEnd = NSMaxRange(earlier)
+            let end = max(NSMaxRange(range), earlierEnd >= oldEnd ? earlierEnd + delta : earlierEnd)
+            changed = NSRange(location: start, length: end - start)
+        } else { changed = range }
         edits += 1
+        // The text view asks for it right after the key; this is for every other way.
+        DispatchQueue.main.async { [weak self, edits] in
+            guard let self, edits == self.edits, let storage = editor?.textStorage else { return }
+            dressChanges(in: storage)
+        }
+    }
+
+    /// Dresses what changed, once the edit itself is over.
+    func dressChanges(in storage: NSTextStorage) {
+        // Text an input method is still composing changes with every key.
+        guard let range = changed, editor?.hasMarkedText() != true else { return }
+        changed = nil
+        dress(storage) { self.style(storage, covering: range) }
         continueLater(storage, after: 0.3)
+    }
+
+    private func dress(_ storage: NSTextStorage, _ work: () -> Void) {
+        let selection = editor?.selectedRanges
+        storage.beginEditing()
+        work()
+        storage.endEditing()
+        if let editor, let selection, editor.selectedRanges != selection { editor.selectedRanges = selection }
     }
 
     /// Every key starts the wait again, so this work never comes between keys.
@@ -97,13 +125,11 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
         unfinishedStorage = storage
         let edit = edits
         DispatchQueue.main.asyncAfter(deadline: .now() + pause) { [weak self] in
-            guard let self, edit == edits, let storage = unfinishedStorage, let next = unfinished.min() else { return }
+            guard let self, edit == edits, let storage = unfinishedStorage else { return }
+            guard editor?.hasMarkedText() != true else { return continueLater(storage, after: 0.3) }
+            guard let next = unfinished.min() else { return }
             unfinished.removeAll { $0 == next }
-            if next < storage.length {
-                storage.beginEditing()
-                style(storage, covering: NSRange(location: next, length: 0))
-                storage.endEditing()
-            }
+            if next < storage.length { dress(storage) { self.style(storage, covering: NSRange(location: next, length: 0)) } }
             continueLater(storage, after: 0)
         }
     }
@@ -130,8 +156,7 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
                 beyond += 1
             }
             let line = text.substring(with: range)
-            dress(line, range, isInside, storage)
-            dressed += 1
+            clothe(line, range, isInside, storage)
             if Self.isFence(line) { isInside.toggle() }
             location = NSMaxRange(range)
         }
@@ -142,7 +167,7 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
         return start.hasPrefix("```") || start.hasPrefix("~~~")
     }
 
-    private func dress(_ line: String, _ range: NSRange, _ isInside: Bool, _ storage: NSTextStorage) {
+    private func clothe(_ line: String, _ range: NSRange, _ isInside: Bool, _ storage: NSTextStorage) {
         storage.addAttributes([.font: body, .foregroundColor: WriterColor.ink, .paragraphStyle: plain, Self.insideFence: isInside], range: range)
         func part(_ found: NSRange) -> NSRange { NSRange(location: range.location + found.location, length: found.length) }
         func sign(_ found: NSRange) { storage.addAttribute(.foregroundColor, value: WriterColor.sign, range: part(found)) }

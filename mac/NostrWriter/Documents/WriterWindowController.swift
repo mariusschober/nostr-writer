@@ -148,6 +148,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         // initial U+FEFF rather than treating the UTF-8 BOM as a removable marker.
         editor.string = String(decoding: writerDocument.sourceBytes, as: UTF8.self)
         editor.textStorage?.delegate = styler
+        styler.editor = editor
         editor.delegate = self
         editor.onEscape = { [weak self] in self?.exitFocusIfNeeded() ?? false }
         editor.onRefusedCopy = { [weak self] in self?.focus?.explain(.copy) }
@@ -229,6 +230,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     func undoManager(for view: NSTextView) -> UndoManager? { writerDocument.undoManager }
 
     func textDidChange(_ notification: Notification) {
+        if let storage = editor.textStorage { styler.dressChanges(in: storage) }
         gateway.didChange()
         page.placeholder.isHidden = !editor.string.isEmpty
         chrome?.typing()
@@ -771,6 +773,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     func reloadSource() {
         let selection = editor.selectedRange()
         editor.string = String(decoding: writerDocument.sourceBytes, as: UTF8.self)
+        if let storage = editor.textStorage { styler.dressChanges(in: storage) }
         editor.setSelectedRange(NSRange(location: min(selection.location, editor.string.utf16.count), length: 0))
         runPresentationRefresh()
     }

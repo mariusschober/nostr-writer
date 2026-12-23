@@ -26,22 +26,84 @@ final class Stage03EditorTests: XCTestCase {
             for _ in 0..<1_000 where styler.hasUnfinishedWork { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
             XCTAssertFalse(styler.hasUnfinishedWork)
         }
-        storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "```\n")
+        func edit(_ range: NSRange, _ text: String) {
+            storage.replaceCharacters(in: range, with: text)
+            styler.dressChanges(in: storage)
+        }
+        edit(NSRange(location: 0, length: 0), "```\n")
         XCTAssertTrue(styler.hasUnfinishedWork)
         XCTAssertTrue(isCode(at: 10))
         XCTAssertFalse(isCode(at: storage.length - 5))
         // Words before and after the place the work has reached.
-        storage.replaceCharacters(in: NSRange(location: 4, length: 0), with: "New words. ")
-        storage.replaceCharacters(in: NSRange(location: storage.length - 30, length: 5), with: "")
+        edit(NSRange(location: 4, length: 0), "New words. ")
+        edit(NSRange(location: storage.length - 30, length: 5), "")
         finish()
         XCTAssertTrue(isCode(at: storage.length / 2))
         XCTAssertTrue(isCode(at: storage.length - 5))
         // Opened and closed again before the end was reached.
-        storage.replaceCharacters(in: NSRange(location: 0, length: 4), with: "")
-        storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "```\n")
-        storage.replaceCharacters(in: NSRange(location: 0, length: 4), with: "")
+        edit(NSRange(location: 0, length: 4), "")
+        edit(NSRange(location: 0, length: 0), "```\n")
+        edit(NSRange(location: 0, length: 4), "")
         finish()
         for location in stride(from: 0, to: storage.length, by: 200) { XCTAssertFalse(isCode(at: location)) }
+    }
+
+    /// Dressing a paragraph must never move the caret: letters go where the
+    /// author put it, in every kind of paragraph and while the rest is dressed.
+    func testTheCaretStaysWhereTheAuthorWrites() throws {
+        _ = NSApplication.shared
+        let long = String(repeating: "A line with *signs* in it.\n", count: 400)
+        let texts = [
+            "One plain paragraph.\n\nAnother one.\n",
+            "Some **bold words** and a [link](https://example.com) here.\nNext line.\n",
+            "- first thing\n- second thing\n\n> a quotation\n",
+            "# A heading\n\nText with `code` in it.\n",
+            "```swift\nlet number = 1\n```\n\n" + long,
+            "First.\n```\ncode\n```\n" + long,
+        ]
+        for text in texts {
+            for place in [0, 5, 9, 14, 22] {
+                let document = WriterDocument()
+                document.consent.choose(.off)
+                try document.read(from: Data(text.utf8), ofType: "net.daringfireball.markdown")
+                document.makeWindowControllers()
+                defer { document.close() }
+                let controller = try XCTUnwrap(document.windowControllers.first as? WriterWindowController)
+                let editor = controller.editor
+                editor.setSelectedRange(NSRange(location: place, length: 0))
+                for (count, letter) in "new `* ".enumerated() {
+                    editor.insertText(String(letter), replacementRange: NSRange(location: NSNotFound, length: 0))
+                    XCTAssertEqual(editor.selectedRange(), NSRange(location: place + count + 1, length: 0), "\(text.prefix(12)) at \(place)")
+                    RunLoop.main.run(until: Date())
+                    XCTAssertEqual(editor.selectedRange(), NSRange(location: place + count + 1, length: 0), "a moment later")
+                }
+                let written = NSMutableString(string: text)
+                written.insert("new `* ", at: place)
+                XCTAssertEqual(editor.string, written as String)
+                editor.deleteBackward(nil)
+                XCTAssertEqual(editor.selectedRange(), NSRange(location: place + 6, length: 0))
+                editor.insertNewline(nil)
+                XCTAssertEqual(editor.selectedRange(), NSRange(location: place + 7, length: 0))
+                written.replaceCharacters(in: NSRange(location: place + 6, length: 1), with: "\n")
+                XCTAssertEqual(editor.string, written as String)
+                XCTAssertEqual(document.sourceBytes, Data((written as String).utf8))
+            }
+        }
+        // The rest of a long text is dressed later, around the caret.
+        let document = WriterDocument()
+        document.consent.choose(.off)
+        try document.read(from: Data(long.utf8), ofType: "net.daringfireball.markdown")
+        document.makeWindowControllers()
+        defer { document.close() }
+        let editor = try XCTUnwrap(document.windowControllers.first as? WriterWindowController).editor
+        editor.insertText("```\n", replacementRange: NSRange(location: 0, length: 0))
+        let caret = NSRange(location: long.utf16.count / 2, length: 0)
+        editor.setSelectedRange(caret)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.5))
+        XCTAssertEqual(editor.selectedRange(), caret)
+        let storage = try XCTUnwrap(editor.textStorage)
+        XCTAssertEqual(storage.attribute(.font, at: storage.length - 5, effectiveRange: nil) as? NSFont,
+                       storage.attribute(.font, at: 1, effectiveRange: nil) as? NSFont)
     }
 
     override func setUp() {

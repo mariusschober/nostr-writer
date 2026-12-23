@@ -61,17 +61,15 @@ final class PerformanceTests: XCTestCase {
             var keys: [Double] = [], parts: [(Double, Double, Double)] = []
             for letter in String(repeating: "writing ", count: 8) {
                 // Everything the keystroke set off, up to the drawn frame.
-                let before = (editor.textStorage?.delegate as? MarkdownStyler)?.dressed ?? 0
                 let insert = milliseconds { editor.insertText(String(letter), replacementRange: NSRange(location: NSNotFound, length: 0)) }
                 let react = milliseconds { RunLoop.main.run(until: Date()) }
                 let draw = milliseconds { controller.window?.displayIfNeeded() }
                 keys.append(insert + react + draw)
                 parts.append((insert, react, draw))
-                if isWatched, place == "middle", keys.count <= 20 {
-                    let caret = editor.selectedRange().location, text = editor.string as NSString
-                    print("KEY \(keys.count - 1) caret=\(caret) dressed=\(((editor.textStorage?.delegate as? MarkdownStyler)?.dressed ?? 0) - before) line=\(text.substring(with: text.paragraphRange(for: NSRange(location: caret, length: 0))).prefix(60).debugDescription)")
-                }
             }
+            // Every letter where the one before it was, however much is dressed after it.
+            XCTAssertEqual(editor.selectedRange(), NSRange(location: location + 64, length: 0), "caret at the \(place)")
+            XCTAssertEqual((editor.string as NSString).substring(with: NSRange(location: location, length: 64)), String(repeating: "writing ", count: 8))
             let slowest = keys.enumerated().sorted { $0.element > $1.element }.prefix(6).map { "\($0.offset):\(Int(parts[$0.offset].0))+\(Int(parts[$0.offset].1))+\(Int(parts[$0.offset].2))" }
             print("PERFORMANCE slowest place=\(place) key:insert+react+draw \(slowest.joined(separator: " "))")
             keys.sort()
