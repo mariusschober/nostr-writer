@@ -123,6 +123,13 @@ final class ShellUITests: XCTestCase {
     }
 
     @MainActor
+    private func drag(_ window: XCUIElement, from start: CGVector, to end: CGVector) {
+        let origin = window.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(start).hover()
+        origin.withOffset(start).click(forDuration: 0.3, thenDragTo: origin.withOffset(end), withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+
+    @MainActor
     func testShellAppearanceAndWindowSizes() throws {
         for (appearance, size) in [("light", "regular"), ("dark", "regular"), ("light", "narrow"), ("dark", "narrow")] {
             let app = XCUIApplication()
@@ -140,21 +147,23 @@ final class ShellUITests: XCTestCase {
                 // the straight edges so the gesture actually hits the window.
                 // Beside the status bar, because the editor's scroller claims
                 // the last points of the edge further up.
-                let rightEdge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
-                    .withOffset(CGVector(dx: -1, dy: -36))
-                let narrower = window.coordinate(withNormalizedOffset: .zero)
-                    .withOffset(CGVector(dx: 759, dy: window.frame.height - 36))
-                rightEdge.press(forDuration: 0.2, thenDragTo: narrower)
-                let bottomEdge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
-                    .withOffset(CGVector(dx: 0, dy: -1))
-                let shorter = window.coordinate(withNormalizedOffset: .zero)
-                    .withOffset(CGVector(dx: window.frame.width / 2, dy: 519))
-                bottomEdge.press(forDuration: 0.2, thenDragTo: shorter)
+                // macOS 27 moved the strip that takes the drag, so look for it
+                // the way a hand does, but never outside our own window.
+                for inset in 1...4 where window.frame.width > 761 {
+                    let grip = CGVector(dx: window.frame.width - CGFloat(inset), dy: window.frame.height - 36)
+                    drag(window, from: grip, to: CGVector(dx: 760 - CGFloat(inset), dy: grip.dy))
+                }
+                for inset in 1...4 where window.frame.height > 521 {
+                    let grip = CGVector(dx: window.frame.width / 2, dy: window.frame.height - CGFloat(inset))
+                    drag(window, from: grip, to: CGVector(dx: grip.dx, dy: 520 - CGFloat(inset)))
+                }
             }
             editor.click(); editor.typeText("# A quiet place to write\n\nSynthetic interface fixture. Writing stays available without an account.")
             let frame = app.windows.firstMatch.frame
             XCTAssertEqual(frame.width, size == "narrow" ? 760 : 1120, accuracy: 1)
             XCTAssertEqual(frame.height, size == "narrow" ? 520 : 760, accuracy: 1)
+            // The word count follows a moment after the last key.
+            Thread.sleep(forTimeInterval: 0.5)
             let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
             attachment.name = "shell-\(appearance)-\(size)"; attachment.lifetime = .keepAlways
             add(attachment)
