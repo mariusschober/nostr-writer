@@ -30,9 +30,12 @@ targets:
     platform: macOS
     sources:
       - path: NostrWriter
-        excludes: [Info.plist, NostrWriter.entitlements, Resources/Fonts]
+        excludes: [Info.plist, NostrWriter.entitlements, Resources/Fonts, Resources/Words]
       # As a folder, so that the app finds its typefaces at Resources/Fonts.
       - path: NostrWriter/Resources/Fonts
+        type: folder
+        buildPhase: resources
+      - path: NostrWriter/Resources/Words
         type: folder
         buildPhase: resources
     dependencies:
