@@ -181,9 +181,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         settings?.showWindow(sender)
     }
 
-    func showNostrSettings() { showSettings(.nostr) }
+    func showNostrSettings() { showSettings(tab: .nostr) }
 
-    func showSettings(_ tab: SettingsWindowController.Tab) {
+    func showSettings(tab: SettingsWindowController.Tab) {
         showSettings(nil as Any?)
         settings?.show(tab)
     }

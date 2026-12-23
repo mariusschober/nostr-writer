@@ -146,9 +146,10 @@ final class WriterDocument: NSDocument {
 
     // AppKit then never asks about closing. When it saves is our own clock's
     // business, and earlier versions are our own as well.
-    override class var autosavesInPlace: Bool { true }
-    override class var autosavesDrafts: Bool { false }
-    override class var preservesVersions: Bool { false }
+    // It also asks from the queue it writes on, so none of this may need the main actor.
+    nonisolated override class var autosavesInPlace: Bool { true }
+    nonisolated override class var autosavesDrafts: Bool { false }
+    nonisolated override class var preservesVersions: Bool { false }
     override func scheduleAutosaving() {}
     override func checkAutosavingSafety() throws {}
     override func autosave(withImplicitCancellability: Bool, completionHandler: @escaping (Error?) -> Void) {
@@ -347,9 +348,19 @@ final class WriterDocument: NSDocument {
         desk.noteSession(savedAt: Date().timeIntervalSince1970)
     }
 
+    /// The file on disk has another date than the one AppKit remembers.
+    private var fileWasTouched: Bool {
+        guard savedFile != nil, let fileURL, let known = fileModificationDate,
+              let date = (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date else { return false }
+        return abs(date.timeIntervalSince(known)) > 0.001
+    }
+
     /// Finds a way after a failed save. True means: try again now.
     private func makeRoom(after error: Error) async -> Bool {
-        if case DocumentConflictError.changedAgain = error, await fileLifecycle.takeInNow() { return true }
+        // AppKit compares dates before our own look at the bytes, and refuses with an error of its own.
+        var isChanged = fileWasTouched
+        if case DocumentConflictError.changedAgain = error { isChanged = true }
+        if isChanged, await fileLifecycle.takeInNow() { return true }
         let files = FileManager.default
         if let saved = savedFile, let fileURL, !files.fileExists(atPath: fileURL.path) {
             if let moved = desk.place(of: documentID.rawValue), moved.standardizedFileURL != fileURL.standardizedFileURL,

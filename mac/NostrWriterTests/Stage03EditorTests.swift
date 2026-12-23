@@ -705,9 +705,8 @@ final class Stage03EditorTests: XCTestCase {
         XCTAssertEqual(document.recordingState, .off)
 
         document.consent.choose(.requested)
-        await settle()
-        // The isolated test host has no signed Keychain store, so the honest
-        // outcome is a gap. What matters is that the document reacted at all.
+        // The journal opens on another thread. What matters is that the document reacts at all.
+        try await waitFor("the recording") { document.recordingState != .off }
         XCTAssertNotEqual(document.recordingState, .off)
 
         document.consent.choose(.off)

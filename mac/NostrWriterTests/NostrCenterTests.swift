@@ -18,8 +18,8 @@ final class NostrCenterTests: XCTestCase {
         try await center.save(RelaySettings(publicRelays: RehearsalTransport.relays))
     }
 
-    private func source(_ text: String) throws -> SourceSnapshot {
-        try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: Data(text.utf8))
+    private func source(_ text: String, id: DocumentID = DocumentID()) throws -> SourceSnapshot {
+        try SourceSnapshot(documentID: id, revision: Revision(0), utf8: Data(text.utf8))
     }
 
     func testWritingAloneTouchesNothing() {
@@ -69,8 +69,8 @@ final class NostrCenterTests: XCTestCase {
 
     func testTheReviewSaysWhetherItIsANewArticle() async throws {
         let center = center(); try await setUp(center)
-        let place = "file:///synthetic/essay.md"
-        let model = PublishModel(center: center, source: try source("First."), location: place, suggestedTitle: "Bees")
+        let place = "file:///synthetic/essay.md", essay = DocumentID()
+        let model = PublishModel(center: center, source: try source("First.", id: essay), location: place, suggestedTitle: "Bees")
         await model.load(); model.publish()
         let first = try await delivered(model, center)
         let other = PublishModel(center: center, source: try source("Something else."), location: place, suggestedTitle: "Wasps")
@@ -81,9 +81,12 @@ final class NostrCenterTests: XCTestCase {
         other.publish()
         let second = try await delivered(other, center)
         XCTAssertNotEqual(center.item(first)?.identifier, center.item(second)?.identifier)
-        let revision = PublishModel(center: center, source: try source("First, longer."), location: place, suggestedTitle: "Bees")
+        let revision = PublishModel(center: center, source: try source("First, longer.", id: essay), location: place, suggestedTitle: "Bees")
         await revision.load()
         XCTAssertTrue(revision.isRevision)
+        let namesake = PublishModel(center: center, source: try source("Quite another text."), location: place, suggestedTitle: "Bees")
+        await namesake.load()
+        XCTAssertFalse(namesake.isRevision, "a title alone is no article")
     }
 
     func testACopiedKeyStaysOnThisMacAndLeavesTheClipboard() {
@@ -121,6 +124,19 @@ final class NostrCenterTests: XCTestCase {
         XCTAssertEqual(model.text, "")
         let items = try await center.services().publisher.all
         XCTAssertEqual(items.map(\.purpose), [.note])
+    }
+
+    func testQuittingWithoutOpeningQuickPostKeepsItsDraft() async throws {
+        let desk = WriterDesk.forTests()
+        desk.quickNote = "Not sent yet."
+        let model = QuickPostModel(center: center(), desk: desk)
+        await model.flush()
+        XCTAssertEqual(desk.quickNote, "Not sent yet.")
+        await model.load()
+        XCTAssertEqual(model.text, "Not sent yet.")
+        model.text = ""
+        await model.flush()
+        XCTAssertEqual(desk.quickNote, "")
     }
 
     private func delivered(_ model: PublishModel, _ center: NostrCenter) async throws -> UUID {

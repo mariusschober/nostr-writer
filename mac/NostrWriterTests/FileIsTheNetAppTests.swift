@@ -120,7 +120,9 @@ final class FileIsTheNetAppTests: XCTestCase {
         document.type("A text that travels a bit")
         _ = await document.saveNow()
         let number = document.sessionSnapshot?.documentID
-        // Finder tells every open document where a file went.
+        // Finder tells every open document where a file went. The app registers what it opens.
+        NSFileCoordinator.addFilePresenter(document)
+        defer { NSFileCoordinator.removeFilePresenter(document) }
         let first = try XCTUnwrap(document.fileURL), next = place.appending(path: "Travelled.md")
         let mover = NSFileCoordinator()
         await Task.detached {
@@ -129,6 +131,7 @@ final class FileIsTheNetAppTests: XCTestCase {
                 try? FileManager.default.moveItem(at: old, to: new); mover.item(at: old, didMoveTo: new)
             }
         }.value
+        try await waitFor("the new place") { document.fileURL?.lastPathComponent == "Travelled.md" }
         document.type(".")
         let saved = await document.saveNow()
         XCTAssertTrue(saved)
@@ -263,6 +266,7 @@ final class FileIsTheNetAppTests: XCTestCase {
         try Data("Words.".utf8).write(to: url)
         let document = try WriterDocument.opening(url, desk: desk)
         try Data([0xff, 0xfe, 0x00]).write(to: url)
+        document.page.editor.setSelectedRange(NSRange(location: 0, length: 0))
         document.type("More. ")
         let saved = await document.saveNow()
         XCTAssertTrue(saved)
@@ -406,16 +410,19 @@ final class FileIsTheNetAppTests: XCTestCase {
         guard ProcessInfo.processInfo.environment[Self.killed] == nil else { throw XCTSkip("This is one of the twenty.") }
         let root = desk.folder.appending(path: "killed", directoryHint: .isDirectory)
         let bundle = Bundle(for: FileIsTheNetAppTests.self).bundlePath, runner = CommandLine.arguments[0]
+        // With Xcode's own settings a program would wait for Xcode instead of typing.
+        let environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("XCT") }
         var worst = 0.0
         for round in 0..<4 {
             let folders = (0..<5).map { root.appending(path: "\(round)-\($0)", directoryHint: .isDirectory) }
             var programs: [Process] = []
+            defer { for program in programs where program.isRunning { kill(program.processIdentifier, SIGKILL) } }
             for folder in folders {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let program = Process()
                 program.executableURL = URL(filePath: runner)
                 program.arguments = ["-XCTest", "FileIsTheNetAppTests/testTypeUntilKilled", bundle]
-                program.environment = ProcessInfo.processInfo.environment.merging([Self.killed: folder.path]) { $1 }
+                program.environment = environment.merging([Self.killed: folder.path]) { $1 }
                 program.standardOutput = FileHandle.nullDevice; program.standardError = FileHandle.nullDevice
                 try program.run(); programs.append(program)
             }

@@ -78,9 +78,17 @@ final class VersionStoreTests: XCTestCase {
         let day = 86_400.0, now = 400 * day
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = .gmt
         // Every ten minutes for a hundred days.
-        let versions = (0..<14_400).map { TextVersion(id: Int64($0 + 1), madeAt: now - 100 * day + Double($0) * 600, reason: $0 == 77 ? .elsewhere : .rest, size: 1) }
+        let versions: [TextVersion] = (0..<14_400).map { index in
+            let madeAt = now - 100 * day + Double(index) * 600
+            return TextVersion(id: Int64(index + 1), madeAt: madeAt, reason: index == 77 ? .elsewhere : .rest, size: 1)
+        }
         let staying = VersionStore.staying(versions, now: now, calendar: calendar), left = versions.filter { staying.contains($0.id) }
-        func count(_ from: Double, _ to: Double) -> Int { left.filter { now - $0.madeAt > from * day && now - $0.madeAt <= to * day }.count }
+        func count(_ from: Double, _ to: Double) -> Int {
+            left.filter { version in
+                let age = now - version.madeAt
+                return age > from * day && age <= to * day
+            }.count
+        }
         XCTAssertEqual(count(0, 7), 1_008, accuracy: 1)
         XCTAssertEqual(count(7, 37), 720, accuracy: 2)
         XCTAssertEqual(count(37, 100), 65, accuracy: 2)

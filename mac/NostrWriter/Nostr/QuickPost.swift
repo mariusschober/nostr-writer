@@ -35,6 +35,8 @@ final class QuickPostModel: ObservableObject {
     }
 
     func flush() async {
+        // Before the draft is loaded, an empty text would replace what was kept.
+        guard isLoaded || !text.isEmpty else { return }
         saving?.cancel()
         desk.quickNote = text
         await desk.settle()
@@ -52,7 +54,7 @@ final class QuickPostModel: ObservableObject {
         do {
             let source = try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: Data(sent.utf8))
             _ = try await center.services().publisher.publishNote(source, relays: center.relays.publicURLs, identityID: identity.id)
-            if text == sent { text = "" }
+            if text == sent { text = ""; isLoaded = true }
             await flush()
             return text.isEmpty
         } catch { problem = error.localizedDescription; return false }
@@ -111,6 +113,8 @@ final class QuickPostController: NSObject {
     private var menuBarItem: NSStatusItem?
 
     init(center: NostrCenter, desk: WriterDesk) { model = QuickPostModel(center: center, desk: desk) }
+
+    func flush() async { await model.flush() }
 
     func start() {
         KeyboardShortcuts.onKeyUp(for: .quickPost) { [weak self] in self?.toggle() }

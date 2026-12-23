@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import WriterExport
 import WriterFoundation
 import WriterStorage
 

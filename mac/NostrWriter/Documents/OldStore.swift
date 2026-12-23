@@ -68,7 +68,12 @@ enum OldStore {
             // Running twice never makes a second copy.
             let title = (record?.title ?? "text").replacing(/\.(md|txt)$/, with: ""), copies = (try? FileManager.default.contentsOfDirectory(at: desk.home, includingPropertiesForKeys: nil)) ?? []
             guard !copies.contains(where: { $0.lastPathComponent.hasPrefix("Recovered, ") && (try? Data(contentsOf: $0)) == text }) else { continue }
-            do { try text.write(to: desk.newPlace(named: FileName.clean("Recovered, \(title)")), options: [.atomic, .withoutOverwriting]) } catch { isComplete = false }
+            // Whole before it has its name, and never over another file.
+            let place = desk.newPlace(named: FileName.clean("Recovered, \(title)")), half = desk.home.appending(path: ".\(UUID().uuidString)")
+            do {
+                try text.write(to: half, options: .withoutOverwriting)
+                try FileManager.default.moveItem(at: half, to: place)
+            } catch { try? FileManager.default.removeItem(at: half); isComplete = false }
         }
         if isComplete { desk.changeLibrary { $0.hasOldStore = true } }
     }

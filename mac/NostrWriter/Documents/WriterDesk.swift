@@ -59,7 +59,7 @@ final class WriterDesk: ObservableObject {
         change(&next)
         guard next != library else { return }
         library = next
-        write { try $0.keep(next) }
+        write { [next] in try $0.keep(next) }
     }
 
     func note(_ number: UUID) -> WriterMemory.Note {
@@ -232,7 +232,7 @@ final class WriterDesk: ObservableObject {
         }
         guard session != lastSession else { return }
         lastSession = session
-        write { try $0.keep(session) }
+        write { [session] in try $0.keep(session) }
     }
     private(set) lazy var lastSession = memory?.session() ?? .init()
 
@@ -249,7 +249,7 @@ final class WriterDesk: ObservableObject {
 /// build may use it, else the login one.
 struct KeychainShelf: VersionKeyShelf {
     private static let account = "versions"
-    private let store = KeychainKeyStore(service: PrivateData.versionsService, label: "Nostr Writer versions")
+    private let store = KeychainKeyStore(service: PrivateData.current.versionsService, label: "Nostr Writer versions")
 
     func read() throws -> Data? {
         do { return Data(try store.read(account: Self.account)) }

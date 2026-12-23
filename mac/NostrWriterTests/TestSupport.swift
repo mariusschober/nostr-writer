@@ -31,6 +31,7 @@ extension WriterDocument {
         if let url { document.fileURL = url }
         try document.read(from: Data(text.utf8), ofType: markdown)
         document.makeWindowControllers()
+        document.page.editor.setSelectedRange(NSRange(location: text.utf16.count, length: 0))
         return document
     }
 

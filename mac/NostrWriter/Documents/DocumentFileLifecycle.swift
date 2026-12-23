@@ -67,7 +67,8 @@ final class DocumentFileLifecycle {
         guard !stopped, document.fileURL == url, let mine = document.session?.snapshot, let base = document.savedFile?.source else { return false }
         guard !document.isSavingSource, !document.isLifecycleTransitionActive else { needsCheck = true; return false }
         // Bytes decide, not when a message came: it may be about our own save.
-        if external.bytes == base.utf8 { return true }
+        // The date is noted all the same, or AppKit would refuse the next save.
+        if external.bytes == base.utf8 { document.fileModificationDate = external.modificationDate; return true }
         if external.bytes == mine.utf8 { document.acknowledge(external); return true }
 
         let theirs = String(decoding: external.bytes, as: UTF8.self), before = base.string, page = mine.string

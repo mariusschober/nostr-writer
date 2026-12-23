@@ -130,6 +130,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         // Bytes were validated on import. The decoding initializer preserves an
         // initial U+FEFF rather than treating the UTF-8 BOM as a removable marker.
         editor.string = String(decoding: writerDocument.sourceBytes, as: UTF8.self)
+        // A text nobody knows yet begins where one begins to read.
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
         gateway.attach(editor, page: text)
         if let storage = editor.textStorage { text.listen(to: storage, gateway: gateway, styler: styler) }
         styler.editor = editor
@@ -516,7 +518,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     @objc func toggleRecording(_ sender: Any?) {
         switch writerDocument.recordingState {
-        case .off where writerDocument.consent.choice == .off: (NSApp.delegate as? AppDelegate)?.showSettings(.privacy)
+        case .off where writerDocument.consent.choice == .off: (NSApp.delegate as? AppDelegate)?.showSettings(tab: .privacy)
         case .off, .gap: writerDocument.startRecordingIfConsented()
         case .observing: writerDocument.stopRecording(pausing: true)
         case .paused, .pausedLimit: writerDocument.resumeRecording()
