@@ -75,8 +75,7 @@ enum AppMenus {
         item(edit, "Find…", #selector(NSTextView.performFindPanelAction(_:)), "f")
         edit.items.last?.tag = NSTextFinder.Action.showFindInterface.rawValue
         // AppKit does not add a Spelling submenu to a programmatically built
-        // menu bar. Continuous spelling and grammar indications are on by
-        // default; these are the standard native routes to act on them.
+        // menu bar. Its marks are off while writing; a choice made here is kept.
         edit.addItem(.separator())
         let spelling = NSMenu(title: "Spelling and Grammar")
         let spellingItem = NSMenuItem(title: "Spelling and Grammar", action: nil, keyEquivalent: "")
@@ -104,8 +103,22 @@ enum AppMenus {
         item(view, "Toggle Sidebar", #selector(WriterWindowController.toggleSidebar(_:)), "s", [.command, .control])
         item(view, "Toggle Inspector", #selector(WriterWindowController.toggleInspector(_:)), "i", [.command, .option])
         item(view, "Preview Pages", #selector(WriterWindowController.togglePreview(_:)), "p", [.command, .option])
-        item(view, "Focus Writing", #selector(WriterWindowController.toggleFocusWriting(_:)), "f", [.command, .shift])
-        item(view, "Typewriter Scrolling", #selector(WriterWindowController.toggleTypewriterScrolling(_:)))
+        view.addItem(.separator())
+        let papers = NSMenu(title: "Paper"), paper = NSMenuItem(title: "Paper", action: nil, keyEquivalent: "")
+        paper.submenu = papers
+        for choice in PaperChoice.allCases {
+            item(papers, choice.name, #selector(WriterWindowController.choosePaper(_:)))
+            papers.items.last?.representedObject = choice.rawValue
+        }
+        view.addItem(paper)
+        item(view, "Light", #selector(WriterWindowController.nextLight(_:)), "d")
+        item(view, "Writing Line Stays in Place", #selector(WriterWindowController.toggleWritingLine(_:)), "t", [.command, .option])
+        item(view, "Fresh Ink", #selector(WriterWindowController.toggleFreshInk(_:)))
+        view.addItem(.separator())
+        item(view, "Larger", #selector(WriterWindowController.makeLarger(_:)), "+")
+        item(view, "Smaller", #selector(WriterWindowController.makeSmaller(_:)), "-")
+        item(view, "As Set", #selector(WriterWindowController.makeAsSet(_:)), "0")
+        view.addItem(.separator())
         item(view, "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
         let publish = NSMenuItem(); publish.title = "Publish"; publish.submenu = publishing(); bar.addItem(publish)
         let focus = menu("Focus")

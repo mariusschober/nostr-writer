@@ -598,10 +598,10 @@ final class WriterDocument: NSDocument {
         guard let editor = pageController?.editor, !editor.hasMarkedText(), let text = editor.textStorage?.mutableString else { return }
         caretMovedAt = now
         let caret = min(editor.selectedRange().location, text.length)
-        let range = EditorPresentation.sentenceRange(in: text, around: NSRange(location: caret, length: 0))
+        let range = NSRange(PagePlace(at: caret, in: text).sentence)
         if range.location != sentence?.start {
             if let old = sentence, !old.text.isEmpty, old.start <= text.length {
-                let there = text.substring(with: EditorPresentation.sentenceRange(in: text, around: NSRange(location: old.start, length: 0))).trimmingCharacters(in: .whitespacesAndNewlines)
+                let there = text.substring(with: NSRange(PagePlace(at: old.start, in: text).sentence)).trimmingCharacters(in: .whitespacesAndNewlines)
                 if there != old.text, moments.leavesSentence(at: now) { keepVersion(.sentence) }
             }
             sentence = (range.location, text.substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines))

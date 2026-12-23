@@ -40,21 +40,50 @@ final class MarkdownTextView: NSTextView {
     var allowsServices = true
     var onRefusedCopy: (() -> Void)?
 
-    /// Width of the text column. The rest of the window is margin.
-    var columnWidth: CGFloat = 720 { didSet { centreColumn() } }
-    var onInsetChange: ((NSSize) -> Void)?
+    /// Width of the text column. Beside it lies a gutter for marks, the rest of the window is margin.
+    var column: CGFloat = 680 { didSet { centreColumn() } }
+    /// Free room on both sides of the column, inside the text container.
+    private(set) var gutter: CGFloat = 96
+    var onGutterChange: (() -> Void)?
+    /// The column moved or got another width.
+    var onLayout: (() -> Void)?
+    var onAppearanceChange: (() -> Void)?
 
     override func setFrameSize(_ newSize: NSSize) {
+        let old = frame.size
         super.setFrameSize(newSize)
         centreColumn()
+        if old.width != frame.width { onLayout?() }
     }
 
     private func centreColumn() {
-        let inset = NSSize(width: max(28, ((frame.width - columnWidth) / 2).rounded()), height: 56)
-        guard inset != textContainerInset else { return }
-        textContainerInset = inset
-        onInsetChange?(inset)
+        let margin = max(60, ((frame.width - column) / 2).rounded(.down)), gutter = min(96, max(44, margin - 16))
+        let inset = NSSize(width: margin - gutter, height: 0)
+        if inset != textContainerInset { textContainerInset = inset }
+        guard gutter != self.gutter else { return }
+        self.gutter = gutter
+        onGutterChange?()
     }
+
+    /// Where the words begin.
+    var columnStart: CGFloat { textContainerOrigin.x + gutter }
+
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); onAppearanceChange?() }
+
+    /// While a key does its work, the page decides alone how it moves.
+    private(set) var isTyping = false
+    override func scrollRangeToVisible(_ range: NSRange) { if !isTyping { super.scrollRangeToVisible(range) } }
+
+    override func toggleContinuousSpellChecking(_ sender: Any?) {
+        super.toggleContinuousSpellChecking(sender)
+        WritePreferences.shared.checksSpelling = isContinuousSpellCheckingEnabled
+    }
+
+    override func toggleGrammarChecking(_ sender: Any?) {
+        super.toggleGrammarChecking(sender)
+        WritePreferences.shared.checksGrammar = isGrammarCheckingEnabled
+    }
+
     private(set) var pendingDelivery: Delivery = .unknown
     /// Counts the causes the gateway took, so a cause nobody took is dropped.
     private var takenDeliveries = 0
@@ -89,6 +118,9 @@ final class MarkdownTextView: NSTextView {
                                     _ body: () -> Result) -> Result {
         let before = (pendingDelivery, programmaticOrigin, lastAncestryID), taken = takenDeliveries
         (pendingDelivery, programmaticOrigin, lastAncestryID) = (delivery, origin, ancestry)
+        let wasTyping = isTyping
+        isTyping = true
+        defer { isTyping = wasTyping }
         defer { if takenDeliveries == taken { (pendingDelivery, programmaticOrigin, lastAncestryID) = before } }
         return body()
     }

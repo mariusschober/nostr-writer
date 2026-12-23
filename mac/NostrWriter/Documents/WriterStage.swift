@@ -5,15 +5,13 @@ import SwiftUI
 /// focus session, one line above it.
 @MainActor
 final class WritingPage: NSViewController {
-    let scroll = NSScrollView()
+    let scroll = PageScroll()
     let placeholder = NSTextField(labelWithString: "Write what you think.")
     let strip = NSStackView()
     private let notice = NSTextField(labelWithString: "")
     let noticeAction = NSButton(title: "", target: nil, action: nil)
     private let editor: MarkdownTextView
     private var scrollTop: NSLayoutConstraint?
-    private var placeholderLeading: NSLayoutConstraint?
-    private var placeholderTop: NSLayoutConstraint?
     private var bar: NSView?
 
     init(editor: MarkdownTextView) { self.editor = editor; super.init(nibName: nil, bundle: nil) }
@@ -24,7 +22,8 @@ final class WritingPage: NSViewController {
         scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false
         scroll.documentView = editor
-        placeholder.textColor = WriterColor.sign
+        // The first line begins at 22 % of the window, the last can be written well above its edge.
+        scroll.automaticallyAdjustsContentInsets = false
         placeholder.setAccessibilityElement(false)
         strip.orientation = .horizontal; strip.spacing = 14
         notice.font = .systemFont(ofSize: 11); notice.textColor = WriterColor.quiet
@@ -37,13 +36,13 @@ final class WritingPage: NSViewController {
         news.spacing = 6
         let foot = NSStackView(views: [news, strip])
         foot.orientation = .vertical; foot.alignment = .leading; foot.spacing = 2
-        for item in [scroll, placeholder, foot] { item.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(item) }
+        editor.addSubview(placeholder)
+        for item in [scroll, foot] { item.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(item) }
         // Text ends below the toolbar, which has no background of its own.
         let scrollTop = scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
-        let leading = placeholder.leadingAnchor.constraint(equalTo: scroll.leadingAnchor), top = placeholder.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
-        self.scrollTop = scrollTop; placeholderLeading = leading; placeholderTop = top
+        self.scrollTop = scrollTop
         NSLayoutConstraint.activate([
-            scrollTop, leading, top,
+            scrollTop,
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: foot.topAnchor, constant: -6),
             foot.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18), foot.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
@@ -52,11 +51,24 @@ final class WritingPage: NSViewController {
             news.widthAnchor.constraint(lessThanOrEqualTo: foot.widthAnchor)
         ])
         news.isHidden = true
-        editor.onInsetChange = { [weak self] inset in
-            self?.placeholderLeading?.constant = inset.width
-            self?.placeholderTop?.constant = inset.height + (self?.bar == nil ? 0 : 46)
-        }
     }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        let height = view.bounds.height, above = height - scroll.frame.maxY
+        let insets = NSEdgeInsets(top: max(0, (height * 0.22).rounded() - above), left: 0, bottom: (height * 0.55).rounded(), right: 0)
+        guard insets.top != scroll.contentInsets.top || insets.bottom != scroll.contentInsets.bottom else { return }
+        let clip = scroll.contentView, wasAtTop = clip.bounds.minY <= -scroll.contentInsets.top + 0.5
+        scroll.contentInsets = insets
+        if wasAtTop { clip.scroll(to: NSPoint(x: clip.bounds.minX, y: -insets.top)); scroll.reflectScrolledClipView(clip) }
+    }
+
+    var onScrollByHand: (() -> Void)? { get { scroll.onScrollByHand } set { scroll.onScrollByHand = newValue } }
+
+    func showPlaceholder(in font: NSFont) { placeholder.font = font; placeholder.sizeToFit(); placePlaceholder() }
+
+    /// Where the first letter will be, a little behind the caret.
+    func placePlaceholder() { placeholder.setFrameOrigin(NSPoint(x: editor.columnStart + 4, y: editor.textContainerOrigin.y)) }
 
     /// One sentence, and the one thing to do about it.
     func show(_ text: String, action: String?) {
@@ -81,7 +93,7 @@ final class WritingPage: NSViewController {
             scrollTop = scroll.topAnchor.constraint(equalTo: new.bottomAnchor)
         } else { scrollTop = scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor) }
         scrollTop?.isActive = true
-        editor.onInsetChange?(editor.textContainerInset)
+        view.needsLayout = true
     }
 }
 
@@ -123,7 +135,8 @@ final class WriterStage: NSViewController {
     private let sidebar: NSSplitViewItem
     private let inspector: NSSplitViewItem
     /// The author moved the mouse, so everything is wanted back.
-    var onMouseMove: (() -> Void)?
+    var onMouseMove: ((NSPoint) -> Void)?
+    let circles = CirclesView(frame: NSRect(x: 0, y: 0, width: 52, height: 12))
 
     init(page: WritingPage, sidebar: LatePane, inspector: LatePane) {
         self.page = page
@@ -150,10 +163,17 @@ final class WriterStage: NSViewController {
             split.view.topAnchor.constraint(equalTo: view.topAnchor), split.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             split.view.leadingAnchor.constraint(equalTo: view.leadingAnchor), split.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
+        circles.translatesAutoresizingMaskIntoConstraints = false; circles.alphaValue = 0
+        circles.setAccessibilityElement(false)
+        view.addSubview(circles)
+        NSLayoutConstraint.activate([
+            circles.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20), circles.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
+            circles.widthAnchor.constraint(equalToConstant: 52), circles.heightAnchor.constraint(equalToConstant: 12)
+        ])
         view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
 
-    override func mouseMoved(with event: NSEvent) { onMouseMove?(); super.mouseMoved(with: event) }
+    override func mouseMoved(with event: NSEvent) { onMouseMove?(event.locationInWindow); super.mouseMoved(with: event) }
 
     var showsSidebar: Bool {
         get { !sidebar.isCollapsed }
@@ -167,40 +187,78 @@ final class WriterStage: NSViewController {
     private func set(_ item: NSSplitViewItem, _ shown: Bool) {
         guard item.isCollapsed == shown else { return }
         if shown { (item.viewController as? LatePane)?.fill() }
-        if view.window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { item.animator().isCollapsed = !shown }
+        if view.window?.isVisible == true, !Motion.isReduced { Motion.drawer.run { item.animator().isCollapsed = !shown } }
         else { item.isCollapsed = !shown }
     }
 }
 
-/// Lets toolbar and status line fade while words are coming, and brings them
-/// back with the first move of the mouse.
+/// Lets the bar and the line below the page leave while words are coming, and
+/// brings them back when the mouse moves.
 @MainActor
 final class QuietChrome {
     private weak var window: NSWindow?
-    private let strip: NSView
+    private let strip: NSView, circles: NSView
     private(set) var isQuiet = false
+    private var keys = 0
+    private var mouse: NSPoint?
 
-    init(window: NSWindow, strip: NSView) { self.window = window; self.strip = strip }
+    init(window: NSWindow, strip: NSView, circles: NSView) { self.window = window; self.strip = strip; self.circles = circles }
 
+    /// The first two keys may be a slip, the third is writing.
     func typing() {
         // With VoiceOver, everything stays where it can be found.
         guard !isQuiet, !NSWorkspace.shared.isVoiceOverEnabled, window?.attachedSheet == nil else { return }
-        isQuiet = true
-        fade(to: 0, over: 0.6)
+        keys += 1
+        guard keys >= 3 else { return }
+        isQuiet = true; mouse = nil
+        fade(to: 0, .barLeaves)
+    }
+
+    /// A hand that only touches the desk is no wish to see the bar.
+    func mouseMoved(to place: NSPoint) {
+        guard isQuiet else { return }
+        guard let mouse else { mouse = place; return }
+        if hypot(place.x - mouse.x, place.y - mouse.y) > 3 { show() }
     }
 
     func show() {
+        keys = 0
         guard isQuiet else { return }
         isQuiet = false
-        fade(to: 1, over: 0.15)
+        fade(to: 1, .barReturns)
     }
 
-    private func fade(to alpha: CGFloat, over seconds: Double) {
+    private func fade(to alpha: CGFloat, _ motion: Motion) {
         let titlebar = window?.standardWindowButton(.closeButton)?.superview
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : seconds
+        let hasLights = window?.styleMask.contains(.fullScreen) == false && window?.styleMask.contains(.closable) == true
+        motion.run {
             strip.animator().alphaValue = alpha
             titlebar?.animator().alphaValue = alpha
+            circles.animator().alphaValue = hasLights ? 1 - alpha : 0
         }
     }
+}
+
+/// Stands where the red, yellow and green buttons are while those are away.
+final class CirclesView: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        WriterColor.line.setFill()
+        for x in [0.0, 20, 40] { NSBezierPath(ovalIn: NSRect(x: x, y: 0, width: 12, height: 12)).fill() }
+    }
+}
+
+/// The room around the text belongs to it: a click above or below puts the caret there.
+final class PageScroll: NSScrollView {
+    var onScrollByHand: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        guard let editor = documentView as? NSTextView else { return super.mouseDown(with: event) }
+        let isAbove = editor.convert(event.locationInWindow, from: nil).y < 0
+        window?.makeFirstResponder(editor)
+        editor.setSelectedRange(NSRange(location: isAbove ? 0 : editor.textStorage?.length ?? 0, length: 0))
+    }
+
+    override func scrollWheel(with event: NSEvent) { onScrollByHand?(); super.scrollWheel(with: event) }
 }

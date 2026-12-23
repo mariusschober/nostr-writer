@@ -19,12 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var wasAskedForAFile = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        #if DEBUG
-        if let mode = ProcessInfo.processInfo.environment["NW_TEST_APPEARANCE"] {
-            if mode == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
-            if mode == "light" { NSApp.appearance = NSAppearance(named: .aqua) }
-        }
-        #endif
+        WritePreferences.shared.paper.adopt()
         NSApp.mainMenu = AppMenus.make()
     }
 

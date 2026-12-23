@@ -155,7 +155,8 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(line.anchor, 300)
         XCTAssertEqual(line.follow(caret: (534, 34), visible: (200, 800), .typing), 234, "up by exactly one line")
         XCTAssertNil(line.follow(caret: (534, 34), visible: (234, 800), .typing))
-        XCTAssertNil(line.follow(caret: (900, 34), visible: (234, 800), .moved), "a click moves nothing")
+        line.pause()
+        XCTAssertNil(line.anchor, "a click moves nothing")
         XCTAssertNil(line.follow(caret: (900, 34), visible: (234, 800), .typing)); XCTAssertEqual(line.anchor, 666)
         XCTAssertEqual(line.follow(caret: (5_000, 34), visible: (234, 800), .typing), 4_640, "from outside back to 45 %")
         XCTAssertEqual(line.follow(caret: (1_000, 34), visible: (900, 800), .switchedOn), 640)
@@ -167,7 +168,7 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(line.follow(caret: (650, 34), visible: (0, 800), .typing), 14)
         XCTAssertNil(line.follow(caret: (650, 34), visible: (14, 800), .typing))
         XCTAssertEqual(line.follow(caret: (100, 34), visible: (600, 800), .typing), -260)
-        XCTAssertNil(line.follow(caret: (100, 34), visible: (600, 800), .moved))
+        line.pause()
         XCTAssertNil(line.follow(caret: (100, 34), visible: (60, 800), .switchedOn), "off")
     }
 }

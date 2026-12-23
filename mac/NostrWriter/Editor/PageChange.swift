@@ -39,6 +39,14 @@ enum PageChange {
     }
 }
 
+extension NSClipView {
+    /// The nearest place the page can stand at.
+    func nearest(_ y: CGFloat) -> CGFloat {
+        let highest = -contentInsets.top
+        return max(highest, min(y, documentRect.maxY + contentInsets.bottom - bounds.height))
+    }
+}
+
 extension MarkdownTextView {
     private var clip: NSClipView? { enclosingScrollView?.contentView }
 
@@ -66,7 +74,7 @@ extension MarkdownTextView {
     /// The first letter in sight.
     var firstVisible: Int {
         guard let clip else { return 0 }
-        return characterIndexForInsertion(at: NSPoint(x: textContainerInset.width + 1, y: clip.bounds.minY + (font?.pointSize ?? 16)))
+        return characterIndexForInsertion(at: NSPoint(x: columnStart + 1, y: clip.bounds.minY + (font?.pointSize ?? 16)))
     }
 
     /// Scrolls so that the line with this letter is `height` below the upper edge.
@@ -75,7 +83,7 @@ extension MarkdownTextView {
         // Far lines get their real place only when they come near.
         for _ in 0..<3 {
             guard let top = top(of: place) else { return }
-            let y = max(0, min(top - height, frame.height - clip.bounds.height))
+            let y = clip.nearest(top - height)
             if abs(y - clip.bounds.minY) < 0.5 { break }
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
             scroll.reflectScrolledClipView(clip)

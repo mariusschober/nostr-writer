@@ -16,13 +16,7 @@ public struct InkState: Equatable, Sendable {
 
     /// The text changed: everything behind it moves along.
     public mutating func edited(_ span: EditSpan) {
-        let delta = span.newEnd - span.oldEnd
-        func moved(_ range: Range<Int>) -> Range<Int>? {
-            if range.upperBound <= span.start { return range }
-            if range.lowerBound >= span.oldEnd { return (range.lowerBound + delta)..<(range.upperBound + delta) }
-            let lower = min(range.lowerBound, span.start), upper = max(range.upperBound, span.oldEnd) + delta
-            return lower < upper ? lower..<upper : nil
-        }
+        func moved(_ range: Range<Int>) -> Range<Int>? { let new = range.moved(by: span); return new.isEmpty ? nil : new }
         wet = wet.flatMap(moved)
         drying = drying.compactMap { drop in moved(drop.range).map { Drop(range: $0, since: drop.since) } }
     }
@@ -50,11 +44,17 @@ public struct InkState: Equatable, Sendable {
     /// Nothing is wet, as in a text that was just opened.
     public mutating func dryAtOnce() { wet = nil; drying = [] }
 
+    /// Dry now, for those who want nothing to move.
+    public mutating func endDrying() { drying = [] }
+
     private mutating func dry(at now: Double) {
         guard let range = wet else { return }
         wet = nil
         if !range.isEmpty { drying.append(Drop(range: range, since: now)) }
     }
+
+    /// Where one colour ends and another begins.
+    public var edges: [Int] { ([wet].compactMap { $0 } + drying.map(\.range)).flatMap { [$0.lowerBound, $0.upperBound] } }
 
     public var isDrying: Bool { !drying.isEmpty }
     /// When a finished sentence begins to dry although nothing more is typed.

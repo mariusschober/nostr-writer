@@ -30,8 +30,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     private weak var publishItem: NSToolbarItem?
     private let dictationGate: DictationGate
     private lazy var dictation = DictationController(editor: editor, gateway: gateway, gate: dictationGate)
-    private var resting: Task<Void, Never>?
-    private var showsFocusHighlight = false
+    private(set) lazy var look = PageLook(editor: editor)
+    private var resizing: Task<Void, Never>?
 
     init(writerDocument: WriterDocument, dictationGate: DictationGate = .live) {
         self.writerDocument = writerDocument
@@ -96,9 +96,9 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     required init?(coder: NSCoder) { nil }
     deinit { NotificationCenter.default.removeObserver(self) }
 
-    func windowDidBecomeKey(_ notification: Notification) { writerDocument.lookForNewerDraft() }
+    func windowDidBecomeKey(_ notification: Notification) { look.showCaret(); writerDocument.lookForNewerDraft() }
 
-    func windowDidResignKey(_ notification: Notification) { chrome?.show(); writerDocument.stepBack() }
+    func windowDidResignKey(_ notification: Notification) { look.showCaret(); chrome?.show(); writerDocument.stepBack() }
 
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
@@ -111,18 +111,15 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         // Toolbar and page are one sheet of paper.
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
-        chrome = QuietChrome(window: window, strip: page.strip)
-        stage.onMouseMove = { [weak self] in self?.chrome?.show() }
+        chrome = QuietChrome(window: window, strip: page.strip, circles: stage.circles)
+        stage.onMouseMove = { [weak self] in self?.chrome?.mouseMoved(to: $0) }
         editor.isRichText = false; editor.importsGraphics = false
         editor.allowsUndo = true; editor.isVerticallyResizable = true; editor.isHorizontallyResizable = false
         editor.autoresizingMask = [.width]; editor.minSize = NSSize(width: 0, height: 0)
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         editor.textContainer?.widthTracksTextView = true
         editor.textContainer?.lineFragmentPadding = 0
-        editor.textColor = WriterColor.ink; editor.backgroundColor = WriterColor.paper
-        editor.insertionPointColor = WriterColor.caret
-        editor.isContinuousSpellCheckingEnabled = true
-        editor.isGrammarCheckingEnabled = true
+        editor.textColor = WriterColor.ink
         editor.leaveWordsToTheAuthor()
         editor.usesFindBar = true
         editor.setAccessibilityLabel("Markdown editor")
@@ -133,9 +130,13 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         // A text nobody knows yet begins where one begins to read.
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         gateway.attach(editor, page: text)
-        if let storage = editor.textStorage { text.listen(to: storage, gateway: gateway, styler: styler) }
+        if let storage = editor.textStorage { text.listen(to: storage, gateway: gateway, styler: styler, look: look) }
         styler.editor = editor
         editor.delegate = self
+        editor.onGutterChange = { [weak self] in self?.gutterChanged() }
+        editor.onLayout = { [weak self] in self?.look.showCaret(); self?.page.placePlaceholder() }
+        editor.onAppearanceChange = { [weak self] in self?.applyPreferences() }
+        page.onScrollByHand = { [weak self] in self?.look.scrolledByHand() }
         editor.onEscape = { [weak self] in self?.exitFocusIfNeeded() ?? false }
         editor.onRefusedCopy = { [weak self] in self?.focus?.explain(.copy) }
         gateway.onRefusal = { [weak self] in self?.focus?.explain(.externalInsertion) }
@@ -217,7 +218,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     func textDidChange(_ notification: Notification) {
         if let storage = editor.textStorage { styler.dressChanges(in: storage) }
         gateway.didChange()
-        chrome?.typing()
+        if !isTakingIn { look.textChanged(byHand: true); chrome?.typing() }
         pageChanged()
     }
 
@@ -226,12 +227,6 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         page.placeholder.isHidden = text.length > 0
         showWords()
         preview?.model.sourceChanged(to: writerDocument.sessionSnapshot)
-        guard preferences.focusMode != .off else { return }
-        resting?.cancel()
-        resting = Task { [weak self] in
-            guard (try? await Task.sleep(for: .milliseconds(80))) != nil else { return }
-            self?.applyFocusHighlight()
-        }
     }
 
     /// The number of words, of the selection too while there is one.
@@ -245,24 +240,35 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     // MARK: - Presentation
 
     private func applyPreferences() {
-        let font = preferences.fontChoice.font(ofSize: CGFloat(preferences.fontSize))
-        styler.use(font)
-        editor.font = font
-        editor.defaultParagraphStyle = styler.paragraphStyle
-        editor.typingAttributes = [.font: font, .foregroundColor: WriterColor.ink, .paragraphStyle: styler.paragraphStyle]
-        if let storage = editor.textStorage { styler.restyle(storage) }
-        page.placeholder.font = font
-        // An average letter, so that every typeface gives the same number per line.
-        let sample = "the quick brown fox jumps over the lazy dog"
-        editor.columnWidth = (CGFloat(preferences.measure) * sample.size(withAttributes: [.font: font]).width / CGFloat(sample.count)).rounded()
-        applyFocusHighlight()
+        let paper = preferences.paper.paper(for: editor.effectiveAppearance), size = CGFloat(preferences.shownSize)
+        editor.column = (CGFloat(preferences.measure) * size * 0.5).rounded()
+        if styler.use(preferences.face, size: size, isNight: paper.isDark, gutter: editor.gutter) { dress() }
+        look.use(paper, light: preferences.light, ink: preferences.hasFreshInk, keepsLine: preferences.keepsWritingLine, size: size)
+        page.placeholder.textColor = paper.quiet.colour
+        window?.backgroundColor = paper.paper.colour
+        page.view.needsDisplay = true
+        if editor.isContinuousSpellCheckingEnabled != preferences.checksSpelling { editor.isContinuousSpellCheckingEnabled = preferences.checksSpelling }
+        if editor.isGrammarCheckingEnabled != preferences.checksGrammar { editor.isGrammarCheckingEnabled = preferences.checksGrammar }
     }
 
-    private func applyFocusHighlight() {
-        // Clearing touches the whole text, so do it once and not on every key.
-        guard preferences.focusMode != .off || showsFocusHighlight else { return }
-        showsFocusHighlight = preferences.focusMode != .off
-        EditorPresentation.applyFocusHighlight(to: editor, mode: preferences.focusMode)
+    /// The whole text in the chosen face, around what is being read.
+    private func dress() {
+        let caret = editor.selectedRange().location, anchor = editor.isInSight(caret) ? caret : editor.firstVisible, height = window?.isVisible == true ? editor.height(of: anchor) : nil
+        if editor.string.isEmpty { editor.font = styler.font }
+        editor.defaultParagraphStyle = styler.paragraphStyle
+        editor.typingAttributes = styler.typing
+        if let storage = editor.textStorage { styler.restyle(storage) }
+        page.showPlaceholder(in: styler.font)
+        if let height { editor.put(anchor, at: height) }
+    }
+
+    /// A narrow window has a narrow gutter. While the edge is dragged, the text waits.
+    private func gutterChanged() {
+        resizing?.cancel()
+        resizing = Task { [weak self] in
+            guard (try? await Task.sleep(for: .milliseconds(60))) != nil else { return }
+            self?.applyPreferences()
+        }
     }
 
     @discardableResult
@@ -273,11 +279,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
             else { focus.requestEnd() }
             return true
         }
-        guard preferences.focusMode != .off || isChromeHidden else { return false }
-        preferences.focusMode = .off
-        setChromeHidden(false)
-        refreshStatus()
-        return true
+        return false
     }
 
     private func setChromeHidden(_ hidden: Bool) {
@@ -286,27 +288,6 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         window?.toolbar?.isVisible = !hidden
         if hidden { sidebarBeforeHiding = stage.showsSidebar; stage.showsSidebar = false }
         else { stage.showsSidebar = sidebarBeforeHiding }
-    }
-
-    /// Keeps the line being written at the same height.
-    private func typewriterScroll() {
-        guard let scroll = editor.enclosingScrollView else { return }
-        let screenRect = editor.firstRect(forCharacterRange: editor.selectedRange(), actualRange: nil)
-        guard screenRect.origin.y.isFinite else { return }
-        let windowRect = window?.convertFromScreen(screenRect) ?? screenRect
-        let viewRect = editor.convert(windowRect, from: nil)
-        let visible = scroll.contentView.bounds
-        // Reduce Motion: keep the caret visible with the smallest jump instead
-        // of continuously recentering the page. The text position is identical;
-        // only the amount of on-screen motion changes.
-        let plan = TypewriterScrollPlan.plan(
-            caret: viewRect,
-            visible: visible,
-            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-            padding: editor.font?.boundingRectForFont.height ?? 20)
-        guard let origin = plan.origin else { return }
-        scroll.contentView.scroll(to: origin)
-        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
     /// A sentence only when something needs the author. Called when a state
@@ -363,6 +344,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         let places = PageChange.apply(text, to: editor, gateway: gateway, undo: writerDocument.undoManager, named: name)
         if let storage = editor.textStorage { styler.dressChanges(in: storage) }
         isTakingIn = false
+        look.textChanged(byHand: false)
         for place in places where place.length > 0 && NSMaxRange(place) <= editor.textStorage?.length ?? 0 {
             editor.textStorage?.addAttribute(.backgroundColor, value: WriterColor.mark, range: place)
         }
@@ -507,14 +489,16 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         refreshStatus()
     }
 
-    @objc func toggleFocusWriting(_ sender: Any?) {
-        let hiding = !isChromeHidden
-        setChromeHidden(hiding)
-        if hiding { preferences.focusMode = preferences.focusMode == .off ? .paragraph : preferences.focusMode }
-        refreshStatus()
+    @objc func nextLight(_ sender: Any?) { preferences.light = preferences.light.next }
+    @objc func toggleWritingLine(_ sender: Any?) { preferences.keepsWritingLine.toggle() }
+    @objc func toggleFreshInk(_ sender: Any?) { preferences.hasFreshInk.toggle() }
+    @objc func makeLarger(_ sender: Any?) { preferences.zoom(by: 1) }
+    @objc func makeSmaller(_ sender: Any?) { preferences.zoom(by: -1) }
+    @objc func makeAsSet(_ sender: Any?) { preferences.endZoom() }
+    @objc func choosePaper(_ sender: Any?) {
+        guard let name = (sender as? NSMenuItem)?.representedObject as? String, let paper = PaperChoice(rawValue: name) else { return }
+        preferences.paper = paper
     }
-
-    @objc func toggleTypewriterScrolling(_ sender: Any?) { preferences.typewriterScrolling.toggle() }
 
     @objc func toggleRecording(_ sender: Any?) {
         switch writerDocument.recordingState {
@@ -599,9 +583,18 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     /// Commands that act on the hidden editor rest while the pages are shown.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if focus?.rests(item.action) == true { return false }
+        switch item.action {
+        case #selector(nextLight(_:)): item.title = preferences.light == .off ? "Light" : "Light on the \(preferences.light.name)"; item.state = preferences.light == .off ? .off : .on
+        case #selector(toggleWritingLine(_:)): item.state = preferences.keepsWritingLine ? .on : .off
+        case #selector(toggleFreshInk(_:)): item.state = preferences.hasFreshInk ? .on : .off
+        case #selector(choosePaper(_:)): item.state = item.representedObject as? String == preferences.paper.rawValue ? .on : .off
+        case #selector(makeLarger(_:)): return preferences.shownSize < WritePreferences.sizes.upperBound
+        case #selector(makeSmaller(_:)): return preferences.shownSize > WritePreferences.sizes.lowerBound
+        default: break
+        }
         if item.action == #selector(togglePreview(_:)) { item.title = preview == nil ? "Preview Pages" : "Back to Writing"; return true }
         let needsEditor: [Selector] = [#selector(applyFormatting(_:)), #selector(toggleDictation(_:)), #selector(toggleSidebar(_:)), #selector(toggleInspector(_:)),
-                                       #selector(toggleFocusWriting(_:)), #selector(showPassageInspector(_:)), #selector(navigateToHeading(_:))]
+                                       #selector(showPassageInspector(_:)), #selector(navigateToHeading(_:))]
         return preview == nil || !needsEditor.contains { $0 == item.action }
     }
 
@@ -711,8 +704,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
-        if preferences.focusMode != .off { applyFocusHighlight() }
-        if preferences.typewriterScrolling, !isTakingIn, editor.window?.firstResponder == editor { typewriterScroll() }
+        // A key moves the caret before its letters are dressed; the page follows after that.
+        if !isTakingIn, !styler.isWaiting { look.caretMoved(whileTyping: editor.isTyping) }
         clearMark()
         writerDocument.caretMoved()
         showWords()
@@ -723,7 +716,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         // A closing document invalidates any in-flight dictation callbacks so a
         // late transcript can never land in another document.
         dictation.stop()
-        resting?.cancel(); clearingMarks?.cancel()
+        resizing?.cancel(); clearingMarks?.cancel(); look.stop()
         preview?.remove(); preview = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self, name: NSWorkspace.willSleepNotification,
                                                             object: nil)

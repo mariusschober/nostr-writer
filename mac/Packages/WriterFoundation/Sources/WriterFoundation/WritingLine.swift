@@ -1,7 +1,7 @@
 /// Where the page stands so that the hands write at one height. A pure decision:
 /// it knows only the caret, the visible part and what happened.
 public struct WritingLine: Equatable, Sendable {
-    public enum Reason: Sendable { case typing, moved, switchedOn }
+    public enum Reason: Sendable { case typing, switchedOn }
 
     /// The height, from the upper edge of the window, at which typing began.
     public private(set) var anchor: Double?
@@ -11,6 +11,9 @@ public struct WritingLine: Equatable, Sendable {
 
     public init(isOn: Bool = false) { self.isOn = isOn }
 
+    /// The author looks elsewhere: the next key sets a new height.
+    public mutating func pause() { anchor = nil }
+
     /// The new upper edge of the visible part, or nil if the page stays.
     /// - Parameters:
     ///   - caret: upper edge and height of the line with the caret, in the page
@@ -19,9 +22,6 @@ public struct WritingLine: Equatable, Sendable {
         let middle = visible.height * Self.place
         let isOutside = caret.y + caret.height <= visible.y || caret.y >= visible.y + visible.height
         switch reason {
-        case .moved:
-            anchor = nil
-            return nil
         case .switchedOn:
             guard isOn else { anchor = nil; return nil }
             anchor = middle

@@ -198,7 +198,6 @@ final class FocusCenter: ObservableObject {
         #selector(WriterWindowController.exportWord(_:)): .openDocument,
         #selector(WriterWindowController.printPages(_:)): .openDocument,
         #selector(WriterWindowController.toggleSidebar(_:)): .openDocument,
-        #selector(WriterWindowController.toggleFocusWriting(_:)): .settingsChange,
         #selector(WriterWindowController.toggleRecording(_:)): .settingsChange,
         #selector(WriterWindowController.toggleDictation(_:)): .dictation,
         #selector(NSText.paste(_:)): .externalInsertion,

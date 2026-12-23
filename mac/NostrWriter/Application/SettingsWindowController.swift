@@ -55,30 +55,35 @@ private struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Editor") {
-                Picker("Typeface", selection: $preferences.fontChoice) {
-                    ForEach(EditorFontChoice.allCases, id: \.self) { choice in
-                        Text(choice.displayName).tag(choice)
+            Section("Page") {
+                Picker("Paper", selection: $preferences.paper) {
+                    ForEach(PaperChoice.allCases, id: \.self) { choice in Text(choice.name).tag(choice) }
+                }
+                .pickerStyle(.segmented)
+                Picker("Typeface", selection: $preferences.face) {
+                    ForEach(WriterFace.allCases, id: \.self) { choice in
+                        Text(choice.name).tag(choice)
                     }
                 }
                 .pickerStyle(.menu)
                 HStack {
                     Text("Size")
-                    Slider(value: $preferences.fontSize, in: 13...32, step: 1)
-                    Text("\(Int(preferences.fontSize)) pt").monospacedDigit().frame(width: 48, alignment: .trailing)
+                    Slider(value: $preferences.size, in: WritePreferences.sizes, step: 1)
+                    Text("\(Int(preferences.size)) pt").monospacedDigit().frame(width: 48, alignment: .trailing)
                 }
                 HStack {
-                    Text("Measure")
-                    Slider(value: Binding(get: { Double(preferences.measure) }, set: { preferences.measure = Int($0) }), in: 50...100, step: 1)
-                    Text("\(preferences.measure) chars").monospacedDigit().frame(width: 72, alignment: .trailing)
+                    Text("Line")
+                    Slider(value: Binding(get: { Double(preferences.measure) }, set: { preferences.measure = Int($0) }), in: 50...90, step: 1)
+                    Text("\(preferences.measure) letters").monospacedDigit().frame(width: 72, alignment: .trailing)
                 }
-                Picker("Focus", selection: $preferences.focusMode) {
-                    ForEach(EditorFocusMode.allCases, id: \.self) { mode in
-                        Text(mode.displayName).tag(mode)
+                Picker("Light", selection: $preferences.light) {
+                    ForEach(PageLight.Mode.allCases, id: \.self) { mode in
+                        Text(mode.name).tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
-                Toggle("Typewriter scrolling", isOn: $preferences.typewriterScrolling)
+                Toggle("Fresh ink", isOn: $preferences.hasFreshInk)
+                Toggle("Writing line stays in place", isOn: $preferences.keepsWritingLine)
                 Text("These change how your text looks here, never the file.")
                     .font(.callout).foregroundStyle(.quiet)
             }

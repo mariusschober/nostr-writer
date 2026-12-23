@@ -117,3 +117,11 @@ The caret is 2.5 wide and breathes in 3.4 seconds, six times, then it stands sti
 | ⇧⌘V | Paste the bare words |
 | ⌥⌘V | Paste as a quotation |
 | ⌘+ ⌘− ⌘0 | Larger, smaller, as set |
+
+## The page
+
+- The text storage knows what a piece of the text is (`.writerRole`), never its colour. `PageLook` gives the colour when a paragraph is drawn. So paper, light and ink cost nothing for what is out of sight, and none of them can touch a letter.
+- Night uses a slightly lighter weight, so going to Night and back dresses the text again. The lines stay where they are, because every weight of Recursive is equally wide.
+- ⌘+ and ⌘− change the size for now, ⌘0 goes back to the size chosen in Settings.
+- The files of the typefaces lie flat in `Resources/Fonts`, each family with its licence beside it, because the system looks for typefaces in one folder.
+- Esc no longer turns the light off. It is a choice like the paper, and ⌘D changes it.

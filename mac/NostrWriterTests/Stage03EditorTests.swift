@@ -17,11 +17,11 @@ final class Stage03EditorTests: XCTestCase {
     /// still reaches the end of the book, whatever is typed meanwhile.
     func testACodeBlockOpenedInALongTextIsDressedInSteps() throws {
         let styler = MarkdownStyler(), storage = NSTextStorage(string: String(repeating: "A line with *signs* in it.\n", count: 1_000))
-        styler.use(.systemFont(ofSize: 18))
+        styler.use(.recursive, size: 20)
         storage.delegate = styler
         styler.restyle(storage)
         func isCode(at location: Int) -> Bool {
-            (storage.attribute(.font, at: location, effectiveRange: nil) as? NSFont)?.fontDescriptor.symbolicTraits.contains(.monoSpace) == true
+            storage.attribute(.writerRole, at: location, effectiveRange: nil) as? Int == Paper.Role.code.rawValue
         }
         func finish() {
             for _ in 0..<1_000 where styler.hasUnfinishedWork { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
@@ -241,44 +241,6 @@ final class Stage03EditorTests: XCTestCase {
         XCTAssertEqual(anchor.plan(for: "hello there", liveText: "abcXYdef" as NSString), .cancel)
         // A truncated document also cancels rather than writing past the end.
         XCTAssertEqual(anchor.plan(for: "hello", liveText: "ab" as NSString), .cancel)
-    }
-
-    // MARK: - M14: typewriter scroll honours Reduce Motion
-
-    func testTypewriterScrollPlanHonoursReduceMotionWithoutMovingText() throws {
-        let visible = NSRect(x: 0, y: 0, width: 600, height: 400)
-        let padding: CGFloat = 20
-
-        // Caret comfortably inside the viewport: ordinary mode still recentres
-        // to the 45% target, Reduce Motion leaves the page exactly where it is.
-        let inside = NSRect(x: 0, y: 200, width: 2, height: 20)
-        let centredInside = try XCTUnwrap(
-            TypewriterScrollPlan.plan(caret: inside, visible: visible, reduceMotion: false, padding: padding).origin)
-        XCTAssertEqual(centredInside.y, 200 - 400 * 0.45, accuracy: 0.001)
-        XCTAssertNil(TypewriterScrollPlan.plan(caret: inside, visible: visible, reduceMotion: true, padding: padding).origin)
-
-        // A small drift inside the dead zone is not worth a scroll either way.
-        let deadZone = NSRect(x: 0, y: 185, width: 2, height: 20)
-        XCTAssertNil(TypewriterScrollPlan.plan(caret: deadZone, visible: visible, reduceMotion: false, padding: padding).origin)
-
-        // Caret just below the bottom edge: Reduce Motion scrolls the smallest
-        // amount that shows the caret, ordinary mode centres the line.
-        let below = NSRect(x: 0, y: 405, width: 2, height: 20)
-        let reduced = try XCTUnwrap(
-            TypewriterScrollPlan.plan(caret: below, visible: visible, reduceMotion: true, padding: padding).origin)
-        let centred = try XCTUnwrap(
-            TypewriterScrollPlan.plan(caret: below, visible: visible, reduceMotion: false, padding: padding).origin)
-        XCTAssertEqual(reduced.y, below.maxY - visible.height + padding, accuracy: 0.001)
-        XCTAssertEqual(centred.y, below.minY - visible.height * 0.45, accuracy: 0.001)
-        XCTAssertLessThan(reduced.y, centred.y, "Reduce Motion must travel less than recentring")
-        XCTAssertLessThanOrEqual(below.maxY, reduced.y + visible.height, "the caret must still be visible")
-
-        // Caret near the top edge scrolls up by the font padding, not to zero.
-        let scrolled = NSRect(x: 0, y: 100, width: 600, height: 400)
-        let nearTop = NSRect(x: 0, y: 102, width: 2, height: 20)
-        let topUp = try XCTUnwrap(
-            TypewriterScrollPlan.plan(caret: nearTop, visible: scrolled, reduceMotion: true, padding: padding).origin)
-        XCTAssertEqual(topUp.y, 82, accuracy: 0.001)
     }
 
     // MARK: - Stage 07 input-policy seam (no global interception)
@@ -594,16 +556,21 @@ final class Stage03EditorTests: XCTestCase {
         let (first, one) = try makeController("One")
         let (second, two) = try makeController("Two")
         defer { first.close(); second.close() }
-        let before = one.editor.columnWidth
-        WritePreferences.shared.fontChoice = .georgia
-        WritePreferences.shared.fontSize = 24
+        let before = one.editor.column, font = one.editor.font
+        WritePreferences.shared.face = .mono
+        WritePreferences.shared.size = 24
         WritePreferences.shared.measure = 60
         for controller in [one, two] {
-            XCTAssertEqual(controller.editor.font?.familyName, "Georgia")
-            XCTAssertEqual(controller.editor.font?.pointSize, 24)
-            XCTAssertNotEqual(controller.editor.columnWidth, before)
+            XCTAssertNotEqual(controller.editor.font, font)
+            XCTAssertEqual(try XCTUnwrap(controller.editor.font).pointSize, 24 * 0.95, accuracy: 0.01)
+            XCTAssertNotEqual(controller.editor.column, before)
         }
-        XCTAssertEqual(one.editor.columnWidth, two.editor.columnWidth)
+        XCTAssertEqual(one.editor.column, two.editor.column)
+        // Larger and smaller are for now; the setting stays.
+        WritePreferences.shared.zoom(by: 2)
+        XCTAssertEqual(WritePreferences.shared.shownSize, 26); XCTAssertEqual(WritePreferences.shared.size, 24)
+        WritePreferences.shared.endZoom()
+        XCTAssertEqual(WritePreferences.shared.shownSize, 24)
     }
 
     // MARK: - M20/M21: annotations, lineage and consent boundaries

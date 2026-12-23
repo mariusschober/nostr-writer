@@ -1,0 +1,262 @@
+import AppKit
+import CoreText
+import WriterFoundation
+import XCTest
+
+/// The page: faces, lines, papers, ink, light and caret, without a window on the screen.
+@MainActor
+final class PageAppTests: XCTestCase {
+    private let suite = "com.mariusschober.nostrwriter.tests.page"
+
+    override func setUp() async throws {
+        PrivateClipboard.use()
+        setenv("NW_TEST_DEFAULTS", suite, 1)
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        UserDefaults(suiteName: suite)?.set("off", forKey: "recordingChoice")
+        Self.registerFaces()
+        _ = NSApplication.shared
+    }
+
+    override func tearDown() async throws {
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        PaperChoice.mac.adopt()
+        unsetenv("NW_TEST_DEFAULTS")
+    }
+
+    /// The test bundle has no resources; the faces lie beside the sources.
+    static func registerFaces() {
+        let folder = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "NostrWriter/Resources/Fonts")
+        for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "ttf" {
+            CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
+        }
+    }
+
+    private func page(_ text: String) throws -> (WriterDocument, WriterWindowController) {
+        let document = try WriterDocument.forTests(text, desk: .forTests()), page = document.page
+        page.look.alwaysShowsCaret = true
+        page.window?.makeFirstResponder(page.editor)
+        page.window?.contentView?.layoutSubtreeIfNeeded()
+        return (document, page)
+    }
+
+    // MARK: Faces
+
+    func testEveryCutOfRecursiveIsEquallyWide() throws {
+        try XCTSkipIf(NSFont(name: "Recursive-SansLinearLight", size: 20) == nil, "The faces are missing.")
+        let line = "She turned the pencil, not the blade, and she never looked up while she did it!"
+        XCTAssertEqual(line.count, 79)
+        func width(_ cut: WriterFace.Cut) -> CGFloat { line.size(withAttributes: [.font: WriterFace.recursive.font(cut)]).width }
+        let plain = width(.init())
+        XCTAssertGreaterThan(plain, 600)
+        for cut in [WriterFace.Cut(isBold: true), .init(isItalic: true), .init(isBold: true, isItalic: true), .init(isNight: true), .init(level: 2), .init(level: 3)] {
+            XCTAssertEqual(width(cut), plain, accuracy: 0.01, "\(cut)")
+            XCTAssertNotEqual(WriterFace.recursive.font(cut), WriterFace.recursive.font(.init()))
+        }
+        XCTAssertEqual(WriterFace.natural(WriterFace.recursive.font(.init())), 24)
+    }
+
+    func testEveryFaceIsTheOneItIsCalled() throws {
+        try XCTSkipIf(NSFont(name: "Recursive-SansLinearLight", size: 20) == nil, "The faces are missing.")
+        for (face, family) in [(WriterFace.recursive, "Recursive"), (.typewriter, "Courier Prime"), (.book, "Literata")] {
+            for cut in [WriterFace.Cut(), .init(isBold: true), .init(isItalic: true), .init(level: 1)] {
+                XCTAssertTrue(face.font(cut).familyName?.hasPrefix(family) == true, "\(face) \(String(describing: face.font(cut).familyName))")
+            }
+        }
+        XCTAssertEqual(WriterFace(saved: "georgia"), .book); XCTAssertEqual(WriterFace(saved: "sans"), .recursive)
+        XCTAssertEqual(WriterFace(saved: "mono"), .mono); XCTAssertEqual(WriterFace(saved: nil), .recursive)
+    }
+
+    // MARK: Lines
+
+    /// The baselines of all lines, from the top.
+    private func baselines(_ editor: MarkdownTextView) throws -> [CGFloat] {
+        let layout = try XCTUnwrap(editor.textLayoutManager)
+        layout.ensureLayout(for: layout.documentRange)
+        var found: [CGFloat] = []
+        layout.enumerateTextLayoutFragments(from: layout.documentRange.location, options: [.ensuresLayout]) { fragment in
+            for line in fragment.textLineFragments where line.characterRange.length > 0 {
+                found.append(fragment.layoutFragmentFrame.minY + line.typographicBounds.minY + line.glyphOrigin.y)
+            }
+            return true
+        }
+        return found
+    }
+
+    func testEveryLineIsEquallyHigh() throws {
+        for face in WriterFace.allCases {
+            WritePreferences.shared.face = face
+            let (document, page) = try page("Plain words here.\nWith a 🙂 in it.\n北京 is a city.\nSome **bold** and *slanted* words.\nAnd `code` too.\n- a list\n> a quote\n## A second heading\nThe last line.")
+            defer { document.close() }
+            let lines = try baselines(page.editor)
+            XCTAssertEqual(lines.count, 9)
+            for (one, two) in zip(lines, lines.dropFirst()) { XCTAssertEqual(two - one, 34, accuracy: 0.51, "\(face)") }
+        }
+    }
+
+    func testTheLineUnderAHeadingIsLowOnlyWhileAnotherFollows() throws {
+        let (document, page) = try page("# On bees\n\nThey hum.\n\n## More\n\nAll day.\n\nEnd.")
+        defer { document.close() }
+        let storage = try XCTUnwrap(page.editor.textStorage), text = storage.mutableString
+        func height(_ place: Int) -> CGFloat {
+            let style = storage.attribute(.paragraphStyle, at: place, effectiveRange: nil) as? NSParagraphStyle
+            return (style?.maximumLineHeight ?? 0) + (style?.lineSpacing ?? 0)
+        }
+        XCTAssertEqual(height(10), 28)
+        XCTAssertEqual(height(text.range(of: "More\n").location + 5), 12)
+        XCTAssertEqual(height(text.range(of: "All day.\n").location + 9), 34)
+        // The heading becomes a plain line, and a heading again.
+        page.editor.setSelectedRange(NSRange(location: 0, length: 2))
+        page.editor.deleteBackward(nil)
+        XCTAssertEqual(height(8), 34)
+        document.type("# ")
+        XCTAssertEqual(height(10), 28)
+    }
+
+    func testMarksHangOutsideTheColumn() throws {
+        let (document, page) = try page("Plain.\n# One\n## Two\n> Quote\n- List\n  - Deeper\n12. Twelve\n- [ ] To do\nLast.")
+        defer { document.close() }
+        let editor = page.editor, layout = try XCTUnwrap(editor.textLayoutManager), content = try XCTUnwrap(layout.textContentManager), text = try XCTUnwrap(editor.textStorage?.mutableString)
+        layout.ensureLayout(for: layout.documentRange)
+        func start(of word: String) throws -> CGFloat {
+            let place = try XCTUnwrap(content.location(content.documentRange.location, offsetBy: text.range(of: word).location))
+            var x = CGFloat.nan
+            layout.enumerateTextSegments(in: NSTextRange(location: place), type: .standard, options: []) { _, frame, _, _ in x = frame.minX; return false }
+            return x
+        }
+        for word in ["Plain", "One", "Two", "Quote", "List", "Twelve", "To do", "Last"] { XCTAssertEqual(try start(of: word), editor.gutter, accuracy: 0.6, word) }
+        XCTAssertEqual(try start(of: "Deeper"), editor.gutter + 28, accuracy: 0.6)
+    }
+
+    // MARK: What never changes a letter
+
+    func testNothingAboutTheLookTouchesTheText() async throws {
+        let text = "# On bees\n\nThey *hum*. All **day**, `always`.\n\n- one\n- two [there](https://example.com)\n"
+        let (document, page) = try page(text)
+        defer { document.close() }
+        let bytes = document.sourceBytes, revision = document.sessionSnapshot?.revision, preferences = WritePreferences.shared
+        for face in WriterFace.allCases {
+            for paper in PaperChoice.allCases {
+                for light in PageLight.Mode.allCases {
+                    preferences.face = face; preferences.paper = paper; preferences.light = light
+                    preferences.hasFreshInk.toggle(); preferences.keepsWritingLine.toggle(); preferences.zoom(by: 1)
+                    page.editor.setSelectedRange(NSRange(location: 14, length: 0))
+                }
+            }
+        }
+        XCTAssertEqual(page.editor.string, text)
+        XCTAssertEqual(document.sourceBytes, bytes)
+        XCTAssertEqual(document.sessionSnapshot?.revision, revision)
+        XCTAssertFalse(document.undoManager?.canUndo ?? false)
+        XCTAssertFalse(document.needsSaving)
+    }
+
+    // MARK: Ink and light
+
+    private func colour(at place: Int, _ page: WriterWindowController) throws -> NSColor? {
+        let layout = try XCTUnwrap(page.editor.textLayoutManager), content = try XCTUnwrap(layout.textContentManager)
+        layout.textViewportLayoutController.layoutViewport()
+        var found: NSColor?
+        let location = try XCTUnwrap(content.location(content.documentRange.location, offsetBy: place))
+        layout.enumerateRenderingAttributes(from: location, reverse: false) { _, attributes, _ in found = attributes[.foregroundColor] as? NSColor; return false }
+        return found
+    }
+
+    func testTheSentenceIsWetUntilItIsFinished() throws {
+        WritePreferences.shared.paper = .day
+        let (document, page) = try page("")
+        defer { document.close() }
+        var now = 100.0
+        page.look.clock = { now }
+        let paper = page.look.paper
+        document.type("One is here")
+        XCTAssertEqual(page.look.ink.wet, 0..<11)
+        XCTAssertEqual(try colour(at: 3, page), paper.fresh.colour)
+        document.type(".")
+        document.type(" ")
+        XCTAssertNil(page.look.ink.wet)
+        document.type("T")
+        XCTAssertEqual(page.look.ink.wet, 13..<14)
+        XCTAssertEqual(page.look.ink.drying.map(\.range), [0..<13])
+        if !Motion.isReduced { XCTAssertTrue(page.look.isMoving) }
+        now += 0.45; page.look.step(at: now)
+        XCTAssertNotEqual(try colour(at: 3, page), paper.fresh.colour)
+        now += 0.5; page.look.step(at: now)
+        XCTAssertEqual(try colour(at: 3, page), paper.ink.colour)
+        XCTAssertEqual(try colour(at: 13, page), paper.fresh.colour)
+        XCTAssertFalse(page.look.isMoving, "nothing runs once the ink is dry")
+        // Looking at a dry sentence leaves it dry.
+        page.editor.setSelectedRange(NSRange(location: 2, length: 0))
+        XCTAssertNil(page.look.ink.wet)
+    }
+
+    func testTheLightFallsOnTheSentenceWithTheCaret() throws {
+        WritePreferences.shared.paper = .night; WritePreferences.shared.light = .sentence
+        let (document, page) = try page("First one. Second one.\n\nElsewhere.")
+        defer { document.close() }
+        var now = 100.0
+        page.look.clock = { now }
+        let paper = page.look.paper
+        XCTAssertEqual(paper.name, .night)
+        page.editor.setSelectedRange(NSRange(location: 3, length: 0))
+        now += 1; page.look.step(at: now)
+        XCTAssertEqual(try colour(at: 2, page), paper.ink.colour)
+        XCTAssertEqual(try colour(at: 14, page), paper.quiet.colour)
+        XCTAssertEqual(try colour(at: 26, page), paper.rest.colour)
+        page.editor.setSelectedRange(NSRange(location: 26, length: 0))
+        now += 1; page.look.step(at: now)
+        XCTAssertEqual(try colour(at: 2, page), paper.rest.colour)
+        XCTAssertEqual(try colour(at: 26, page), paper.ink.colour)
+    }
+
+    // MARK: Caret and writing line
+
+    func testTheCaretStandsBehindTheLastLetter() throws {
+        let (document, page) = try page("")
+        defer { document.close() }
+        let caret = page.look.caret
+        page.look.showCaret()
+        XCTAssertTrue(caret.isShown, "on an empty page too")
+        XCTAssertEqual(caret.place.midX, page.editor.columnStart, accuracy: 1)
+        document.type("word")
+        let first = caret.place
+        XCTAssertEqual(first.width, 2.5, accuracy: 0.01); XCTAssertEqual(first.height, 27, accuracy: 0.01)
+        let width = "word".size(withAttributes: [.font: try XCTUnwrap(page.editor.font)]).width
+        XCTAssertEqual(first.midX, page.editor.columnStart + width, accuracy: 1)
+        page.editor.insertNewline(nil)
+        XCTAssertEqual(caret.place.midY - first.midY, 34, accuracy: 1)
+        XCTAssertEqual(caret.place.midX, page.editor.columnStart, accuracy: 1)
+        page.editor.setSelectedRange(NSRange(location: 0, length: 3))
+        XCTAssertFalse(caret.isShown, "a selection has no caret")
+        // Other programs still learn where the words are.
+        XCTAssertGreaterThan(page.editor.firstRect(forCharacterRange: NSRange(location: 2, length: 0), actualRange: nil).height, 10)
+    }
+
+    func testTheHandsWriteAtOneHeight() throws {
+        WritePreferences.shared.keepsWritingLine = true
+        let (document, page) = try page((1...80).map { "Line \($0)." }.joined(separator: "\n"))
+        defer { document.close() }
+        let editor = page.editor
+        editor.setSelectedRange(NSRange(location: 200, length: 0))
+        document.type("a")
+        let height = try XCTUnwrap(editor.height(of: editor.selectedRange().location))
+        for _ in 0..<6 {
+            editor.insertNewline(nil)
+            XCTAssertEqual(try XCTUnwrap(editor.height(of: editor.selectedRange().location)), height, accuracy: 1.5)
+        }
+        // A click moves nothing.
+        let before = editor.enclosingScrollView?.contentView.bounds.minY
+        editor.setSelectedRange(NSRange(location: editor.selectedRange().location + 60, length: 0))
+        XCTAssertEqual(editor.enclosingScrollView?.contentView.bounds.minY, before)
+    }
+
+    func testNoRedLinesUntilTheyAreAskedFor() throws {
+        let (document, page) = try page("Wrods.")
+        defer { document.close() }
+        XCTAssertFalse(page.editor.isContinuousSpellCheckingEnabled); XCTAssertFalse(page.editor.isGrammarCheckingEnabled)
+        page.editor.toggleContinuousSpellChecking(nil)
+        XCTAssertTrue(WritePreferences.shared.checksSpelling)
+        let (other, second) = try self.page("More.")
+        defer { other.close() }
+        XCTAssertTrue(second.editor.isContinuousSpellCheckingEnabled)
+    }
+}

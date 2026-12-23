@@ -1,0 +1,57 @@
+{
+  "fonts": [
+    {
+      "name": "Recursive",
+      "version": "1.085",
+      "url": "https://github.com/arrowtype/recursive",
+      "license": "SIL Open Font License 1.1",
+      "purpose": "The page while writing",
+      "license_file": "NostrWriter/Resources/Fonts/Recursive-OFL.txt",
+      "license_sha256": "19de0d3c97a108d0d9fb34acd508eb85187a38eeb2b4eb906ca7c7ff7b4fe2bf",
+      "files": {
+        "Recursive.ttf": "d5469436ad83a47391f52be448fb39e1ba7a3b6c80565baf81e4b42d6daea815"
+      }
+    },
+    {
+      "name": "Courier Prime",
+      "version": "3.018",
+      "url": "https://github.com/quoteunquoteapps/CourierPrime",
+      "license": "SIL Open Font License 1.1",
+      "purpose": "The typeface Typewriter",
+      "license_file": "NostrWriter/Resources/Fonts/CourierPrime-OFL.txt",
+      "license_sha256": "1bc836caeeb6bc0d433d3bc81acfd3415b39cdc03a2c785cf2c40320bb78bed0",
+      "files": {
+        "CourierPrime-Bold.ttf": "1170ca4279b38da20d390544636462ff1c76d744b15fe5db43568424d5690f8f",
+        "CourierPrime-BoldItalic.ttf": "88c2d60089ef6a8cd60c816a90d2c5b83dc38adc27aa0b19e02682f01c697a29",
+        "CourierPrime-Italic.ttf": "a3d9cde252cabc9102d92e0c54c774563ffc613401b190584012f0d5212daab4",
+        "CourierPrime-Regular.ttf": "b4da920fa50d874bce2cab0517e4732384a6eef8fe7e1e653d2befcb8aac1aa6"
+      }
+    },
+    {
+      "name": "Literata",
+      "version": "3.103",
+      "url": "https://github.com/googlefonts/literata",
+      "license": "SIL Open Font License 1.1",
+      "purpose": "The typeface Book",
+      "license_file": "NostrWriter/Resources/Fonts/Literata-OFL.txt",
+      "license_sha256": "17aa8522dd320561e41bfb470aad2c3bf1e85dd2709cb47305dc81baeb07e611",
+      "files": {
+        "Literata-Italic.ttf": "09f4b06b750367fb757306bcd0cc1498cadee29566b2215f13d725b1b25c1d0d",
+        "Literata.ttf": "9618b298304d0506208409895291f58686b60e0ab9c49205e5156f77788c3caf"
+      }
+    },
+    {
+      "name": "Newsreader",
+      "version": "1.003",
+      "url": "https://github.com/productiontype/Newsreader",
+      "license": "SIL Open Font License 1.1",
+      "purpose": "Pages for readers",
+      "license_file": "NostrWriter/Resources/Fonts/Newsreader-OFL.txt",
+      "license_sha256": "3b06aadb7f1581e16c3e844e5abc862aa20a00ce9bbc65fdd0cf9d173cd4a69f",
+      "files": {
+        "Newsreader-Italic.ttf": "b0a3d352e8289f6d6b692e4fd7386bbe0d6131f95912441ffcd1c9c167c9d019",
+        "Newsreader.ttf": "3bf7297b2367b986362e105603c199139cc910b4ae8cfb29c2bc20fb2b89e3f5"
+      }
+    }
+  ]
+}

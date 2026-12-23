@@ -1,0 +1,308 @@
+import AppKit
+import WriterFoundation
+
+/// How the page looks at this moment: the paper, the ink that dries, the light on
+/// a sentence, the caret, and the height the hands write at.
+///
+/// The text itself knows only what each piece is. The colour is given when a
+/// paragraph is drawn, so nothing here ever touches a letter, the undo steps or
+/// the layout, and only what is in sight costs anything.
+@MainActor
+final class PageLook: NSObject {
+    private let editor: MarkdownTextView
+    let caret = CaretView()
+    private let glow = GlowView()
+    private(set) var paper = Paper(.day)
+    private(set) var ink = InkState(), light = PageLight()
+    /// The light as it was, while it goes over to the new place.
+    private var lightBefore: PageLight?, lightSince = 0.0
+    private var line = WritingLine()
+    private var mode = PageLight.Mode.off, hasInk = true
+    private var size: CGFloat = 20
+    private var link: CADisplayLink?
+    private var waiting: Task<Void, Never>?
+    private var lastCaret = 0
+    var clock: () -> Double = { CACurrentMediaTime() }
+    /// Whether something is drawn step by step right now.
+    var isMoving: Bool { link != nil }
+
+    init(editor: MarkdownTextView) {
+        self.editor = editor
+        super.init()
+        editor.insertionPointColor = .clear
+        editor.drawsBackground = false
+        for view in [glow, caret] as [NSView] {
+            view.frame = editor.bounds; view.autoresizingMask = [.width, .height]
+            editor.addSubview(view, positioned: view === glow ? .below : .above, relativeTo: nil)
+        }
+        editor.textLayoutManager?.renderingAttributesValidator = { [weak self] layout, fragment in
+            MainActor.assumeIsolated { self?.colour(fragment, in: layout) }
+        }
+    }
+
+    // MARK: What is chosen
+
+    func use(_ paper: Paper, light mode: PageLight.Mode, ink hasInk: Bool, keepsLine: Bool, size: CGFloat) {
+        let isOther = paper != self.paper, turned = mode != self.mode, held = keepsLine != line.isOn
+        self.paper = paper; self.mode = mode; self.hasInk = hasInk; self.size = size
+        editor.backgroundColor = paper.paper.colour
+        editor.selectedTextAttributes = [.backgroundColor: paper.select.colour]
+        caret.colour = paper.caret.colour
+        caret.glow = paper.isDark ? NSColor(srgbRed: 1, green: 138 / 255, blue: 79 / 255, alpha: 0.45) : nil
+        glow.isHidden = !(paper.isDark && mode != .off)
+        if !hasInk { ink.dryAtOnce() }
+        if turned { turnLight(to: here) }
+        if isOther { lightBefore = nil; invalidate(nil) }
+        line.isOn = keepsLine
+        if held, keepsLine { follow(.switchedOn) }
+        showCaret(.stepped)
+    }
+
+    // MARK: What the author does
+
+    /// A key did its work and the paragraph is dressed.
+    func textChanged(byHand: Bool) {
+        endGlide()
+        let here = here, now = clock()
+        if byHand, hasInk { ink.changed(here.sentence, ending: here.ending, at: now) } else { ink.visits(here.sentence, at: now) }
+        if Motion.isReduced { ink.endDrying() }
+        turnLight(to: here)
+        invalidate(here.paragraph)
+        showCaret(.typed)
+        if byHand { follow(.typing) }
+        keepTime()
+    }
+
+    /// The caret went somewhere else, or on with the words.
+    func caretMoved(whileTyping: Bool = false) {
+        let here = here
+        ink.visits(here.sentence, at: clock())
+        if Motion.isReduced, ink.isDrying { let last = ink.drying.map(\.range); ink.endDrying(); last.forEach(invalidate) }
+        turnLight(to: here)
+        let place = editor.selectedRange().location
+        showCaret(whileTyping ? .typed : abs(place - lastCaret) > 1 ? .jumped : .stepped)
+        if !whileTyping { line.pause() }
+        keepTime()
+    }
+
+    /// Everything behind a change moves along.
+    func edited(_ span: EditSpan) {
+        ink.edited(span); light.edited(span); lightBefore?.edited(span)
+    }
+
+    func scrolledByHand() { line.pause() }
+
+    // MARK: Where the caret is
+
+    private var here: PagePlace {
+        guard let text = editor.textStorage?.mutableString else { return PagePlace() }
+        let selection = editor.selectedRange(), end = min(NSMaxRange(selection), text.length), start = min(selection.location, end)
+        var place = PagePlace(at: start, in: text)
+        // The end of a selection touches the sentence before it, not the one after.
+        if end > start {
+            let last = PagePlace(at: end - 1, in: text)
+            place.sentence = place.sentence.lowerBound..<max(place.sentence.upperBound, last.sentence.upperBound)
+            place.paragraph = place.paragraph.lowerBound..<max(place.paragraph.upperBound, last.paragraph.upperBound)
+        }
+        return place
+    }
+
+    // MARK: Colour
+
+    private func colour(_ fragment: NSTextLayoutFragment, in layout: NSTextLayoutManager) {
+        guard let content = layout.textContentManager, let storage = editor.textStorage, let element = fragment.textElement?.elementRange else { return }
+        let start = content.offset(from: content.documentRange.location, to: element.location)
+        let end = min(storage.length, start + content.offset(from: element.location, to: element.endLocation))
+        guard start >= 0, start < end else { return }
+        let now = clock(), part = lightBefore == nil ? 1 : Motion.eased((now - lightSince) / Motion.light.seconds)
+        let edges = (ink.edges + light.edges + (lightBefore?.edges ?? [])).filter { $0 > start && $0 < end }.sorted()
+        storage.enumerateAttribute(.writerRole, in: NSRange(location: start, length: end - start), options: .longestEffectiveRangeNotRequired) { value, run, _ in
+            let role = (value as? Int).flatMap(Paper.Role.init) ?? .words
+            var from = run.location
+            for to in edges.filter({ $0 > run.location && $0 < NSMaxRange(run) }) + [NSMaxRange(run)] where to > from {
+                let wetness = ink.wetness(at: from, now: now)
+                var colour = paper.colour(role, light.level(at: from), wetness: wetness)
+                if let lightBefore { colour = paper.colour(role, lightBefore.level(at: from), wetness: wetness).mixed(with: colour, part) }
+                if let lower = content.location(element.location, offsetBy: from - start), let upper = content.location(element.location, offsetBy: to - start),
+                   let range = NSTextRange(location: lower, end: upper) {
+                    layout.setRenderingAttributes([.foregroundColor: colour.colour], for: range)
+                }
+                from = to
+            }
+        }
+    }
+
+    /// Asks for new colours, in one stretch or everywhere.
+    private func invalidate(_ range: Range<Int>?) {
+        guard let layout = editor.textLayoutManager, let content = layout.textContentManager else { return }
+        if let range {
+            guard !range.isEmpty, let lower = content.location(content.documentRange.location, offsetBy: range.lowerBound),
+                  let upper = content.location(lower, offsetBy: range.count), let place = NSTextRange(location: lower, end: upper) else { return }
+            layout.invalidateRenderingAttributes(for: place)
+        } else { layout.invalidateRenderingAttributes(for: layout.documentRange) }
+        editor.needsDisplay = true
+    }
+
+    private func turnLight(to here: PagePlace) {
+        let new = PageLight(mode, sentence: here.sentence, paragraph: here.paragraph)
+        guard new != light else { return }
+        if new.isSame(as: light) {
+            let old = light
+            light = new
+            if old.edges != new.edges { show(old, new) }
+            return
+        }
+        lightBefore = Motion.isReduced ? nil : light
+        lightSince = clock()
+        let old = light
+        light = new
+        show(old, new)
+    }
+
+    /// Draws again what one light or the other lies on.
+    private func show(_ old: PageLight, _ new: PageLight) {
+        guard let before = old.near, let after = new.near else { return invalidate(nil) }
+        invalidate(before)
+        if after != before { invalidate(after) }
+    }
+
+    // MARK: Time
+
+    /// Runs only while something dries or the light goes over.
+    private func keepTime() {
+        waiting?.cancel(); waiting = nil
+        if let due = ink.due {
+            waiting = Task { [weak self] in
+                guard let pause = self.map({ max(0, due - $0.clock()) }), (try? await Task.sleep(for: .seconds(pause))) != nil, let self else { return }
+                step(at: clock())
+                if ink.isDrying { keepTime() }
+            }
+        }
+        if ink.isDrying || lightBefore != nil {
+            guard link == nil else { return }
+            let new = editor.displayLink(target: self, selector: #selector(tick(_:)))
+            new.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+            new.add(to: .main, forMode: .common)
+            link = new
+        }
+    }
+
+    @objc private func tick(_ link: CADisplayLink) { step(at: clock()) }
+
+    /// One step of what is changing by itself.
+    func step(at now: Double) {
+        let wasDrying = ink.drying.map(\.range)
+        ink.passes(at: now)
+        if Motion.isReduced { ink.endDrying() }
+        for range in Set(wasDrying + ink.drying.map(\.range)) { invalidate(range) }
+        if let before = lightBefore {
+            if now >= lightSince + Motion.light.seconds { lightBefore = nil }
+            show(before, light)
+        }
+        if !ink.isDrying, lightBefore == nil { link?.invalidate(); link = nil }
+    }
+
+    func stop() { waiting?.cancel(); link?.invalidate(); link = nil; endGlide(); caret.hide() }
+
+    // MARK: Caret
+
+    /// The line the caret stands in, and the caret, in the view.
+    private var caretPlace: (line: CGRect, caret: CGRect)? {
+        guard let layout = editor.textLayoutManager, let content = layout.textContentManager, let storage = editor.textStorage else { return nil }
+        let marked = editor.markedRange(), place = min(editor.hasMarkedText() ? NSMaxRange(marked) : editor.selectedRange().location, storage.length)
+        guard let location = content.location(content.documentRange.location, offsetBy: place) else { return nil }
+        let spot = NSTextRange(location: location), origin = editor.textContainerOrigin
+        layout.ensureLayout(for: spot)
+        var found: (CGRect, CGFloat)?
+        layout.enumerateTextSegments(in: spot, type: .standard, options: editor.selectionAffinity == .upstream ? .upstreamAffinity : []) { _, frame, baseline, _ in
+            found = (frame, baseline); return false
+        }
+        // An empty page has no line of its own yet.
+        if found == nil, let window = editor.window {
+            let onScreen = editor.firstRect(forCharacterRange: NSRange(location: place, length: 0), actualRange: nil)
+            if onScreen.origin.y.isFinite, onScreen != .zero {
+                let rect = editor.convert(window.convertFromScreen(onScreen), from: nil).offsetBy(dx: -origin.x, dy: -origin.y)
+                found = (rect, editor.font?.ascender ?? size)
+            }
+        }
+        guard let (frame, baseline) = found else { return nil }
+        let isLarge = storage.length > 0 && LineMark(NativeText.characters(of: storage.mutableString, in: Range(storage.mutableString.paragraphRange(for: NSRange(location: place, length: 0)))!)).kind == .heading(1)
+        let letters = isLarge ? size * 1.35 : size, height = isLarge ? size * 1.65 : size * 1.35
+        let x = min(origin.x + frame.minX, editor.columnStart + editor.column + 8), middle = origin.y + frame.minY + baseline - 0.35 * letters
+        return (CGRect(x: x, y: origin.y + frame.minY, width: 0, height: frame.height), CGRect(x: x - 1.25, y: middle - height / 2, width: 2.5, height: height))
+    }
+
+    func showCaret(_ move: CaretView.Move = .stepped) {
+        lastCaret = editor.selectedRange().location
+        guard let window = editor.window, window.isKeyWindow || alwaysShowsCaret, window.firstResponder === editor, editor.selectedRange().length == 0 || editor.hasMarkedText(),
+              let place = caretPlace else { caret.hide(); shineOnLine(); return }
+        caret.isComposing = editor.hasMarkedText()
+        caret.show(at: place.caret, move)
+        glow.shine(on: CGPoint(x: editor.columnStart + editor.column / 2, y: place.caret.midY))
+    }
+
+    /// For pictures of a window that isn't in front.
+    var alwaysShowsCaret = false
+
+    private func shineOnLine() {
+        guard !glow.isHidden, let place = caretPlace else { return }
+        glow.shine(on: CGPoint(x: editor.columnStart + editor.column / 2, y: place.caret.midY))
+    }
+
+    // MARK: The writing line
+
+    private var goal: CGFloat?
+
+    private func follow(_ reason: WritingLine.Reason) {
+        guard let scroll = editor.enclosingScrollView, editor.window != nil, let place = caretPlace else { return }
+        let visible = scroll.contentView.bounds
+        let new = line.follow(caret: (place.line.minY, place.line.height), visible: (goal ?? visible.minY, visible.height), reason)
+        if let new { glide(to: new, scroll) }
+    }
+
+    private func glide(to y: CGFloat, _ scroll: NSScrollView) {
+        let clip = scroll.contentView, y = clip.nearest(y)
+        guard abs(y - clip.bounds.minY) >= 0.5 else { return }
+        let point = NSPoint(x: clip.bounds.minX, y: y)
+        guard Motion.writingLine.seconds > 0, editor.window?.isVisible == true else {
+            clip.setBoundsOrigin(point); scroll.reflectScrolledClipView(clip); return
+        }
+        goal = y
+        Motion.writingLine.run({ clip.animator().setBoundsOrigin(point) }, then: { [weak self, weak scroll] in
+            guard let self, let scroll, goal == y else { return }
+            goal = nil
+            scroll.reflectScrolledClipView(scroll.contentView)
+        })
+    }
+
+    /// The next key ends any movement at its goal.
+    private func endGlide() {
+        guard let goal, let scroll = editor.enclosingScrollView else { return }
+        self.goal = nil
+        let clip = scroll.contentView
+        NSAnimationContext.runAnimationGroup { $0.duration = 0; clip.animator().setBoundsOrigin(NSPoint(x: clip.bounds.minX, y: goal)) }
+        clip.setBoundsOrigin(NSPoint(x: clip.bounds.minX, y: goal))
+        scroll.reflectScrolledClipView(clip)
+    }
+}
+
+/// The sentence and the paragraph at a place of the page.
+struct PagePlace {
+    var sentence = 0..<0, paragraph = 0..<0
+    var ending = (isFinished: false, hasSpace: false)
+
+    init() {}
+
+    init(at place: Int, in text: NSMutableString) {
+        let range = text.paragraphRange(for: NSRange(location: min(place, text.length), length: 0)), from = range.location
+        var letters = NativeText.characters(of: text, in: from..<NSMaxRange(range))
+        while let last = letters.last, last == 10 || last == 13 || last == 0x2029 { letters.removeLast() }
+        let sentences = Sentences.ranges(in: letters, from: LineMark(letters).length)
+        paragraph = from..<NSMaxRange(range)
+        if let index = Sentences.index(of: place - from, in: sentences) {
+            let one = sentences[index]
+            sentence = (from + one.lowerBound)..<(from + one.upperBound)
+            ending = Sentences.ending(of: letters[one])
+        } else { sentence = (from + letters.count)..<(from + letters.count) }
+    }
+}

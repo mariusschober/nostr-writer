@@ -43,14 +43,25 @@ final class PagePictureTests: XCTestCase {
     func testPicturesOfThePage() throws {
         guard let folder = PagePictures.folder else { throw XCTSkip("Pictures are made on request.") }
         _ = NSApplication.shared
+        PageAppTests.registerFaces()
+        for paper in [PaperChoice.day, .lamp, .night] {
+        WritePreferences.shared.paper = paper
+        WritePreferences.shared.light = paper == .night ? .sentence : .off
         for text in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) where text.pathExtension == "md" {
             let document = WriterDocument()
             document.consent.choose(.off)
             try document.read(from: Data(contentsOf: text), ofType: "net.daringfireball.markdown")
             document.makeWindowControllers()
             defer { document.close() }
-            let window = try XCTUnwrap(document.windowControllers.first?.window)
-            try PagePictures.take(window, as: text.deletingPathExtension().lastPathComponent)
+            let page = document.page, window = try XCTUnwrap(page.window), length = page.editor.textStorage?.length ?? 0
+            window.makeFirstResponder(page.editor)
+            page.look.alwaysShowsCaret = true
+            // As if the last words were being written.
+            page.editor.setSelectedRange(NSRange(location: length, length: 0))
+            page.editor.insertText(" ", replacementRange: NSRange(location: NSNotFound, length: 0))
+            page.editor.insertText("a", replacementRange: NSRange(location: NSNotFound, length: 0))
+            try PagePictures.take(window, as: "\(text.deletingPathExtension().lastPathComponent)-\(paper.rawValue)")
+        }
         }
     }
 }
