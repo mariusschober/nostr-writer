@@ -5,7 +5,10 @@ import WriterFoundation
 /// it, and holds shapes instead of pictures, so a book costs what a page does.
 @MainActor
 final class MarksView: NSView {
-    struct Shape { let path = CGMutablePath(), colour: NSColor }
+    struct Shape {
+        let path = CGMutablePath(), colour: NSColor
+        init(colour: NSColor) { self.colour = colour }
+    }
     private var shapes: [CAShapeLayer] = []
 
     init() {

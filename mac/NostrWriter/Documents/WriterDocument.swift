@@ -28,7 +28,7 @@ final class WriterDocument: NSDocument {
     // NSDocument may call read on its loading executor. This buffer only transfers
     // decoded source into the main-actor live editor; no UI or capture state lives here.
     private nonisolated let loadedBytes = OSAllocatedUnfairLock(initialState: Data())
-    private var documentID = DocumentID()
+    private(set) var documentID = DocumentID()
     var desk = WriterDesk.current
     /// What the app remembers about this text beside its words.
     var note = WriterMemory.Note()

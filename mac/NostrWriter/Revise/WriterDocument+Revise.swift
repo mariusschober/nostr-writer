@@ -124,7 +124,8 @@ extension WriterDocument {
     /// What is taken out in one go lies beside the text; what comes back leaves the list.
     private func passAside(_ gone: Data, _ come: Data, at place: Int, _ origin: EditOrigin) -> EditOrigin {
         switch origin {
-        case .externalReload, .recover, .formatting, .internalMove where !gone.isEmpty && !come.isEmpty: return origin
+        case .externalReload, .recover, .formatting,
+             .internalMove where !gone.isEmpty && !come.isEmpty: return origin
         default: break
         }
         if gone.isEmpty, !come.isEmpty, note.aside != nil {

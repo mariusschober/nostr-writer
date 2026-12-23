@@ -20,7 +20,7 @@ extension NSTextView {
 
 /// SwiftUI makes its text views itself and shares one between all fields of a
 /// window, so each is set up at the moment it takes the keyboard.
-private struct OwnWords: NSViewRepresentable {
+private struct FieldWatcher: NSViewRepresentable {
     final class Watcher: NSView {
         private var watch: NSKeyValueObservation?
 
@@ -38,5 +38,5 @@ private struct OwnWords: NSViewRepresentable {
 
 extension View {
     /// For every window with a field that takes the author's words.
-    func leavesWordsToTheAuthor() -> some View { background(OwnWords().accessibilityHidden(true)) }
+    func leavesWordsToTheAuthor() -> some View { background(FieldWatcher().accessibilityHidden(true)) }
 }
