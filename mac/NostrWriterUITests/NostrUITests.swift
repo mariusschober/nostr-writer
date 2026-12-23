@@ -31,7 +31,7 @@ final class NostrUITests: XCTestCase {
         let app = launch()
         let editor = app.textViews["markdown-editor"]
         editor.typeText("# On quiet tools\n\nA synthetic article for the interface test.")
-        app.typeKey("p", modifierFlags: [.command, .shift])
+        app.choose("Publish", "Publish…")
         let paste = app.buttons.containing(NSPredicate(format: "label CONTAINS 'I have a key'")).firstMatch
         XCTAssertTrue(paste.waitForExistence(timeout: 10))
         keep("nostr-identity-choice")
@@ -58,11 +58,11 @@ final class NostrUITests: XCTestCase {
         app.buttons["Done"].click()
 
         // The same document now revises its article instead of starting another.
-        app.typeKey("p", modifierFlags: [.command, .shift])
+        app.choose("Publish", "Publish…")
         XCTAssertTrue(app.buttons["Publish Revision"].waitForExistence(timeout: 10))
         keep("nostr-revision")
         app.buttons["Cancel"].click()
-        app.typeKey("o", modifierFlags: [.command, .option])
+        app.choose("Publish", "Outbox")
         XCTAssertTrue(app.windows["Outbox"].waitForExistence(timeout: 5))
         keep("nostr-outbox")
         app.terminate()
@@ -71,7 +71,7 @@ final class NostrUITests: XCTestCase {
     @MainActor
     func testNewIdentityMustBeSavedFirst() throws {
         let app = launch(appearance: "dark")
-        app.typeKey("p", modifierFlags: [.command, .shift])
+        app.choose("Publish", "Publish…")
         let create = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Create a new one'")).firstMatch
         XCTAssertTrue(create.waitForExistence(timeout: 10))
         create.click()
@@ -96,9 +96,9 @@ final class NostrUITests: XCTestCase {
         let hidden = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: post)
         wait(for: [hidden], timeout: 10)
 
-        app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.windows["Settings"].waitForExistence(timeout: 5) || app.windows.count > 1)
-        keep("settings-writing")
+        app.choose("Nostr Writer", "Folder, Versions, Keys and Relays…")
+        XCTAssertTrue(app.windows["Folder, Versions, Keys and Relays"].waitForExistence(timeout: 5))
+        keep("settings-window")
         app.typeKey("w", modifierFlags: .command)
         app.terminate()
     }

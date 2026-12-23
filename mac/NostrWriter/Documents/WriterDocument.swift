@@ -97,7 +97,7 @@ final class WriterDocument: NSDocument {
     private var isMovingFile = false
     private var firstLineChanged = false
     private var sentence: (start: Int, text: String)?
-    private var isClosed = false
+    private(set) var isClosed = false
     private var closing: Task<Bool, Never>?
 
     // MARK: Consented detailed local history (Stage 03)
@@ -142,7 +142,10 @@ final class WriterDocument: NSDocument {
     private var hasBeganEpoch = false
 
     var sourceBytes: Data { session?.snapshot.utf8 ?? loadedBytes.withLock { $0 } }
-    var pageController: WriterWindowController? { windowControllers.first as? WriterWindowController }
+    /// The text on its page, whether a window shows it or not.
+    private(set) var pageController: PageController?
+    /// The window that shows this text now.
+    var shownIn: WriterWindowController? { windowControllers.first as? WriterWindowController }
 
     // MARK: - What AppKit leaves to us
 
@@ -161,6 +164,23 @@ final class WriterDocument: NSDocument {
     // MARK: - Opening
 
     override func makeWindowControllers() {
+        guard openPage() != nil else { return }
+        addWindowController(WriterWindowController(writerDocument: self))
+        desk.noteSession()
+        refreshWindows()
+    }
+
+    /// A text that rests without a window gets one again.
+    override func showWindows() {
+        if windowControllers.isEmpty { makeWindowControllers() }
+        super.showWindows()
+    }
+
+    /// The page of this text, made when it is wanted for the first time.
+    @discardableResult
+    func openPage(dictationGate: DictationGate = .live) -> PageController? {
+        if let pageController { return pageController }
+        guard !isClosed else { return nil }
         let bytes = loadedBytes.withLock { $0 }
         var candidate: UUID?
         if session == nil {
@@ -170,10 +190,11 @@ final class WriterDocument: NSDocument {
                 note = desk.note(known.number)
             }
             do { session = DocumentSession(snapshot: try SourceSnapshot(documentID: documentID, revision: Revision(0), utf8: bytes)) }
-            catch { presentError(error); return }
+            catch { presentError(error); return nil }
         }
-        let controller = WriterWindowController(writerDocument: self)
-        addWindowController(controller)
+        let page = PageController(writerDocument: self, dictationGate: dictationGate)
+        pageController = page
+        page.loadViewIfNeeded()
         observeConsentChangesIfNeeded()
         followNostr()
         if let source = session?.snapshot, let fileURL {
@@ -182,10 +203,19 @@ final class WriterDocument: NSDocument {
             if let candidate { settleNumber(candidate, words: source) }
             else { desk.remember(source.documentID.rawValue, at: fileURL, digest: source.digest) }
         }
-        controller.goBack(to: note)
-        desk.noteSession()
-        refreshWindows()
+        page.goBack(to: note)
         if savedFile != nil { Task { await fileLifecycle.takeInPutAside() } }
+        return page
+    }
+
+    /// Write, Revise or Publish: where the author was with this text.
+    var place: WriterPlace {
+        get { note.place.flatMap(WriterPlace.init) ?? .write }
+        set {
+            guard newValue != place else { return }
+            note.place = newValue == .write ? nil : newValue.rawValue
+            if savedFile != nil { keepNote() }
+        }
     }
 
     /// A file came back without its number, by mail or from Git. It is the text
@@ -238,12 +268,18 @@ final class WriterDocument: NSDocument {
     /// Opens words in a window of their own. They have a file a moment later.
     @discardableResult
     static func open(_ words: Data, number: UUID = UUID(), name: String? = nil, parent: SourceSnapshot? = nil, note: WriterMemory.Note = .init(), in folder: URL? = nil, desk: WriterDesk = .current) throws -> WriterDocument {
+        let document = try make(words, number: number, name: name, parent: parent, note: note, in: folder, desk: desk)
+        document.showWindows()
+        return document
+    }
+
+    static func make(_ words: Data, number: UUID = UUID(), name: String? = nil, parent: SourceSnapshot? = nil, note: WriterMemory.Note = .init(), in folder: URL? = nil, desk: WriterDesk = .current) throws -> WriterDocument {
         let document = WriterDocument()
         document.desk = desk; document.fileType = markdown; document.note = note; document.wantedFolder = folder
         document.begin(with: try SourceSnapshot(documentID: DocumentID(rawValue: number), revision: Revision(0), utf8: words), name: name, parent: parent)
         NSDocumentController.shared.addDocument(document)
         NSFileCoordinator.addFilePresenter(document)
-        document.makeWindowControllers(); document.showWindows()
+        _ = document.openPage()
         return document
     }
 
@@ -485,7 +521,17 @@ final class WriterDocument: NSDocument {
     private var sourceDigest: Data { session?.snapshot.digest ?? Data() }
 
     /// Save, for hands that are used to it.
-    @objc override func save(_ sender: Any?) { Task { await saveNow() } }
+    /// The text saves itself. Who asks for it gets a version and an answer.
+    @objc override func save(_ sender: Any?) {
+        Task {
+            guard await saveNow(evenEmpty: true) else { return }
+            keepVersion(.asked)
+            let answer = "Kept at \(Date().formatted(date: .omitted, time: .shortened))"
+            notice = PageNotice(text: answer)
+            try? await Task.sleep(for: .seconds(5))
+            if notice?.text == answer { notice = nil }
+        }
+    }
 
     nonisolated override func data(ofType typeName: String) throws -> Data {
         // AppKit invokes this from its file-writing queue. Never cross back to
@@ -763,7 +809,7 @@ final class WriterDocument: NSDocument {
         }
     }
 
-    private func nameIsTheAuthors() {
+    func nameIsTheAuthors() {
         guard note.isNamedByAuthor != true else { return }
         note.isNamedByAuthor = true
         keepNote()
@@ -819,6 +865,9 @@ final class WriterDocument: NSDocument {
     /// No question: Finder can put it back.
     @objc func moveSourceToTrash(_ sender: Any?) { Task { await moveToTrash() } }
 
+    /// Where it lies there, so that it can be taken back.
+    private(set) var placeInTrash: URL?
+
     @discardableResult
     func moveToTrash() async -> Bool {
         guard await saveNow(), let url = fileURL, let saved = savedFile else { return false }
@@ -828,7 +877,7 @@ final class WriterDocument: NSDocument {
             let files = CoordinatedSourceFiles()
             let observed = try await files.read(url, excluding: self)
             guard observed.bytes == saved.source.utf8 else { throw DocumentConflictError.changedAgain }
-            _ = try await files.trash(observed, excluding: self)
+            placeInTrash = try await files.trash(observed, excluding: self)
         } catch {
             isMovingFile = false
             fileLifecycle.scheduleCheck()
@@ -838,6 +887,8 @@ final class WriterDocument: NSDocument {
         desk.forgetPlace(of: documentID.rawValue)
         abandoned = saved.source.utf8; savedFile = nil; fileURL = nil
         updateChangeCount(.changeCleared)
+        // The window goes on with another text.
+        await shownIn?.leave(self)
         close()
         return true
     }
@@ -846,11 +897,11 @@ final class WriterDocument: NSDocument {
 
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         if focus?.rests(item.action) == true { return false }
-        if [Selector(("renameDocument:")), Selector(("moveDocument:")), #selector(moveSourceToTrash(_:)), #selector(revealInFinder(_:))].contains(item.action) {
+        if [#selector(moveSourceToTrash(_:)), #selector(revealInFinder(_:))].contains(item.action) {
             return (fileURL != nil || needsSaving) && !lifecycleBusy
         }
         if item.action == #selector(goBackToYesterday(_:)) || item.action == #selector(insertImage(_:)) { return session != nil && !lifecycleBusy }
-        if item.action == #selector(save(_:)) { return needsSaving }
+        if item.action == #selector(save(_:)) { return session != nil && !lifecycleBusy }
         if item.action == #selector(toggleEncryptedDraft(_:)) {
             (item as? NSMenuItem)?.state = nostrStatus.draftIdentity == nil ? .off : .on
             return session != nil
@@ -887,11 +938,19 @@ final class WriterDocument: NSDocument {
     }
 
     override func duplicate() throws -> NSDocument {
+        let copy = try copyOfItsOwn()
+        copy.showWindows()
+        return copy
+    }
+
+    /// The same words as a text of their own, not shown yet.
+    func copyOfItsOwn() throws -> WriterDocument {
+        guard let words = session?.snapshot else { throw CocoaError(.userCancelled) }
         var copied = WriterMemory.Note()
         copied.exportOptions = note.exportOptions
         copied.pictures = note.pictures; copied.pictureFolder = note.pictureFolder
         let folder = fileURL?.deletingLastPathComponent()
-        return try Self.open(sourceBytes, name: fileURL?.deletingPathExtension().lastPathComponent, parent: session?.snapshot, note: copied,
+        return try Self.make(sourceBytes, name: fileURL?.deletingPathExtension().lastPathComponent, parent: words, note: copied,
                              in: folder.flatMap { desk.holds($0) ? $0 : nil }, desk: desk)
     }
 
@@ -950,7 +1009,7 @@ final class WriterDocument: NSDocument {
     }
 
     func refreshWindows() {
-        for controller in windowControllers.compactMap({ $0 as? WriterWindowController }) { controller.refreshStatus() }
+        pageController?.refreshStatus()
     }
 
     // MARK: - The end
@@ -995,12 +1054,15 @@ final class WriterDocument: NSDocument {
         }
         isClosed = true
         timer?.cancel(); timer = nil
+        pageController?.end()
         focus?.documentClosed(self)
         fileLifecycle.stop()
         finishHistory()
         NotificationCenter.default.removeObserver(self, name: RecordingConsent.didChangeNotification, object: nil)
         stopFollowingNostr()
         super.close()
+        // Page and document hold each other.
+        pageController = nil
         Task { [desk] in await desk.versions.letGo(number) }
         desk.noteSession()
     }

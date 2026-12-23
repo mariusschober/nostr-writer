@@ -35,12 +35,12 @@ final class LightCoreAppTests: XCTestCase {
             defer { spent += ContinuousClock.now - start }
             return body()
         }
-        func undoManager(for view: NSTextView) -> UndoManager? { controller.undoManager(for: view) }
+        func undoManager(for view: NSTextView) -> UndoManager? { controller.page.undoManager(for: view) }
         func textView(_ view: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
-            timed { controller.textView(view, shouldChangeTextIn: range, replacementString: replacementString) }
+            timed { controller.page.textView(view, shouldChangeTextIn: range, replacementString: replacementString) }
         }
-        func textDidChange(_ notification: Notification) { timed { controller.textDidChange(notification) } }
-        func textViewDidChangeSelection(_ notification: Notification) { timed { controller.textViewDidChangeSelection(notification) } }
+        func textDidChange(_ notification: Notification) { timed { controller.page.textDidChange(notification) } }
+        func textViewDidChangeSelection(_ notification: Notification) { timed { controller.page.textViewDidChangeSelection(notification) } }
         func textStorage(_ storage: NSTextStorage, didProcessEditing mask: NSTextStorageEditActions, range: NSRange, changeInLength delta: Int) {
             guard mask.contains(.editedCharacters) else { return }
             timed { controller.text.textStorage(storage, didProcessEditing: mask, range: range, changeInLength: delta) }

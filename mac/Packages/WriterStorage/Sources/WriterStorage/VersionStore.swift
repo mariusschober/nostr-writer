@@ -30,6 +30,8 @@ public struct TextVersion: Sendable, Equatable, Identifiable {
         /// As it went out to readers.
         case published
         case closed
+        /// ⌘S.
+        case asked
     }
 
     public let id: Int64

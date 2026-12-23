@@ -78,7 +78,7 @@ final class DocumentAssets {
         // The picture lies beside the text, so the text needs its place first.
         guard let document, await document.saveNow(evenEmpty: true), let sourceURL = document.fileURL,
               !document.isSavingSource, !document.isLifecycleTransitionActive, let source = document.session?.snapshot,
-              let controller = document.windowControllers.first as? WriterWindowController else { throw SourceAccessError.unavailable }
+              let controller = document.pageController else { throw SourceAccessError.unavailable }
         let selection = place.map { NSRange(location: min($0, controller.text.length), length: 0) } ?? controller.editor.selectedRange()
         let folder = try await folderGrant(for: sourceURL.deletingLastPathComponent(), explicit: grantedFolder)
         defer { if folder.started { bookmarks.stop(folder.url) } }

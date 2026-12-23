@@ -69,6 +69,11 @@ final class PageTests: XCTestCase {
         }
     }
 
+    func testATextIsCountedInSentences() {
+        XCTAssertEqual(Sentences.count(in: ""), 0)
+        XCTAssertEqual(Sentences.count(in: "# A title\n\nOne here. Two there!\r\n\r\n- a thing\n- \n\n   \nz. B. nothing"), 5)
+    }
+
     func testSentencesGiveTheLineBackWhateverIsInIt() {
         let bits = ["a", "A", ". ", ".", "!", "?", "…", "。", " ", "”", "**", "_", "Dr", "3", "März", "👩‍💻", "e\u{301}", "\n", "\r\n", "(", "]", "\u{A0}", "z", "I"]
         for _ in 0..<5_000 {

@@ -126,6 +126,18 @@ The caret is 2.5 wide and breathes in 3.4 seconds, six times, then it stands sti
 - The files of the typefaces lie flat in `Resources/Fonts`, each family with its licence beside it, because the system looks for typefaces in one folder.
 - Esc no longer turns the light off. It is a choice like the paper, and ⌘D changes it.
 
+## The window
+
+- A window shows one text after another. The text that goes is saved first, without a question, and rests: the last six keep caret, place and undo steps. Older ones are saved and closed.
+- ⌘N puts the empty page into this window, as "New text" in the drawer does. ⌘Return in ⌘O and a ⌘-click in the drawer open a second window. A page that is empty already is new enough.
+- While a session runs, another text opens in a window of its own, because the session belongs to its text.
+- A text that goes to the Trash leaves its window to the text written last before it.
+- Drawer, settings, notes and ⌘O lie over the margins and never move the column. Below 280 points beside the column they lie on a paper of their own over the page, and the next key takes them away.
+- ⌘Z in the drawer takes back what was done there with a file; on the page it takes back words.
+- Until Publish gets its own page, it keeps the choice of style and paper size above the pages. Without them nobody could change either.
+- Until Revise shows where words came from, a small panel does: Sentence > Mark Where It Came From….
+- "Save" answers with "Kept at 16:05" and keeps a version, though the text was safe before.
+
 ## The hands
 
 - What a key or a command does to the text is worked out by `TextMoves`, without a window. `Hands` puts the answer on the page as one undo step with one cause.

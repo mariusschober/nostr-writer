@@ -55,13 +55,14 @@ final class ShellTests: XCTestCase {
         document.makeWindowControllers()
         defer { document.close() }
         let controller = try XCTUnwrap(document.windowControllers.first as? WriterWindowController)
+        controller.go(to: .revise)
         let editor = controller.editor
         editor.insertText("Five words on a page", replacementRange: NSRange(location: 0, length: 0))
         func labels(in view: NSView) -> [String] {
             ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap { labels(in: $0) }
         }
         let root = try XCTUnwrap(controller.window?.contentView)
-        for _ in 0..<40 where !labels(in: root).contains(where: { $0.hasPrefix("5 words") }) {
+        for _ in 0..<40 where !labels(in: root).contains(where: { $0.hasPrefix("5 words, 1 sentence") }) {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertTrue(labels(in: root).contains { $0.hasPrefix("5 words") }, "\(labels(in: root))")

@@ -9,7 +9,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     static var endedBadly = false
 
     let desk = WriterDesk.current
-    lazy var libraryModel = WriterLibraryModel(desk: desk)
     let nostr = NostrCenter()
     lazy var focus = FocusCenter()
     lazy var quickPost = QuickPostController(center: nostr, desk: desk)
@@ -50,7 +49,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps: true)
         comeBack()
         focus.recoverAtLaunch()
-        Task { await OldStore.bringOver(to: desk) }
+        Task {
+            await OldStore.bringOver(to: desk)
+            // Once there is nothing else to do, so that the first drawer has something to show.
+            try? await Task.sleep(for: .seconds(4))
+            if !desk.isQuitting { desk.keeper.begin() }
+        }
     }
 
     /// Opens what was open, where it was. Asked for one file, the app opens only that.
@@ -142,6 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     static func finish(_ desk: WriterDesk) async {
         try? await Deadline.run(seconds: 3) {
             await desk.settle()
+            await desk.closeKeeper()
             await desk.versions.close()
             await desk.history.close()
         }
@@ -178,24 +183,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func showSettings(_ sender: Any?) {
-        if settings == nil { settings = SettingsWindowController(nostr: nostr, sound: focus.sound) }
+        if settings == nil { settings = SettingsWindowController(nostr: nostr, sound: focus.sound, keeper: desk.keeper) }
         settings?.showWindow(sender)
     }
 
-    func showNostrSettings() { showSettings(tab: .nostr) }
+    func showNostrSettings() {
+        showSettings(nil)
+        settings?.show(.name)
+    }
 
-    func showSettings(tab: SettingsWindowController.Tab) {
-        showSettings(nil as Any?)
-        settings?.show(tab)
+    // MARK: Without a window
+
+    @objc func togglePageSettings(_ sender: Any?) { showSettings(sender) }
+
+    @objc func openAnything(_ sender: Any?) {
+        NSDocumentController.shared.newDocument(sender)
+        Task { (NSApp.mainWindow?.windowController as? WriterWindowController)?.openAnything(sender) }
+    }
+
+    @objc func openRecent(_ sender: Any?) {
+        guard let url = (sender as? NSMenuItem)?.representedObject as? URL else { return }
+        let window = NSApp.mainWindow?.windowController as? WriterWindowController
+        Task {
+            do {
+                guard let document = try await NSDocumentController.shared.openDocument(withContentsOf: url, display: window == nil).0 as? WriterDocument else { return }
+                await window?.show(document)
+            } catch { NSApp.presentError(error) }
+        }
     }
 
     // MARK: Focus and sound
 
-    @objc func startFocusSession(_ sender: Any?) {
+    @objc func beginOrEndSession(_ sender: Any?) {
+        if focus.isRunning { focus.requestEnd(); return }
         let window = NSApp.mainWindow ?? NSApp.orderedWindows.first { $0.windowController is WriterWindowController }
         (window?.windowController as? WriterWindowController)?.setUpFocusSession(sender)
     }
-    @objc func endFocusSession(_ sender: Any?) { focus.requestEnd() }
     @objc func continueFocusSession(_ sender: Any?) { focus.resume() }
     @objc func toggleSound(_ sender: Any?) {
         guard let name = (sender as? NSMenuItem)?.representedObject as? String, let sound = Soundscape(rawValue: name) else { return }
@@ -206,10 +229,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if focus.rests(item.action) { return false }
         switch item.action {
-        case #selector(startFocusSession(_:)): return !focus.isRunning
-        case #selector(endFocusSession(_:)):
-            item.title = focus.isLocked ? "End Session Early…" : "End Session"
-            return focus.isRunning && focus.state.phase != .exiting
+        case #selector(beginOrEndSession(_:)):
+            item.title = !focus.isRunning ? "Begin a Session…" : focus.isLocked ? "End Session Early…" : "End Session"
+            return focus.state.phase != .exiting
         case #selector(continueFocusSession(_:)): return focus.state.phase == .interrupted
         case #selector(toggleSound(_:)):
             item.state = (item.representedObject as? String) == focus.sound.playing?.rawValue ? .on : .off

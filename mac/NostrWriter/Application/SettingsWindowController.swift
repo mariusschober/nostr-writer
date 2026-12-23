@@ -2,146 +2,103 @@ import AppKit
 import SwiftUI
 import WriterFoundation
 
+/// Everything that is set once and then forgotten, on one page of paper.
+/// How the text looks is set beside the text.
 @MainActor
 final class SettingsWindowController: NSWindowController {
-    enum Tab: String { case writing, privacy, sound, nostr }
+    enum Part: String { case folder, versions, record, name, sound, erase }
 
-    private let selection = SettingsSelection()
+    private let wish = SettingsWish()
 
-    init(nostr: NostrCenter, sound: SoundPlayer) {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
-                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "Settings"
-        let host = NSHostingController(rootView: SettingsTabs(selection: selection, nostr: nostr, sound: sound).defaultAppStorage(ApplicationEnvironment.defaults))
-        // Without this, AppKit resizes the window down to the SwiftUI view's
-        // intrinsic size and the preferences collapse into a tiny sliver
-        // instead of the 560x560 panel the window is created with.
+    init(nostr: NostrCenter, sound: SoundPlayer, keeper: LibraryKeeper) {
+        let height = min(760, (NSScreen.main?.visibleFrame.height ?? 800) * 0.9)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: height), styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.title = "Folder, Versions, Keys and Relays"
+        window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
+        window.backgroundColor = WriterColor.paper
+        window.isRestorable = false
+        let host = NSHostingController(rootView: SettingsPage(wish: wish, nostr: nostr, sound: sound, keeper: keeper).defaultAppStorage(ApplicationEnvironment.defaults))
+        // Without this, AppKit makes the window as small as the view would like.
         host.sizingOptions = []
         window.contentViewController = host
-        window.setContentSize(NSSize(width: 560, height: 560))
+        window.setContentSize(NSSize(width: 640, height: height))
+        window.contentMinSize = NSSize(width: 640, height: 400); window.contentMaxSize = NSSize(width: 640, height: 4_000)
         super.init(window: window)
         window.center()
     }
     required init?(coder: NSCoder) { nil }
 
-    func show(_ tab: Tab) { selection.tab = tab }
+    func show(_ part: Part) { wish.part = part }
 }
 
 @MainActor
-private final class SettingsSelection: ObservableObject { @Published var tab = SettingsWindowController.Tab.writing }
+private final class SettingsWish: ObservableObject { @Published var part: SettingsWindowController.Part? }
 
-private struct SettingsTabs: View {
-    @ObservedObject var selection: SettingsSelection
+private struct SettingsPage: View {
+    @ObservedObject var wish: SettingsWish
     let nostr: NostrCenter
-    let sound: SoundPlayer
+    @ObservedObject var sound: SoundPlayer
+    let keeper: LibraryKeeper
 
     var body: some View {
-        TabView(selection: $selection.tab) {
-            SettingsView().tabItem { Label("Writing", systemImage: "character.cursor.ibeam") }.tag(SettingsWindowController.Tab.writing)
-            PrivacySettings().tabItem { Label("Privacy", systemImage: "hand.raised") }.tag(SettingsWindowController.Tab.privacy)
+        ScrollViewReader { reader in
             Form {
-                Section("Sound") { SoundControls(sound: sound) }
-                Section { Text("Made on this Mac, never downloaded. Silence until you choose one.").font(.callout).foregroundStyle(.quiet) }
+                FolderSettings(keeper: keeper).id(SettingsWindowController.Part.folder)
+                VersionSettings().id(SettingsWindowController.Part.versions)
+                RecordSettings().id(SettingsWindowController.Part.record)
+                NostrSettingsView(center: nostr).id(SettingsWindowController.Part.name)
+                Section {
+                    SoundControls(sound: sound)
+                } header: { Text("Sounds and sessions") } footer: { Text("Made on this Mac, never downloaded. Silence until you choose one.") }
+                    .id(SettingsWindowController.Part.sound)
+                EraseSettings().id(SettingsWindowController.Part.erase)
             }
-            .formStyle(.grouped).tabItem { Label("Sound", systemImage: "speaker.wave.2") }.tag(SettingsWindowController.Tab.sound)
-            NostrSettingsView(center: nostr).tabItem { Label("Nostr", systemImage: "paperplane") }.tag(SettingsWindowController.Tab.nostr)
+            .formStyle(.grouped).scrollContentBackground(.hidden)
+            .background(Color(nsColor: WriterColor.paper))
+            .onChange(of: wish.part, initial: true) { _, part in
+                guard let part else { return }
+                DispatchQueue.main.async { reader.scrollTo(part, anchor: .top); wish.part = nil }
+            }
         }
-        .padding(.top, 8)
+        .accessibilityIdentifier("settings-page")
     }
 }
 
-private struct SettingsView: View {
-    @ObservedObject private var preferences = WritePreferences.shared
+/// Where new texts are kept, and which other folders stand beside them.
+private struct FolderSettings: View {
+    @ObservedObject var keeper: LibraryKeeper
 
     var body: some View {
-        Form {
-            Section("Page") {
-                Picker("Paper", selection: $preferences.paper) {
-                    ForEach(PaperChoice.allCases, id: \.self) { choice in Text(choice.name).tag(choice) }
-                }
-                .pickerStyle(.segmented)
-                Picker("Typeface", selection: $preferences.face) {
-                    ForEach(WriterFace.allCases, id: \.self) { choice in
-                        Text(choice.name).tag(choice)
-                    }
-                }
-                .pickerStyle(.menu)
-                HStack {
-                    Text("Size")
-                    Slider(value: $preferences.size, in: WritePreferences.sizes, step: 1)
-                    Text("\(Int(preferences.size)) pt").monospacedDigit().frame(width: 48, alignment: .trailing)
-                }
-                HStack {
-                    Text("Line")
-                    Slider(value: Binding(get: { Double(preferences.measure) }, set: { preferences.measure = Int($0) }), in: 50...90, step: 1)
-                    Text("\(preferences.measure) letters").monospacedDigit().frame(width: 72, alignment: .trailing)
-                }
-                Picker("Light", selection: $preferences.light) {
-                    ForEach(PageLight.Mode.allCases, id: \.self) { mode in
-                        Text(mode.name).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                Picker("Quotes", selection: $preferences.setsQuotes) {
-                    Text("By language").tag(true)
-                    Text("As typed").tag(false)
-                }
-                .pickerStyle(.segmented)
-                Toggle("Fresh ink", isOn: $preferences.hasFreshInk)
-                Toggle("Writing line stays in place", isOn: $preferences.keepsWritingLine)
-                Text("Quotes are set while you type: one ⌘Z brings the plain sign back. Everything else changes how your text looks here, never the file.")
-                    .font(.callout).foregroundStyle(.quiet)
+        Section {
+            LabeledContent {
+                Button("Choose Another Place…") { keeper.desk.chooseHome() }
+            } label: { Text(keeper.desk.home.lastPathComponent); Text("New texts are kept here.").foregroundStyle(.quiet) }
+            ForEach(keeper.folders.dropFirst(), id: \.path) { folder in
+                LabeledContent(folder.lastPathComponent) { Button("Leave Out") { keeper.leaveOut(folder.path) } }
             }
-        }.formStyle(.grouped)
+            Button("Add a Folder…") { keeper.addFolder() }
+        } header: { Text("Folder") } footer: { Text("Your texts are plain files. Leaving a folder out changes nothing in it.") }
     }
 }
 
-private struct PrivacySettings: View {
-    @AppStorage("recordingChoice") private var recording = RecordingChoice.off.rawValue
+private struct VersionSettings: View {
     @AppStorage("keepsVersions") private var keepsVersions = true
     @State private var size: Int?
     @State private var note: String?
     @State private var isEmptying = false
 
     var body: some View {
-        Form {
-            Section("Earlier versions") {
-                Toggle("Keep earlier versions of my texts", isOn: $keepsVersions)
-                LabeledContent {
-                    Button("Empty…") { isEmptying = true }.disabled(size ?? 0 == 0)
-                        .confirmationDialog("Delete all earlier versions?", isPresented: $isEmptying) {
-                            Button("Delete All Versions", role: .destructive) { Task { await WriterDesk.current.versions.empty(); await look() } }
-                        } message: { Text("Your texts stay as they are. The versions can’t be brought back.") }
-                } label: { Text(size.map { "\(Int64($0).formatted(.byteCount(style: .file))) on this Mac, encrypted" } ?? " ").foregroundStyle(.quiet) }
-                if let note { Text(note).font(.callout).foregroundStyle(.quiet) }
-            }
-            .task { await look() }
-            Section("Writing history") {
-                Toggle("Store writing history on this Mac", isOn: Binding(
-                    get: { recording == RecordingChoice.requested.rawValue },
-                    set: { isOn in
-                        let value = (isOn ? RecordingChoice.requested : .off).rawValue
-                        guard recording != value else { return }
-                        recording = value
-                        // Tell every open document immediately. Writing the
-                        // preference alone did not stop active recording.
-                        NotificationCenter.default.post(name: RecordingConsent.didChangeNotification, object: nil)
-                    }))
-                Text("History may include deleted text and timing. It never leaves this Mac unless you export a writing record.")
-                    .font(.callout).foregroundStyle(.quiet)
-                Text("Recording starts from the moment you turn it on. Deleting a document's history leaves the document alone and can't recall a writing record you already exported.")
-                    .font(.callout).foregroundStyle(.quiet)
-            }
-            Section("Erase") {
-                LabeledContent {
-                    Button("Erase Private Data…") { PrivateDataEraser.shared.ask() }.accessibilityIdentifier("erase-private-data")
-                } label: {
-                    Text("Earlier versions, writing history, the list of your texts and settings. Your texts stay where they are.")
-                        .font(.callout).foregroundStyle(.quiet)
-                }
-            }
+        Section("Earlier versions") {
+            Toggle("Keep earlier versions of my texts", isOn: $keepsVersions)
+            LabeledContent {
+                Button("Empty…") { isEmptying = true }.disabled(size ?? 0 == 0)
+                    .confirmationDialog("Delete all earlier versions?", isPresented: $isEmptying) {
+                        Button("Delete All Versions", role: .destructive) { Task { await WriterDesk.current.versions.empty(); await look() } }
+                    } message: { Text("Your texts stay as they are. The versions can’t be brought back.") }
+            } label: { Text(size.map { "\(Int64($0).formatted(.byteCount(style: .file))) on this Mac, encrypted" } ?? " ").foregroundStyle(.quiet) }
+            if let note { Text(note).font(.callout).foregroundStyle(.quiet) }
         }
-        .formStyle(.grouped)
+        .task { await look() }
     }
 
     private func look() async {
@@ -152,5 +109,41 @@ private struct PrivacySettings: View {
         } else if let problem = await versions.problem {
             note = "Earlier versions can’t be kept right now: \(problem) Your texts open as always. Only earlier versions need the key."
         } else { note = nil }
+    }
+}
+
+private struct RecordSettings: View {
+    @AppStorage("recordingChoice") private var recording = RecordingChoice.off.rawValue
+
+    var body: some View {
+        Section("Writing record") {
+            Toggle("Store writing history on this Mac", isOn: Binding(
+                get: { recording == RecordingChoice.requested.rawValue },
+                set: { isOn in
+                    let value = (isOn ? RecordingChoice.requested : .off).rawValue
+                    guard recording != value else { return }
+                    recording = value
+                    // Tell every open document immediately. Writing the
+                    // preference alone did not stop active recording.
+                    NotificationCenter.default.post(name: RecordingConsent.didChangeNotification, object: nil)
+                }))
+            Text("History may include deleted text and timing. It never leaves this Mac unless you export a writing record.")
+                .font(.callout).foregroundStyle(.quiet)
+            Text("Recording starts from the moment you turn it on. Deleting a document's history leaves the document alone and can't recall a writing record you already exported.")
+                .font(.callout).foregroundStyle(.quiet)
+        }
+    }
+}
+
+private struct EraseSettings: View {
+    var body: some View {
+        Section("Erase") {
+            LabeledContent {
+                Button("Erase Private Data…") { PrivateDataEraser.shared.ask() }.accessibilityIdentifier("erase-private-data")
+            } label: {
+                Text("Earlier versions, writing history, the list of your texts and settings. Your texts stay where they are.")
+                    .font(.callout).foregroundStyle(.quiet)
+            }
+        }
     }
 }

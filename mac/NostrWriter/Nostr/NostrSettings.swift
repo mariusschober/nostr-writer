@@ -9,6 +9,7 @@ extension KeyboardShortcuts.Name {
     static let quickPost = Self("quickPost")
 }
 
+/// The author's name on Nostr and the relays, as parts of the page of settings.
 struct NostrSettingsView: View {
     @ObservedObject var center: NostrCenter
     @State private var isAdding = false
@@ -19,8 +20,8 @@ struct NostrSettingsView: View {
     @AppStorage("quickPostInMenuBar") private var quickPostInMenuBar = false
 
     var body: some View {
-        Form {
-            Section("Identity") {
+        Group {
+            Section("Your name on Nostr") {
                 if center.identities.isEmpty {
                     LabeledContent("Not set up") { Button("Set Up…") { isAdding = true } }
                 } else {
@@ -42,6 +43,18 @@ struct NostrSettingsView: View {
                     Button("Add Another…") { isAdding = true }
                 }
             }
+            .task { _ = try? await center.services() }
+            .sheet(isPresented: $isAdding) {
+                IdentitySetup(center: center, intro: "Your articles are signed with a key only you hold.", onReady: { isAdding = false }, onCancel: { isAdding = false })
+                    .padding(24).frame(width: 480)
+            }
+            .confirmationDialog("Remove this identity from your Mac?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { identity in
+                Button("Remove", role: .destructive) { run { try await center.remove(identity.id) } }
+            } message: { identity in
+                Text(identity.canSign
+                     ? "Its private key is deleted from your Keychain. Without a backup you can't publish as this identity again or read its encrypted drafts. What you published stays public."
+                     : "What it published stays public.")
+            }
             if center.active != nil {
                 Section {
                     RelayListEditor(relays: center.relays.publicRelays) { list in change { $0.publicRelays = list } }
@@ -58,25 +71,12 @@ struct NostrSettingsView: View {
                     if let proposal { proposalView(proposal) }
                 }
             }
-            Section("Quick Post") {
-                KeyboardShortcuts.Recorder("Shortcut in any app", name: .quickPost)
+            Section("Shortcut for one sentence") {
+                KeyboardShortcuts.Recorder("In any app", name: .quickPost)
                 Toggle("Show in the menu bar", isOn: $quickPostInMenuBar)
                     .onChange(of: quickPostInMenuBar) { (NSApp.delegate as? AppDelegate)?.quickPost.updateMenuBarItem() }
             }
             if let problem { Problem(text: problem) }
-        }
-        .formStyle(.grouped)
-        .task { _ = try? await center.services() }
-        .sheet(isPresented: $isAdding) {
-            IdentitySetup(center: center, intro: "Your articles are signed with a key only you hold.", onReady: { isAdding = false }, onCancel: { isAdding = false })
-                .padding(24).frame(width: 480)
-        }
-        .confirmationDialog("Remove this identity from your Mac?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { identity in
-            Button("Remove", role: .destructive) { run { try await center.remove(identity.id) } }
-        } message: { identity in
-            Text(identity.canSign
-                 ? "Its private key is deleted from your Keychain. Without a backup you can't publish as this identity again or read its encrypted drafts. What you published stays public."
-                 : "What it published stays public.")
         }
     }
 

@@ -46,6 +46,34 @@ final class WriterDesk: ObservableObject {
         library = memory?.library() ?? .init()
     }
 
+    /// Knows every text. Built when somebody asks for the first time.
+    var keeper: LibraryKeeper {
+        if let knownKeeper { return knownKeeper }
+        let keeper = LibraryKeeper(desk: self)
+        knownKeeper = keeper
+        return keeper
+    }
+    private var knownKeeper: LibraryKeeper?
+
+    func closeKeeper() async { await knownKeeper?.close() }
+
+    /// Nothing has been written here yet.
+    var isNew: Bool { library.texts.isEmpty }
+
+    /// Texts that no window shows, with their undo steps, the last one at the end.
+    private var resting: [WriterDocument] = []
+
+    /// The window shows another text now. The last few stay as they were left.
+    func rest(_ document: WriterDocument) {
+        resting.removeAll { $0 === document || $0.isClosed || !$0.windowControllers.isEmpty }
+        guard document.sessionSnapshot?.byteCount ?? 0 > 0 else { document.close(); return }
+        resting.append(document)
+        while resting.count > 6 {
+            let oldest = resting.removeFirst()
+            Task { if await oldest.saveNow(), oldest.windowControllers.isEmpty, !oldest.isClosed { oldest.close() } }
+        }
+    }
+
     // MARK: - Remembering
 
     /// Small files, written in order and away from the keyboard.

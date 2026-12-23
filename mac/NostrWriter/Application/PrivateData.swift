@@ -101,6 +101,7 @@ final class PrivateDataEraser: NSObject {
             await delegate?.nostr.suspend()
             let desk = WriterDesk.current
             await desk.settle()
+            await desk.closeKeeper()
             // From here on nothing is written that would bring it back.
             desk.close()
             await desk.versions.close()

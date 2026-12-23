@@ -41,6 +41,15 @@ public enum Sentences {
         return out
     }
 
+    /// How many sentences a text has. An empty line holds none.
+    public static func count(in text: String) -> Int {
+        text.utf16.split { $0 == 10 || $0 == 13 }.reduce(0) { count, row in
+            let row = Array(row), length = LineMark(row).length
+            guard row.dropFirst(length).contains(where: { $0 != 32 && $0 != 9 }) else { return count }
+            return count + ranges(in: row, from: length).count
+        }
+    }
+
     /// The sentence that holds a place, or the last one at the end of the line.
     public static func index(of place: Int, in ranges: [Range<Int>]) -> Int? {
         ranges.firstIndex { place < $0.upperBound } ?? (ranges.isEmpty ? nil : ranges.count - 1)

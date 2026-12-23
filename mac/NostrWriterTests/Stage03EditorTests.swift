@@ -374,7 +374,7 @@ final class Stage03EditorTests: XCTestCase {
                 return false
             })
         let controller = WriterWindowController(writerDocument: document, dictationGate: gate)
-        controller.toggleDictation(nil)
+        controller.page.toggleDictation(nil)
         await fulfillment(of: [speechRequested], timeout: 5)
         let reply = try XCTUnwrap(speechReply)
         speechReply = nil
