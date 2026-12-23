@@ -6,7 +6,7 @@ XcodeGen 2.46.0: `xcodegen generate --spec mac/project.yml`.
 
 This guide consolidates the former `mac/docs/DEVELOPMENT.md` build/test guidance and
 owner-signing instructions. Current acceptance is in the
-[stage ledgers](../product/mac/evidence/STATUS.json), not in a build result.
+[stage ledgers](../product/mac/evidence/INDEX.md), not in a build result.
 
 ## Build and check
 

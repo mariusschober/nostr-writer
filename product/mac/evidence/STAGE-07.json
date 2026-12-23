@@ -1,0 +1,106 @@
+{
+  "stage": "07",
+  "accepted": false,
+  "status": "BLOCKED",
+  "scope": "M46-M51",
+  "recorded": "2026-12-23",
+  "branch": "claude/project-thread-nlgyti",
+  "tested_commit": "b52af92",
+  "interface_tests": {
+    "commit": "fa0ddbf",
+    "run": "https://github.com/mariusschober/nostr-writer/actions/runs/51275568996",
+    "result": "PASS",
+    "on_tested_commit": "4 of 9 passed; the 5 tests in ShellUITests failed"
+  },
+  "environment": {
+    "machine": "MacBook Pro (MacBookPro18,1, Apple M1 Pro, 16 GB)",
+    "macos": "27.3.1 (26C91), Xcode 27.3",
+    "interface_tests": "GitHub macos-26 runner (Apple M1 virtual, 7 GB), macOS 26.7.3, Xcode 26.6",
+    "also": "Linux x86_64, Swift 6.3.3, for the packages without AppKit"
+  },
+  "checks": {
+    "focus tests": "PASS",
+    "WriterFoundation": "155 tests, 0 failures",
+    "WriterStorage": "127 tests, 0 failures, 1 skipped (needs a second volume)",
+    "WriterExport": "31 tests, 0 failures",
+    "WriterNostr": "51 tests, 0 failures, 1 skipped (writes the events for nostr-tools)",
+    "app": "67 tests, 0 failures",
+    "packages_tested_on": "ea9e80b; no package code changed since"
+  },
+  "criteria": [
+    {
+      "id": "M46",
+      "status": "PASS",
+      "reason": "Only continuous time in the app counts, only newly typed words count, and undo never earns twice.",
+      "observed_artifacts": [
+        "testTimedSessionCountsOnlyTimeSpentWriting",
+        "testWordGoalCountsTypedWordsOnlyAndRefusesText",
+        "testOnlyTypedWordsCount",
+        "testUndoNeverEarnsTwice",
+        "testAWakeTickAfterASuspendedTickDoesNotCountTheGap"
+      ],
+      "not_measured": ""
+    },
+    {
+      "id": "M47",
+      "status": "PASS",
+      "reason": "Paste, drop, Services, completion, dictation and replacing in bulk are refused in a locked session. Typing, input methods, undo and deleting keep working.",
+      "observed_artifacts": [
+        "testEveryRouteForTextFromOutside",
+        "testFullClipboardBlockLeavesTheClipboardAlone",
+        "testInputPolicyRefusesExternalInsertionLocally",
+        "testInputMethodReplacingTheWholeTextMarksOnlyTheChange"
+      ],
+      "not_measured": ""
+    },
+    {
+      "id": "M48",
+      "status": "BLOCKED",
+      "reason": "The lock uses only public presentation options, covers the screen in a real session and gives everything back exactly. The setup says what a lock cannot stop.",
+      "observed_artifacts": [
+        "testRealPresentationIsRestoredExactly",
+        "testLockedSessionStartsAndEndsSafely",
+        "testARefusingMacStartsNothing"
+      ],
+      "not_measured": "Several displays, Spaces and Stage Manager, which the test Mac does not have."
+    },
+    {
+      "id": "M49",
+      "status": "BLOCKED",
+      "reason": "The way out is always visible, works from the keyboard and takes ten seconds. A crash, sleep or a refusal by macOS always leaves the Mac unlocked.",
+      "observed_artifacts": [
+        "testEndingEarlyTakesTenSecondsAndCanBeTakenBack",
+        "testALockNeverSurvivesACrash",
+        "testAnInterruptionUnlocksTheMacAndWaitsForTheAuthor",
+        "testClosingTheDocumentGivesTheMacBack",
+        "testLockedSessionStartsAndEndsSafely"
+      ],
+      "not_measured": "The same way out with VoiceOver on."
+    },
+    {
+      "id": "M50",
+      "status": "BLOCKED",
+      "reason": "Rain, café, brown noise and tick are computed in the app, so no recording needs a licence. They have no clipping, no jump at the seam and steady loudness.",
+      "observed_artifacts": [
+        "testEverySoundIsSafeSteadyAndSeamless",
+        "testTheSameSeedGivesTheSameSound"
+      ],
+      "not_measured": "Listening, and changing the headphones during a session."
+    },
+    {
+      "id": "M51",
+      "status": "BLOCKED",
+      "reason": "A session never changes the text, claims nothing about authorship and asks for no permission.",
+      "observed_artifacts": [
+        "testGentleSessionRestrictsNothingAndEndsAtOnce",
+        "testLockedSessionStartsAndEndsSafely"
+      ],
+      "not_measured": "The same check on a build signed with the owner's Apple account."
+    }
+  ],
+  "blockers": [
+    "One locked session on a signed build with a second display and Stage Manager.",
+    "The way out with VoiceOver.",
+    "The four sounds by ear."
+  ]
+}

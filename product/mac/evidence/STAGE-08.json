@@ -1,0 +1,129 @@
+{
+  "stage": "08",
+  "accepted": false,
+  "status": "BLOCKED",
+  "scope": "M52-M60",
+  "recorded": "2026-12-23",
+  "branch": "claude/project-thread-nlgyti",
+  "tested_commit": "b52af92",
+  "interface_tests": {
+    "commit": "fa0ddbf",
+    "run": "https://github.com/mariusschober/nostr-writer/actions/runs/51275568996",
+    "result": "PASS",
+    "on_tested_commit": "4 of 9 passed; the 5 tests in ShellUITests failed"
+  },
+  "environment": {
+    "machine": "MacBook Pro (MacBookPro18,1, Apple M1 Pro, 16 GB)",
+    "macos": "27.3.1 (26C91), Xcode 27.3",
+    "interface_tests": "GitHub macos-26 runner (Apple M1 virtual, 7 GB), macOS 26.7.3, Xcode 26.6",
+    "also": "Linux x86_64, Swift 6.3.3, for the packages without AppKit"
+  },
+  "checks": {
+    "sanitizers": "PASS: address and thread, WriterFoundation, WriterExport and WriterNostr on Linux, WriterStorage on the Mac",
+    "WriterFoundation": "155 tests, 0 failures",
+    "WriterStorage": "127 tests, 0 failures, 1 skipped (needs a second volume)",
+    "WriterExport": "31 tests, 0 failures",
+    "WriterNostr": "51 tests, 0 failures, 1 skipped (writes the events for nostr-tools)",
+    "app": "67 tests, 0 failures",
+    "packages_tested_on": "ea9e80b; no package code changed since"
+  },
+  "criteria": [
+    {
+      "id": "M52",
+      "status": "BLOCKED",
+      "reason": "Not every criterion has passed on one release commit yet.",
+      "observed_artifacts": [],
+      "not_measured": "The rows marked BLOCKED."
+    },
+    {
+      "id": "M53",
+      "status": "BLOCKED",
+      "reason": "Every screen was photographed in the real app and looked at: the page in light, dark, wide and narrow, consent, preview, help, erase dialog, focus, settings, all Nostr sheets, outbox and Quick Post. Apple's accessibility audit finds no control without a name on the page, in focus setup, settings and help. Text has a contrast of at least 4.8 to 1 in both appearances. Motion stops with Reduce Motion.",
+      "observed_artifacts": [
+        "testShellAppearanceAndWindowSizes",
+        "testAccessibilityAudit",
+        "testTypewriterScrollPlanHonoursReduceMotionWithoutMovingText"
+      ],
+      "not_measured": "The five window tests in ShellUITests on macOS 27, and a walk through every screen with VoiceOver."
+    },
+    {
+      "id": "M54",
+      "status": "PASS",
+      "reason": "The optimized app opens 101,192 words in 0.75 s (limit 3 s). 95% of keys are drawn within 27 ms at the start, 15 ms in the middle and 15 ms at the end (limit 50 ms), measured while other programs kept the Mac busy. One key took 206 ms; it did not come back in a second run. Idle use is 0.07% of one core over 60 s (limit 1%), with 112 MB of memory, measured on a second copy of the same release build under its own bundle identifier.",
+      "observed_artifacts": [
+        "testABookOpensAndTypesWithoutWaiting",
+        "mac/scripts/measure.sh"
+      ],
+      "not_measured": ""
+    },
+    {
+      "id": "M55",
+      "status": "PASS",
+      "reason": "Thread and Address Sanitizer pass for the storage package on the Mac and for the text, export and Nostr packages on Linux. Damaged Markdown, archives, events, links, ciphertexts and signed records are fed to every importer in each test run. Three serious defects were found and fixed: typing inside a text moved the caret to the end of the paragraph, a damaged archive could stop the app, and Apple's Markdown library read past its own memory for odd footnote signs. No known problem loses text, leaks a key or claims a proof.",
+      "observed_artifacts": [
+        "testTheCaretStaysWhereTheAuthorWrites",
+        "testDamagedArchivesNeverOpenAsSomethingElse",
+        "testOddFootnoteSignsStayWhatTheyAre",
+        "testDamagedEventsAreNeverAcceptedAsSomethingElse",
+        "testDamagedKeysLinksAndCiphertextsAreRefused",
+        "testADamagedRecordNeverKeepsItsSignature",
+        "testNoSecretReachesDisk",
+        "testFaultAfterCommitLeavesTheRevisionDurableAndRecoverable"
+      ],
+      "not_measured": ""
+    },
+    {
+      "id": "M56",
+      "status": "BLOCKED",
+      "reason": "The app builds for Apple silicon and Intel and runs on macOS 26.7.3 and 27.3.1, both on Apple silicon.",
+      "observed_artifacts": [
+        "mac/scripts/build.sh",
+        "mac/scripts/launch_elsewhere.sh"
+      ],
+      "not_measured": "macOS 14, the oldest version the app allows, macOS 15, and any Intel Mac."
+    },
+    {
+      "id": "M57",
+      "status": "BLOCKED",
+      "reason": "`mac/scripts/release.sh` signs, notarizes, staples and packages the app.",
+      "observed_artifacts": [
+        "mac/scripts/release.sh"
+      ],
+      "not_measured": "A Developer ID certificate and notarization with the owner's Apple account, then an installation on a clean Mac."
+    },
+    {
+      "id": "M58",
+      "status": "PASS",
+      "reason": "The released app contains no test relay, test key store, font file or sound file. Every dependency has its licence in the About window and in the component list.",
+      "observed_artifacts": [
+        "mac/scripts/scan_release.sh",
+        "mac/scripts/notices.py --check",
+        "SBOM.json"
+      ],
+      "not_measured": ""
+    },
+    {
+      "id": "M59",
+      "status": "PASS",
+      "reason": "The help describes files, recovery, focus and its way out, export, history, the writing record and its limits, keys, drafts, moving, erasing and updates. It was compared with the app.",
+      "observed_artifacts": [
+        "testHelpIsCompleteAndSearchable",
+        "testHelpAndPrivacySettings",
+        "testErasingKeepsNostrUnlessAsked"
+      ],
+      "not_measured": ""
+    },
+    {
+      "id": "M60",
+      "status": "BLOCKED",
+      "reason": "The report is written when a signed release exists.",
+      "observed_artifacts": [],
+      "not_measured": "The signed release, its checksums and the owner's permission to publish it."
+    }
+  ],
+  "blockers": [
+    "A Developer ID certificate and a notarytool profile in the owner's Keychain.",
+    "A Mac with macOS 14, and one with an Intel processor.",
+    "The open rows of stages 03 and 05 to 07."
+  ]
+}

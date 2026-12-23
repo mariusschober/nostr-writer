@@ -1,0 +1,158 @@
+{
+  "stage": "06",
+  "accepted": false,
+  "status": "BLOCKED",
+  "scope": "M36-M45",
+  "recorded": "2026-12-23",
+  "branch": "claude/project-thread-nlgyti",
+  "tested_commit": "b52af92",
+  "interface_tests": {
+    "commit": "fa0ddbf",
+    "run": "https://github.com/mariusschober/nostr-writer/actions/runs/51275568996",
+    "result": "PASS",
+    "on_tested_commit": "4 of 9 passed; the 5 tests in ShellUITests failed"
+  },
+  "environment": {
+    "machine": "MacBook Pro (MacBookPro18,1, Apple M1 Pro, 16 GB)",
+    "macos": "27.3.1 (26C91), Xcode 27.3",
+    "interface_tests": "GitHub macos-26 runner (Apple M1 virtual, 7 GB), macOS 26.7.3, Xcode 26.6",
+    "also": "Linux x86_64, Swift 6.3.3, for the packages without AppKit"
+  },
+  "checks": {
+    "WriterNostr": "51 tests, 0 failures, 1 skipped (writes the events for nostr-tools)",
+    "nostr-tools 2.26.1": "PASS",
+    "WriterFoundation": "155 tests, 0 failures",
+    "WriterStorage": "127 tests, 0 failures, 1 skipped (needs a second volume)",
+    "WriterExport": "31 tests, 0 failures",
+    "app": "67 tests, 0 failures",
+    "packages_tested_on": "ea9e80b; no package code changed since"
+  },
+  "criteria": [
+    {
+      "id": "M36",
+      "status": "BLOCKED",
+      "reason": "Creating, importing, read-only and removed identities, denied and missing keys and separate jobs per identity all behave as specified against a test key store.",
+      "observed_artifacts": [
+        "testStatesStayDistinctAndNoFailureMakesAKey",
+        "testARemovedKeyPausesItsJobsAndNobodyElseSignsThem",
+        "testReadOnlyIdentityCannotReachTheReview",
+        "testNoSecretReachesDisk",
+        "testNewIdentityMustBeSavedFirst"
+      ],
+      "not_measured": "The real macOS Keychain, which needs a build signed with the owner's Apple account."
+    },
+    {
+      "id": "M37",
+      "status": "PASS",
+      "reason": "Official BIP340, NIP-19 and NIP-44 vectors match, including 65,535, 65,536 and 65,537 bytes. nostr-tools 2.26.1, a separate implementation, verified and decrypted events written here, with a 70,264-byte draft.",
+      "observed_artifacts": [
+        "testBIP340VectorsForThirtyTwoByteMessages",
+        "testNIP19SpecificationExamples",
+        "testNIP44Vectors",
+        "testExtendedLengthBoundariesRoundTrip",
+        "tools/nostr-interop/check.mjs"
+      ],
+      "not_measured": ""
+    },
+    {
+      "id": "M38",
+      "status": "PASS",
+      "reason": "An event is signed once and sent again unchanged after a crash. Each relay is reported on its own, and cancelling never claims to withdraw.",
+      "observed_artifacts": [
+        "testACrashAfterSendingResendsTheSameEvent",
+        "testEachRelayIsReportedOnItsOwn",
+        "testCancelStopsTryingAndNeverClaimsWithdrawal",
+        "testDamagedOutboxFilesAreKeptAndReported"
+      ],
+      "not_measured": ""
+    },
+    {
+      "id": "M39",
+      "status": "PASS",
+      "reason": "Checked against a scripted relay and, with the real system socket, a relay on the same Mac.",
+      "observed_artifacts": [
+        "testLoginHappensOnlyWithApprovalAndOnlyOncePerSocket",
+        "testCancellationResolvesOnlyItsOwnWaiter",
+        "testALostSocketFailsItsWaitersAndANewOneStartsClean",
+        "testFetchIsBoundedAndTimesOutWithWhatArrived",
+        "testSystemSocketPublishesToALoopbackRelay",
+        "testEquivalentFormsCollapseToOneIdentity"
+      ],
+      "not_measured": ""
+    },
+    {
+      "id": "M40",
+      "status": "BLOCKED",
+      "reason": "Publishing, revising at the same address, links and one-click publishing work through the whole app against a rehearsal relay.",
+      "observed_artifacts": [
+        "testArticleKeepsItsAddressAndExactTextAcrossRevisions",
+        "testReviewPublishesTheCapturedRevisionAndRemembersIt",
+        "testChangedRelaysBringTheReviewBack",
+        "testFirstArticleFromKeyToRevision"
+      ],
+      "not_measured": "Reading a published article in a real Nostr client. That is a public post, so it waits for the owner's permission."
+    },
+    {
+      "id": "M41",
+      "status": "PASS",
+      "reason": "The text stays in the panel until the outbox holds it, apart from every document.",
+      "observed_artifacts": [
+        "testQuickPostKeepsItsTextUntilTheOutboxHoldsIt",
+        "testFirstArticleFromKeyToRevision"
+      ],
+      "not_measured": ""
+    },
+    {
+      "id": "M42",
+      "status": "PASS",
+      "reason": "Drafts (kind 31234) and the private relay list (kind 10013) are encrypted to the author, come back on a second installation and are sent only to relays the author chose. nostr-tools decrypts the draft.",
+      "observed_artifacts": [
+        "testADraftComesBackOnAnotherMacAndIsWrappedAsNIP37Asks",
+        "testThePrivateRelayListIsEncryptedAndFoundAgain",
+        "tools/nostr-interop/check.mjs"
+      ],
+      "not_measured": ""
+    },
+    {
+      "id": "M43",
+      "status": "PASS",
+      "reason": "A newer remote version is a conflict and stops sending until the author decides. Deleted, expired, unreadable and oversized drafts never touch the local text.",
+      "observed_artifacts": [
+        "testANewerRemoteVersionIsAConflictAndStopsSendingUntilSettled",
+        "testExpiredDeletedForeignAndUnreadableDrafts",
+        "testRemovingADraftLeavesATombstoneAndADeletionRequest",
+        "testOversizedAndRelaylessDraftsStayLocalWithAReason",
+        "testTypingIsBundledAndPaced"
+      ],
+      "not_measured": ""
+    },
+    {
+      "id": "M44",
+      "status": "PASS",
+      "reason": "The files the app writes in the tests were searched for keys and draft text, and drafts leave the Mac only encrypted. Writing without Nostr creates no Nostr files and no connection.",
+      "observed_artifacts": [
+        "testNoSecretReachesDisk",
+        "testKeysNeverPrintThemselves",
+        "testWritingAloneTouchesNothing",
+        "testCoordinatorNeverWritesPlaintextToDisk",
+        "testWritingAndReceiptTextNeverAppearInStoreFiles"
+      ],
+      "not_measured": ""
+    },
+    {
+      "id": "M45",
+      "status": "PASS",
+      "reason": "In the scope the owner chose: a writing record can be signed with a Nostr key. The signature covers exactly its data, and the page says that it shows who stands behind the record, not that a human wrote the text.",
+      "observed_artifacts": [
+        "testSignatureCoversExactlyTheDataInTheFile",
+        "testADamagedRecordNeverKeepsItsSignature",
+        "testReadOnlyIdentityCannotSign"
+      ],
+      "not_measured": ""
+    }
+  ],
+  "blockers": [
+    "Create, use and remove a disposable key in a signed build.",
+    "Publish one test article with the owner's permission and read it in another client."
+  ]
+}

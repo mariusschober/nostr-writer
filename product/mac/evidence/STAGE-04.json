@@ -1,0 +1,93 @@
+{
+  "stage": "04",
+  "accepted": false,
+  "status": "SUPERSEDED BY OWNER DECISION",
+  "scope": "M22-M29 HWP proof, replaced in 1.0 by the honest writing record",
+  "recorded": "2026-12-23",
+  "branch": "claude/project-thread-nlgyti",
+  "tested_commit": "b52af92",
+  "interface_tests": {
+    "commit": "fa0ddbf",
+    "run": "https://github.com/mariusschober/nostr-writer/actions/runs/51275568996",
+    "result": "PASS",
+    "on_tested_commit": "4 of 9 passed; the 5 tests in ShellUITests failed"
+  },
+  "environment": {
+    "machine": "MacBook Pro (MacBookPro18,1, Apple M1 Pro, 16 GB)",
+    "macos": "27.3.1 (26C91), Xcode 27.3",
+    "interface_tests": "GitHub macos-26 runner (Apple M1 virtual, 7 GB), macOS 26.7.3, Xcode 26.6",
+    "also": "Linux x86_64, Swift 6.3.3, for the packages without AppKit"
+  },
+  "checks": {
+    "frozen_protocol": "PASS, 69 files unchanged (tools/check_preparation.py)",
+    "WriterFoundation": "155 tests, 0 failures",
+    "WriterStorage": "127 tests, 0 failures, 1 skipped (needs a second volume)",
+    "WriterExport": "31 tests, 0 failures",
+    "WriterNostr": "51 tests, 0 failures, 1 skipped (writes the events for nostr-tools)",
+    "app": "67 tests, 0 failures",
+    "packages_tested_on": "ea9e80b; no package code changed since"
+  },
+  "criteria": [
+    {
+      "id": "M22",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "reason": "Not built for 1.0. The owner replaced the HWP proof with an exportable writing record on 2026-12-22, because the adversarial audit of 8 November found that HWP v0 cannot prove human authorship.",
+      "observed_artifacts": [],
+      "not_measured": "The frozen protocol files are unchanged, so the work can resume later."
+    },
+    {
+      "id": "M23",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "reason": "Not built for 1.0. The owner replaced the HWP proof with an exportable writing record on 2026-12-22, because the adversarial audit of 8 November found that HWP v0 cannot prove human authorship.",
+      "observed_artifacts": [],
+      "not_measured": "The frozen protocol files are unchanged, so the work can resume later."
+    },
+    {
+      "id": "M24",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "reason": "Not built for 1.0. The owner replaced the HWP proof with an exportable writing record on 2026-12-22, because the adversarial audit of 8 November found that HWP v0 cannot prove human authorship.",
+      "observed_artifacts": [],
+      "not_measured": "The frozen protocol files are unchanged, so the work can resume later."
+    },
+    {
+      "id": "M25",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "reason": "Not built for 1.0. The owner replaced the HWP proof with an exportable writing record on 2026-12-22, because the adversarial audit of 8 November found that HWP v0 cannot prove human authorship. The app holds no production approval and issues no proof.",
+      "observed_artifacts": [
+        "testEmptyProductionApprovalSetNeverEnablesProof",
+        "testConformanceAndNegativeResultsNeverProjectHuman",
+        "testNegativeResultCannotBePackagedAsVerifiedArtifact"
+      ],
+      "not_measured": "The frozen protocol files are unchanged, so the work can resume later."
+    },
+    {
+      "id": "M26",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "reason": "Not built for 1.0. The owner replaced the HWP proof with an exportable writing record on 2026-12-22, because the adversarial audit of 8 November found that HWP v0 cannot prove human authorship.",
+      "observed_artifacts": [],
+      "not_measured": "The frozen protocol files are unchanged, so the work can resume later."
+    },
+    {
+      "id": "M27",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "reason": "Not built for 1.0. The owner replaced the HWP proof with an exportable writing record on 2026-12-22, because the adversarial audit of 8 November found that HWP v0 cannot prove human authorship.",
+      "observed_artifacts": [],
+      "not_measured": "The frozen protocol files are unchanged, so the work can resume later."
+    },
+    {
+      "id": "M28",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "reason": "Not built for 1.0. The owner replaced the HWP proof with an exportable writing record on 2026-12-22, because the adversarial audit of 8 November found that HWP v0 cannot prove human authorship.",
+      "observed_artifacts": [],
+      "not_measured": "The frozen protocol files are unchanged, so the work can resume later."
+    },
+    {
+      "id": "M29",
+      "status": "SUPERSEDED BY OWNER DECISION",
+      "reason": "Not built for 1.0. The owner replaced the HWP proof with an exportable writing record on 2026-12-22, because the adversarial audit of 8 November found that HWP v0 cannot prove human authorship.",
+      "observed_artifacts": [],
+      "not_measured": "The frozen protocol files are unchanged, so the work can resume later."
+    }
+  ],
+  "blockers": []
+}
