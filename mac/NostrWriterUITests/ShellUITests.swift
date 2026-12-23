@@ -38,7 +38,7 @@ final class ShellUITests: XCTestCase {
         keep(help, "help")
         app.typeKey("w", modifierFlags: .command)
         app.typeKey(",", modifierFlags: .command)
-        let privacy = app.radioButtons["Privacy"].firstMatch
+        let privacy = app.settingsTab("Privacy")
         XCTAssertTrue(privacy.waitForExistence(timeout: 5))
         privacy.click()
         let erase = app.buttons["erase-private-data"]
@@ -46,7 +46,7 @@ final class ShellUITests: XCTestCase {
         erase.click()
         let cancel = app.dialogs.buttons["Cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
-        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        let picture = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         picture.name = "erase-private-data"; picture.lifetime = .keepAlways
         add(picture)
         cancel.click()
@@ -71,7 +71,7 @@ final class ShellUITests: XCTestCase {
         try audit(app, "focus setup")
         app.typeKey(.escape, modifierFlags: [])
         app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.radioButtons["Privacy"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.settingsTab("Privacy").waitForExistence(timeout: 5))
         try audit(app, "settings")
         app.typeKey("w", modifierFlags: .command)
         app.menuBars.menuBarItems["Help"].click()
@@ -160,5 +160,13 @@ final class ShellUITests: XCTestCase {
             add(attachment)
             app.terminate()
         }
+    }
+}
+
+extension XCUIApplication {
+    /// The settings tabs are radio buttons up to macOS 26 and tabs from macOS 27.
+    func settingsTab(_ name: String) -> XCUIElement {
+        let kinds: [XCUIElement.ElementType] = [.radioButton, .tab]
+        return descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN %@", name, kinds.map { NSNumber(value: $0.rawValue) })).firstMatch
     }
 }

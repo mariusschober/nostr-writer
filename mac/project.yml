@@ -89,3 +89,5 @@ schemes:
         - NostrWriterTests
         - NostrWriterUITests
       gatherCoverageData: true
+      # Only the app's own windows are photographed, never the whole screen.
+      captureScreenshotsAutomatically: false

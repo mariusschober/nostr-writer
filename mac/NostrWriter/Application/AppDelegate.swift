@@ -28,6 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(workspaceWillSleep(_:)), name: NSWorkspace.willSleepNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(workspaceDidWake(_:)), name: NSWorkspace.didWakeNotification, object: nil)
+        #if DEBUG
+        if ApplicationEnvironment.testSuite != nil {
+            NotificationCenter.default.addObserver(self, selector: #selector(keepTestWindowOnMainDisplay(_:)), name: NSWindow.didBecomeKeyNotification, object: nil)
+        }
+        #endif
         nostr.resumeAtLaunch()
         quickPost.start()
         NSApp.activate(ignoringOtherApps: true)
@@ -36,6 +41,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         focus.recoverAtLaunch()
     }
+
+    #if DEBUG
+    /// The interface tests can only photograph and click reliably on the display
+    /// with the menu bar.
+    @objc private func keepTestWindowOnMainDisplay(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window.sheetParent == nil, window.level == .normal,
+              let main = NSScreen.screens.first, !main.frame.contains(window.frame) else { return }
+        let space = main.visibleFrame, size = window.frame.size
+        window.setFrameOrigin(NSPoint(x: space.midX - size.width / 2, y: max(space.minY, space.midY - size.height / 2)))
+    }
+    #endif
 
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { true }
 
