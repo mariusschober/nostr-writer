@@ -1,6 +1,9 @@
+import AppKit
 import XCTest
 
 final class ShellUITests: XCTestCase {
+    override class func setUp() { super.setUp(); WindowServer.connect() }
+
     @MainActor
     func testOfflineWritingAndKeyboardUndo() throws {
         let app = XCUIApplication()
@@ -148,14 +151,15 @@ final class ShellUITests: XCTestCase {
                 // Beside the status bar, because the editor's scroller claims
                 // the last points of the edge further up.
                 // macOS 27 moved the strip that takes the drag, so look for it
-                // the way a hand does, but never outside our own window.
+                // the way a hand does, but never outside our own window. Drag
+                // past the smallest size, where the app has to stop it.
                 for inset in 1...4 where window.frame.width > 761 {
                     let grip = CGVector(dx: window.frame.width - CGFloat(inset), dy: window.frame.height - 36)
-                    drag(window, from: grip, to: CGVector(dx: 760 - CGFloat(inset), dy: grip.dy))
+                    drag(window, from: grip, to: CGVector(dx: 700, dy: grip.dy))
                 }
                 for inset in 1...4 where window.frame.height > 521 {
                     let grip = CGVector(dx: window.frame.width / 2, dy: window.frame.height - CGFloat(inset))
-                    drag(window, from: grip, to: CGVector(dx: grip.dx, dy: 520 - CGFloat(inset)))
+                    drag(window, from: grip, to: CGVector(dx: grip.dx, dy: 460))
                 }
             }
             editor.click(); editor.typeText("# A quiet place to write\n\nSynthetic interface fixture. Writing stays available without an account.")
@@ -177,5 +181,14 @@ extension XCUIApplication {
     func settingsTab(_ name: String) -> XCUIElement {
         let kinds: [XCUIElement.ElementType] = [.radioButton, .tab]
         return descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN %@", name, kinds.map { NSNumber(value: $0.rawValue) })).firstMatch
+    }
+}
+
+/// A fresh test runner has no connection to the screen yet, and taking a
+/// window's picture before it has one stops the runner.
+enum WindowServer {
+    static func connect() {
+        _ = CGMainDisplayID()
+        MainActor.assumeIsolated { _ = NSApplication.shared; _ = NSScreen.screens }
     }
 }

@@ -3,6 +3,8 @@ import XCTest
 /// Publishing end to end against relays that exist only inside the test launch.
 /// Nothing in here reaches a network.
 final class NostrUITests: XCTestCase {
+    override class func setUp() { super.setUp(); WindowServer.connect() }
+
     /// The example key printed in the NIP-19 document, never a real identity.
     private static let testKey = "nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5"
 

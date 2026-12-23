@@ -1,6 +1,8 @@
 import XCTest
 
 final class FocusUITests: XCTestCase {
+    override class func setUp() { super.setUp(); WindowServer.connect() }
+
     /// The real lock on the real screen: start, write, change your mind, leave.
     @MainActor
     func testLockedSessionStartsAndEndsSafely() throws {

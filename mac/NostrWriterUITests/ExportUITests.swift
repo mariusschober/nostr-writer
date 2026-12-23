@@ -1,6 +1,8 @@
 import XCTest
 
 final class ExportUITests: XCTestCase {
+    override class func setUp() { super.setUp(); WindowServer.connect() }
+
     @MainActor
     func testPreviewShowsPagesAndReturnsToWriting() throws {
         let app = XCUIApplication()
