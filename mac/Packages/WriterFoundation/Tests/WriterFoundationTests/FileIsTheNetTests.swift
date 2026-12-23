@@ -163,10 +163,49 @@ final class WriterMemoryTests: XCTestCase {
     func testAnOrderlyEndIsKnown() throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "memory-\(UUID())", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: url) }
-        let memory = try WriterMemory(url)
-        XCTAssertFalse(memory.begin()); memory.end()
-        XCTAssertFalse(memory.begin())
-        XCTAssertTrue(memory.begin(), "nobody said goodbye")
+        guard case .ours(let first, false) = RunningMark.take(in: url) else { return XCTFail("the first one") }
+        guard case .taken(let holder) = RunningMark.take(in: url) else { return XCTFail("one app at a time") }
+        XCTAssertEqual(holder, getpid())
+        first.end()
+        do {
+            guard case .ours(let second, false) = RunningMark.take(in: url) else { return XCTFail("after an orderly end") }
+            withExtendedLifetime(second) {}
+        }
+        guard case .ours(_, true) = RunningMark.take(in: url) else { return XCTFail("nobody said goodbye") }
+    }
+
+    /// The system lets go of a killed program's lock.
+    func testAfterAKillTheNextOneStartsAndKnows() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "memory-\(UUID())", directoryHint: .isDirectory), file = url.appending(path: "Running")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let other = Process()
+        other.executableURL = URL(filePath: "/usr/bin/env")
+        other.arguments = ["python3", "-c", "import fcntl,os,sys,time\nf=open(sys.argv[1],'w');fcntl.flock(f,fcntl.LOCK_EX);f.write(str(os.getpid()));f.flush();time.sleep(60)", file.path]
+        try other.run()
+        defer { if other.isRunning { kill(other.processIdentifier, SIGKILL) } }
+        for _ in 0..<500 where (try? String(contentsOf: file, encoding: .utf8))?.isEmpty != false { usleep(20_000) }
+        guard case .taken(let holder) = RunningMark.take(in: url) else { return XCTFail("the other one has it") }
+        XCTAssertEqual(holder, other.processIdentifier)
+        kill(other.processIdentifier, SIGKILL); other.waitUntilExit()
+        guard case .ours(_, true) = RunningMark.take(in: url) else { return XCTFail("the lock was not let go") }
+    }
+
+    func testASpareCopyComesBackWithItsPlace() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "memory-\(UUID())", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let memory = try WriterMemory(url), one = WriterMemory.Spare(number: UUID(), path: "/a.md", savedDigest: Data([1])), two = WriterMemory.Spare(number: UUID(), path: nil, savedDigest: nil)
+        XCTAssertTrue(memory.spares().isEmpty)
+        try memory.forgetSpare(one.number)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.appending(path: "Spare").path))
+        try memory.keep(one, words: Data("Old".utf8)); try memory.keep(one, words: Data("New".utf8)); try memory.keep(two, words: Data("Other".utf8))
+        try Data("damaged".utf8).write(to: url.appending(path: "Spare/\(two.number.uuidString).json"))
+        let found = try WriterMemory(url).spares()
+        XCTAssertEqual(found.first { $0.spare.number == one.number }?.words, Data("New".utf8))
+        XCTAssertEqual(found.first { $0.spare.number == one.number }?.spare, one)
+        XCTAssertEqual(found.first { $0.spare.number == two.number }?.words, Data("Other".utf8), "words count more than where they came from")
+        try memory.forgetSpare(one.number)
+        XCTAssertEqual(memory.spares().map(\.spare.number), [two.number])
     }
 }
 

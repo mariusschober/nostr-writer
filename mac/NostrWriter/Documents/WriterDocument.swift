@@ -47,7 +47,7 @@ final class WriterDocument: NSDocument {
     lazy var fileLifecycle = DocumentFileLifecycle(document: self)
     lazy var assets = DocumentAssets(document: self)
     private var preparedAssets: DocumentAssets.PreparedSave?
-    private var savePausedEditing = false
+    private var saveMovesPictures = false
     private struct QueuedSave {
         let url: URL
         let type: String
@@ -233,10 +233,10 @@ final class WriterDocument: NSDocument {
 
     /// Opens words in a window of their own. They have a file a moment later.
     @discardableResult
-    static func open(_ words: Data, name: String? = nil, parent: SourceSnapshot? = nil, note: WriterMemory.Note = .init(), in folder: URL? = nil, desk: WriterDesk = .current) throws -> WriterDocument {
+    static func open(_ words: Data, number: UUID = UUID(), name: String? = nil, parent: SourceSnapshot? = nil, note: WriterMemory.Note = .init(), in folder: URL? = nil, desk: WriterDesk = .current) throws -> WriterDocument {
         let document = WriterDocument()
         document.desk = desk; document.fileType = markdown; document.note = note; document.wantedFolder = folder
-        document.begin(with: try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: words), name: name, parent: parent)
+        document.begin(with: try SourceSnapshot(documentID: DocumentID(rawValue: number), revision: Revision(0), utf8: words), name: name, parent: parent)
         NSDocumentController.shared.addDocument(document)
         NSFileCoordinator.addFilePresenter(document)
         document.makeWindowControllers(); document.showWindows()
@@ -295,11 +295,67 @@ final class WriterDocument: NSDocument {
         if let caretMovedAt, caretMovedAt + 5 <= now + 0.01 { noteCaret() }
     }
 
+    /// How long the file may take before the words go to safety elsewhere.
+    static var patience = 5.0
+    /// The file's place took a save and hasn't answered yet.
+    private var isStuck = false
+    private var isDiskFull = false
+    /// The words that lie in the app's own folder because their file refuses.
+    private var spareDigest: Data?
+    /// Nothing the author wrote is only in memory.
+    private var isSafe: Bool { !needsSaving || spareDigest != nil && spareDigest == session?.snapshot.digest }
+
     /// Writes the text to its file. A text without one gets it in the author's
-    /// folder. False means that words are still only in memory.
+    /// folder. False means that the file doesn't have these words. They lie in a
+    /// spare copy then, unless not even that could be written.
     /// - Parameter evenEmpty: something wants to lie beside a text that has no words yet.
     @discardableResult
     func saveNow(evenEmpty: Bool = false) async -> Bool {
+        if !isStuck {
+            var isWritten = false, isLate = false
+            do {
+                try await Deadline.run(seconds: Self.patience) { [self] in
+                    isWritten = await writeFile(evenEmpty: evenEmpty)
+                    isStuck = false
+                    // The answer came after all.
+                    if isLate, isWritten { await dropSpare() }
+                }
+            } catch { isLate = true; isStuck = true }
+            if isWritten { await dropSpare(); return true }
+            if isLate { clock.failed(at: now); arm() }
+        } else { clock.failed(at: now); arm() }
+        // Half an accent is no reason to say anything; the save comes again after it.
+        await keepSpare(isQuiet: isComposing)
+        return false
+    }
+
+    private func keepSpare(isQuiet: Bool) async {
+        guard needsSaving, let source = session?.snapshot else { return }
+        if spareDigest != source.digest {
+            let place = savedFile?.url ?? fileURL
+            let spare = WriterMemory.Spare(number: documentID.rawValue, path: place?.standardizedFileURL.path, savedDigest: savedFile?.source.digest)
+            spareDigest = await desk.keepSpare(spare, words: source.utf8) ? source.digest : nil
+        }
+        guard !isQuiet, needsSaving else { return }
+        let isKept = spareDigest != nil
+        notice = isDiskFull && !isKept
+            ? PageNotice(text: "Safe in memory. This disk has no room left.", action: "Open Storage settings", perform: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.Storage")!) }, isProblem: true)
+            : PageNotice(text: "Safe in \(isKept ? "the app" : "memory"). The file can’t be written at the moment.", action: "Try again", perform: { [weak self] in Task { await self?.saveNow() } }, isProblem: true)
+    }
+
+    /// Only once the file has every word.
+    private func dropSpare() async {
+        guard !needsSaving else { return }
+        if notice?.isProblem == true { notice = nil }
+        guard spareDigest != nil else { return }
+        spareDigest = nil
+        await desk.forgetSpare(documentID.rawValue)
+    }
+
+    /// These words come from a spare copy, which goes once the file has them.
+    func cameFromSpare(_ digest: Data) { spareDigest = digest }
+
+    private func writeFile(evenEmpty: Bool) async -> Bool {
         if needsSaving { await pageController?.gateway.checkWholePage() }
         for attempt in 0..<4 {
             while isSavingSource || lifecycleBusy {
@@ -340,7 +396,6 @@ final class WriterDocument: NSDocument {
 
     private func didSave(isFirst: Bool) {
         hasHadFile = true
-        if notice?.isProblem == true { notice = nil }
         if isFirst, desk.library.home == nil, let fileURL {
             notice = PageNotice(text: "Kept as “\(fileURL.deletingPathExtension().lastPathComponent)”.", action: "Choose another place") { [desk] in desk.chooseHome() }
         }
@@ -386,10 +441,8 @@ final class WriterDocument: NSDocument {
             wantedFolder = wantedFolder == nil ? desk.ownHome : nil
             return true
         }
-        let code = (error as NSError).code, isFull = [NSFileWriteOutOfSpaceError, Int(ENOSPC)].contains(code) || (error as NSError).underlyingErrors.contains { ($0 as NSError).code == Int(ENOSPC) }
-        notice = isFull
-            ? PageNotice(text: "Safe in memory. This disk has no room left.", action: "Open Storage settings", perform: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.Storage")!) }, isProblem: true)
-            : PageNotice(text: "Safe in memory. The file can’t be written at the moment.", action: "Try again", perform: { [weak self] in Task { await self?.saveNow() } }, isProblem: true)
+        let code = (error as NSError).code
+        isDiskFull = [NSFileWriteOutOfSpaceError, Int(ENOSPC)].contains(code) || (error as NSError).underlyingErrors.contains { ($0 as NSError).code == Int(ENOSPC) }
         return false
     }
 
@@ -466,7 +519,7 @@ final class WriterDocument: NSDocument {
         // history, versions and Nostr article stay attached.
         let number = saveOperation == .saveAsOperation && fileURL != nil ? DocumentID() : documentID
         let relocatesAssets = !assets.records.isEmpty && (saveOperation == .saveAsOperation || fileURL == nil)
-        if relocatesAssets { savePausedEditing = true; setLifecycleBusy(true) }
+        if relocatesAssets { saveMovesPictures = true; setLifecycleBusy(true) }
         writingBytes.withLock { $0 = sourceToWrite }
         writingNumber.withLock { $0 = number.rawValue }
         let expected: Data? = savedFile.flatMap { $0.url.standardizedFileURL == url.standardizedFileURL ? $0.source.utf8 : nil }
@@ -528,7 +581,7 @@ final class WriterDocument: NSDocument {
         isSavingSource = false; saveFailed = error != nil; writeSnapshot = nil; saveChangeToken = nil
         writingBytes.withLock { $0 = nil }; expectedDiskBytes.withLock { $0 = nil }; writingNumber.withLock { $0 = nil }
         preparedAssets = nil
-        if savePausedEditing { savePausedEditing = false; setLifecycleBusy(false) }
+        if saveMovesPictures { saveMovesPictures = false; setLifecycleBusy(false) }
         refreshWindows()
     }
 
@@ -550,9 +603,9 @@ final class WriterDocument: NSDocument {
         await withCheckedContinuation { saveWaiters.append($0) }
     }
 
+    /// Files wait while one of them moves. The hands never do.
     func setLifecycleBusy(_ busy: Bool) {
         lifecycleBusy = busy
-        for controller in windowControllers.compactMap({ $0 as? WriterWindowController }) { controller.editor.isEditable = !busy }
         if !busy {
             fileLifecycle.resumeAfterTransition()
             let waiters = lifecycleWaiters; lifecycleWaiters.removeAll()
@@ -610,6 +663,12 @@ final class WriterDocument: NSDocument {
         arm()
     }
 
+    /// The same for a place in the bytes. A name never needs more than the first thousand.
+    private static func isInFirstLine(_ place: Int, of bytes: Data) -> Bool {
+        guard place <= 1_000 else { return false }
+        return !bytes.prefix(place).drop { $0 <= 32 }.contains { $0 == 10 || $0 == 13 }
+    }
+
     private func isInFirstLine(_ place: Int, of text: NSString) -> Bool {
         let first = text.rangeOfCharacter(from: .whitespacesAndNewlines.inverted)
         guard first.location != NSNotFound else { return true }
@@ -619,11 +678,17 @@ final class WriterDocument: NSDocument {
 
     /// While the app gives the name, it is the first line.
     private func followFirstLine() async {
-        guard note.isMadeByApp == true, note.isNamedByAuthor != true, await saveNow(), let fileURL, let source = session?.snapshot, source.byteCount > 0 else { return }
+        // The names are compared first: most of the time there is nothing to do.
+        guard newName != nil, await saveNow(), let fileURL, let name = newName else { return }
+        try? await moveFile(to: desk.newPlace(named: name, in: fileURL.deletingLastPathComponent()))
+    }
+
+    /// The name the first line asks for, if the file has another one.
+    private var newName: String? {
+        guard note.isMadeByApp == true, note.isNamedByAuthor != true, let fileURL, let source = session?.snapshot, source.byteCount > 0 else { return nil }
         let name = FileName.suggested(for: source.string, on: Date()), current = fileURL.deletingPathExtension().lastPathComponent
         // " 2" behind the name is part of keeping two texts apart.
-        guard current != name, current.wholeMatch(of: /(.+) \d+/).map({ String($0.output.1) != name }) ?? true else { return }
-        try? await moveFile(to: desk.newPlace(named: name, in: fileURL.deletingLastPathComponent()))
+        return current != name && current.wholeMatch(of: /(.+) \d+/).map({ String($0.output.1) != name }) ?? true ? name : nil
     }
 
     /// The window or the app steps back, or the Mac goes to sleep.
@@ -863,8 +928,9 @@ final class WriterDocument: NSDocument {
 
     // MARK: - The end
 
-    /// Saves and closes. Nothing is asked. Only words that can't be written
-    /// anywhere keep their window open.
+    /// Saves and closes. Nothing is asked. If the file refuses or doesn't answer,
+    /// the spare copy brings the words back at the next launch. Only words that
+    /// can't be written anywhere keep their window open.
     override func canClose(withDelegate delegate: Any, shouldClose shouldCloseSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
         Task { [self] in
             let isSafe = await finishWriting()
@@ -877,8 +943,8 @@ final class WriterDocument: NSDocument {
     private func finishWriting() async -> Bool {
         if let closing { return await closing.value }
         let task = Task { [self] in
-            guard await saveNow() else { return false }
-            await followFirstLineAtTheEnd()
+            guard await saveNow() else { return isSafe }
+            try? await Deadline.run(seconds: Self.patience) { [self] in await followFirstLineAtTheEnd() }
             return true
         }
         closing = task
@@ -934,7 +1000,7 @@ extension WriterDocument {
         case nil: break
         }
         clock.changed(at: now)
-        if note.isNamedByAuthor != true, command.range.lowerBound <= 1_000 { firstLineChanged = true }
+        if note.isNamedByAuthor != true, !firstLineChanged, Self.isInFirstLine(command.range.lowerBound, of: before.utf8) { firstLineChanged = true }
         loadedBytes.withLock { $0 = receipt.post.utf8 }
         // An undo moves back toward the saved revision, so it decrements the
         // document's change count; treating it as a fresh change would leave

@@ -52,9 +52,10 @@ final class DocumentFileLifecycle {
         await document.awaitSourceSaves()
         guard !document.isLifecycleTransitionActive else { needsCheck = true; return false }
         guard let url = document.fileURL, document.savedFile != nil else { waitsForRest = false; return true }
-        // A long sentence without a pause doesn't keep the file waiting for ever.
+        // A long sentence without a pause doesn't keep the file waiting for ever,
+        // but a character that is being composed always comes to its end.
         let first = asked ?? .now
-        if !atOnce, !document.isResting, .now - first < .seconds(10) || document.isComposing {
+        if document.isComposing || !atOnce && !document.isResting && .now - first < .seconds(10) {
             asked = first; waitsForRest = true
             document.waitForRest()
             return false
@@ -74,6 +75,7 @@ final class DocumentFileLifecycle {
         let theirs = String(decoding: external.bytes, as: UTF8.self), before = base.string, page = mine.string
         let result = page == before ? theirs : await Task.detached { TextMerge.merge(base: before, page, theirs).text }.value
         guard document.session?.snapshot.utf8 == mine.utf8, document.fileURL == url, !stopped else { needsCheck = true; return atOnce ? await check(atOnce: true) : false }
+        guard !document.isComposing else { waitsForRest = true; document.waitForRest(); return false }
         document.keepVersion(.elsewhere)
         if let other = try? SourceSnapshot(documentID: mine.documentID, revision: mine.revision, utf8: external.bytes) { document.keepVersion(.elsewhere, of: other) }
         let changed = document.takeIn(Data(result.utf8), named: "Changes from Another App")

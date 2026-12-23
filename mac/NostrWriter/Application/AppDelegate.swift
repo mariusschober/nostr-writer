@@ -3,6 +3,11 @@ import WriterFoundation
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    /// Says that this folder is in use. Held until the process ends.
+    static var mark: RunningMark?
+    /// The app before this one didn't come to an orderly end.
+    static var endedBadly = false
+
     let desk = WriterDesk.current
     lazy var libraryModel = WriterLibraryModel(desk: desk)
     let nostr = NostrCenter()
@@ -50,12 +55,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Opens what was open, where it was. Asked for one file, the app opens only that.
     private func comeBack() {
-        let endedBadly = desk.memory?.begin() ?? false, session = desk.lastSession
+        let endedBadly = Self.endedBadly, session = desk.lastSession
         hasLaunched = true
-        guard !wasAskedForAFile, NSDocumentController.shared.documents.isEmpty else { return }
+        guard !wasAskedForAFile, NSDocumentController.shared.documents.isEmpty else { Task { await desk.bringBackSpares() }; return }
         let places = session.windows.compactMap { window in desk.open(window).map { (window, $0.url, $0.lease) } }
-        guard !places.isEmpty else { NSDocumentController.shared.newDocument(nil); return }
         Task {
+            defer { Task { await desk.bringBackSpares() } }
+            guard !places.isEmpty else { NSDocumentController.shared.newDocument(nil); return }
             for (window, url, lease) in places {
                 guard let (document, _) = try? await NSDocumentController.shared.openDocument(withContentsOf: url, display: true), let document = document as? WriterDocument else { continue }
                 if let lease { document.retainSelectedScope(lease) }
@@ -144,7 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationWillTerminate(_ notification: Notification) {
         focus.endNow()
         Pasteboard.forgetSecret()
-        desk.memory?.end()
+        Self.mark?.end()
     }
 
     @objc func openArchive(_ sender: Any?) { ArchiveOpening.openArchive() }

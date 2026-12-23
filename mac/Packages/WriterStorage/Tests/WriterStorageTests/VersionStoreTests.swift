@@ -137,4 +137,53 @@ final class VersionStoreTests: XCTestCase {
         try await opening.store.keep(Data("New.".utf8), of: UUID(), reason: .rest)
         await opening.store.close()
     }
+
+    func testOneDamagedEntryCostsOnlyWhatWasToldByIt() async throws {
+        let workspace = try TempWorkspace(); defer { workspace.remove() }
+        let shelf = PretendShelf(), number = UUID()
+        let store = try VersionStore.open(in: workspace.root, shelf: shelf).store
+        var kept: [(TextVersion.ID, Data)] = []
+        func keep(_ words: String, in store: VersionStore) async throws {
+            let text = Data("The bees hum in the garden all day, \(words) of them.".utf8), version = try await store.keep(text, of: number, reason: .rest)
+            kept.append((try XCTUnwrap(version).id, text))
+        }
+        for round in 0..<10 { try await keep("\(round)", in: store) }
+        await store.close()
+        let database = try SQLiteConnection(path: workspace.root.appending(path: "Versions/versions.sqlite").path, busyTimeoutMilliseconds: 1_000)
+        try database.execute("UPDATE versions SET sealed = zeroblob(length(sealed)) WHERE id = \(kept[4].0)")
+        database.close()
+
+        let later = try VersionStore.open(in: workspace.root, shelf: shelf).store
+        for round in 10..<13 { try await keep("\(round)", in: later) }
+        let listed = try await later.versions(of: number).map(\.id), good = kept[..<4] + kept[10...]
+        XCTAssertEqual(listed, good.map(\.0))
+        for (id, text) in good { let found = try await later.text(of: id, in: number); XCTAssertEqual(found, text) }
+        let gone = try await later.text(of: kept[7].0, in: number), last = try await later.lastText(of: number)
+        XCTAssertNil(gone); XCTAssertEqual(last, kept[12].1)
+        // Thinning walks past it too, and takes nothing that can't be read.
+        try await later.thin(now: Date().timeIntervalSince1970 + 60 * 86_400)
+        let after = try await later.lastText(of: number)
+        XCTAssertEqual(after, kept[12].1)
+        await later.close()
+    }
+
+    func testTwoStoresOnOneFileKeepEveryVersion() async throws {
+        let workspace = try TempWorkspace(); defer { workspace.remove() }
+        let shelf = PretendShelf(), number = UUID()
+        let one = try VersionStore.open(in: workspace.root, shelf: shelf).store
+        try await one.keep(Data("The bees hum, and nobody knows why.".utf8), of: number, reason: .begin)
+        let two = try VersionStore.open(in: workspace.root, shelf: shelf).store
+        _ = try await two.lastText(of: number)
+        var kept: [(TextVersion.ID, Data)] = []
+        for round in 0..<20 {
+            for (store, words) in [(one, "One"), (two, "In the evening. Two")] {
+                let text = Data("The bees hum, and nobody knows why. \(words) \(round).".utf8), version = try await store.keep(text, of: number, reason: .rest)
+                kept.append((try XCTUnwrap(version).id, text))
+            }
+        }
+        await one.close(); await two.close()
+        let later = try VersionStore.open(in: workspace.root, shelf: shelf).store
+        for (id, text) in kept { let found = try await later.text(of: id, in: number); XCTAssertEqual(found, text) }
+        await later.close()
+    }
 }

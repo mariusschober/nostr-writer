@@ -77,6 +77,15 @@ public struct WriterMemory: Sendable {
         public init(windows: [Window] = [], savedAt: Double? = nil) { self.windows = windows; self.savedAt = savedAt }
     }
 
+    /// Words whose own file could not be written.
+    public struct Spare: Codable, Equatable, Sendable {
+        public var number: UUID
+        public var path: String?
+        /// SHA-256 of the text as it was last saved to that file.
+        public var savedDigest: Data?
+        public init(number: UUID, path: String?, savedDigest: Data?) { self.number = number; self.path = path; self.savedDigest = savedDigest }
+    }
+
     public let folder: DurableFolder
     private let texts: DurableFolder
 
@@ -94,13 +103,30 @@ public struct WriterMemory: Sendable {
     public func quickNote() -> String { (try? folder.read("Quick note.md")).flatMap { $0 }.map { String(decoding: $0, as: UTF8.self) } ?? "" }
     public func keepQuickNote(_ text: String) throws { try folder.write(Data(text.utf8), to: "Quick note.md") }
 
-    /// True if the app didn't come to an orderly end the last time.
-    public func begin() -> Bool {
-        let endedBadly = (try? folder.read("Running")).flatMap { $0 } != nil
-        try? folder.write(Data(), to: "Running")
-        return endedBadly
+    // MARK: Spare copies
+
+    /// Which text it is comes first, so words never lie there without a name.
+    public func keep(_ spare: Spare, words: Data) throws {
+        let folder = try folder.folder("Spare")
+        try folder.save(spare, to: "\(spare.number.uuidString).json")
+        try folder.write(words, to: "\(spare.number.uuidString).md")
     }
-    public func end() { try? folder.remove("Running") }
+
+    public func forgetSpare(_ number: UUID) throws {
+        let place = folder.url.appending(path: "Spare", directoryHint: .isDirectory)
+        guard FileManager.default.fileExists(atPath: place.appending(path: "\(number.uuidString).md").path) else { return }
+        let folder = try folder.folder("Spare")
+        try folder.remove("\(number.uuidString).md"); try folder.remove("\(number.uuidString).json")
+    }
+
+    public func spares() -> [(spare: Spare, words: Data)] {
+        guard FileManager.default.fileExists(atPath: folder.url.appending(path: "Spare").path), let folder = try? folder.folder("Spare") else { return [] }
+        return ((try? folder.names(withExtension: "md")) ?? []).compactMap { name in
+            guard let words = (try? folder.read(name)).flatMap({ $0 }) else { return nil }
+            let number = String(name.dropLast(3)), known = load(Spare.self, "\(number).json", in: folder)
+            return (known ?? Spare(number: UUID(uuidString: number) ?? UUID(), path: nil, savedDigest: nil), words)
+        }
+    }
 
     /// A file that can't be read is put aside and never overwritten.
     private func load<Value: Decodable>(_ type: Value.Type, _ name: String, in folder: DurableFolder) -> Value? {

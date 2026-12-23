@@ -64,7 +64,9 @@ final class DocumentAssets {
         // The native text operation owns selection and undo; its explicit origin
         // is formatting/imported material, never a reconstructed key event.
         document.setLifecycleBusy(false)
-        try document.insertManagedImageLink("![Image](\(asset.markdownPath))", at: selection, expecting: source)
+        // Whoever wrote on meanwhile gets the picture where the caret is now.
+        guard let now = document.session?.snapshot, document.fileURL == sourceURL, !document.isComposing else { throw CocoaError(.userCancelled) }
+        try document.insertManagedImageLink("![Image](\(asset.markdownPath))", at: now == source ? selection : controller.editor.selectedRange(), expecting: now)
     }
 
     func prepareDestination(_ url: URL, source: SourceSnapshot, additionalSources: [SourceSnapshot] = [], grantedFolder: URL? = nil) async throws -> PreparedSave {

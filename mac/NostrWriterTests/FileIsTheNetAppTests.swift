@@ -36,6 +36,8 @@ final class FileIsTheNetAppTests: XCTestCase {
         document.type("# On bees / and wasps\n\nThey hum.")
         XCTAssertNil(document.fileURL)
         try await waitFor("the first save") { document.fileURL != nil && !document.needsSaving }
+        // AppKit is done a moment before the app has noted the save.
+        try await waitFor("the note about its place") { document.notice != nil }
         XCTAssertEqual(files(), ["On bees and wasps.md"])
         XCTAssertEqual(text(document.fileURL), "# On bees / and wasps\n\nThey hum.")
         XCTAssertFalse(document.isDocumentEdited)
@@ -82,19 +84,115 @@ final class FileIsTheNetAppTests: XCTestCase {
         XCTAssertEqual(files().count, 1, "An empty page leaves nothing behind")
     }
 
-    func testWordsThatCannotBeWrittenKeepTheWindowOpen() async throws {
+    func testWordsThatTheirPlaceRefusesAreSafeInTheAppAndComeBack() async throws {
         let document = try WriterDocument.forTests(desk: desk)
         document.type("Nowhere to go for this text")
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: place.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: place.path) }
+        let isSaved = await document.saveNow()
+        XCTAssertFalse(isSaved)
+        XCTAssertEqual(document.notice?.text, "Safe in the app. The file can’t be written at the moment.")
+        XCTAssertEqual(desk.memory?.spares().map(\.words), [Data("Nowhere to go for this text".utf8)])
+        // Closing doesn't wait for the file: the words are on the disk.
+        document.type(", yet")
+        let isSafe = await document.asksToClose()
+        XCTAssertTrue(isSafe)
+        document.close()
+        XCTAssertEqual(desk.memory?.spares().map(\.words), [Data("Nowhere to go for this text, yet".utf8)])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: place.path)
+        await desk.bringBackSpares()
+        XCTAssertEqual(files().compactMap { text(place.appending(path: $0)) }, ["Nowhere to go for this text, yet"])
+        XCTAssertEqual(desk.memory?.spares().count, 0)
+        for document in NSDocumentController.shared.documents { document.close() }
+    }
+
+    func testOnlyWordsThatNothingTakesKeepTheWindowOpen() async throws {
+        let document = try WriterDocument.forTests(desk: desk)
+        document.type("Nowhere at all")
+        let folders = [place, desk.folder.appending(path: "Spare")]
+        try FileManager.default.createDirectory(at: folders[1], withIntermediateDirectories: true)
+        for folder in folders { try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path) }
+        defer { for folder in folders { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) } }
         let isSafe = await document.asksToClose()
         XCTAssertFalse(isSafe)
-        XCTAssertEqual(document.notice?.isProblem, true)
-        XCTAssertEqual(document.sourceBytes, Data("Nowhere to go for this text".utf8))
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: place.path)
+        XCTAssertEqual(document.notice?.text, "Safe in memory. The file can’t be written at the moment.")
+        for folder in folders { try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
         document.notice?.perform?()
-        try await waitFor("the retry") { !document.needsSaving }
-        XCTAssertNil(document.notice.flatMap { $0.isProblem ? $0 : nil })
+        try await waitFor("the retry") { !document.needsSaving && document.notice?.isProblem != true }
+        XCTAssertEqual(desk.memory?.spares().count, 0)
+        document.close()
+    }
+
+    func testAPlaceThatNeverAnswersHoldsNobodyUp() async throws {
+        let document = try WriterDocument.forTests(desk: desk)
+        document.type("The drive is asleep")
+        let patience = WriterDocument.patience
+        WriterDocument.patience = 0.3
+        defer { WriterDocument.patience = patience }
+        document.setLifecycleBusy(true) // As if a move never came back.
+        let clock = ContinuousClock.now, isSafe = await document.asksToClose()
+        XCTAssertTrue(isSafe)
+        XCTAssertLessThan(.now - clock, .seconds(2))
+        XCTAssertEqual(desk.memory?.spares().map(\.words), [Data("The drive is asleep".utf8)])
+        // It wakes up: the file gets its words and the spare copy goes.
+        document.setLifecycleBusy(false)
+        try await waitFor("the late answer") { !document.needsSaving && self.desk.memory?.spares().isEmpty == true }
+        document.close()
+    }
+
+    func testAKeptCopyJoinsWhatAnotherAppWroteMeanwhile() async throws {
+        let document = try WriterDocument.forTests(desk: desk)
+        document.type("The first one. The second one. The third one.")
+        let isSaved = await document.saveNow()
+        XCTAssertTrue(isSaved)
+        let url = try XCTUnwrap(document.fileURL), number = try XCTUnwrap(document.sessionSnapshot).documentID.rawValue, saved = document.sourceBytes
+        document.keepVersion(.rest); await desk.settle(); document.close()
+        let isKept = await desk.keepSpare(.init(number: number, path: url.path, savedDigest: SourceSnapshot.sha256(saved)), words: Data("The first one here. The second one. The third one.".utf8))
+        XCTAssertTrue(isKept)
+        try "The first one. The second one. The third one there.".write(to: url, atomically: false, encoding: .utf8)
+        await desk.bringBackSpares()
+        XCTAssertEqual(text(url), "The first one here. The second one. The third one there.")
+        XCTAssertEqual(desk.memory?.spares().count, 0)
+        for document in NSDocumentController.shared.documents { document.close() }
+    }
+
+    func testTheHandsNeverWaitForAFile() async throws {
+        let document = try WriterDocument.forTests(desk: desk)
+        document.type("A name to come\n\n")
+        let isSaved = await document.saveNow()
+        XCTAssertTrue(isSaved)
+        document.setLifecycleBusy(true)
+        XCTAssertTrue(document.page.editor.isEditable)
+        for _ in 0..<200 { document.type("x") }
+        document.setLifecycleBusy(false)
+        XCTAssertTrue(document.sessionSnapshot?.string.hasSuffix(String(repeating: "x", count: 200)) == true)
+        document.close()
+    }
+
+    func testWritingBelowTheFirstLineDoesNotAskForTheNameAgain() async throws {
+        let document = try WriterDocument.forTests(desk: desk)
+        document.type("On bees\n\n")
+        let isSaved = await document.saveNow()
+        XCTAssertTrue(isSaved)
+        for _ in 0..<100 { document.type("b") }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(document.needsSaving, "no key writes the file")
+        document.close()
+    }
+
+    func testWordsFromAnotherAppWaitForAComposition() async throws {
+        let document = try WriterDocument.forTests(desk: desk)
+        document.type("One. Two.")
+        let isSaved = await document.saveNow()
+        XCTAssertTrue(isSaved)
+        let url = try XCTUnwrap(document.fileURL), editor = document.page.editor
+        editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        try "One here. Two.".write(to: url, atomically: false, encoding: .utf8)
+        let isTaken = await document.fileLifecycle.takeInNow()
+        XCTAssertFalse(isTaken)
+        XCTAssertTrue(editor.hasMarkedText())
+        editor.insertText("你", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await waitFor("both") { self.text(url) == "One here. Two.你" }
         document.close()
     }
 

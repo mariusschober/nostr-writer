@@ -73,6 +73,62 @@ final class WriterDesk: ObservableObject {
         set { write { try $0.keepQuickNote(newValue) } }
     }
 
+    // MARK: - Spare copies
+
+    /// True once the words lie on the disk.
+    func keepSpare(_ spare: WriterMemory.Spare, words: Data) async -> Bool {
+        guard let memory, !isClosed else { return false }
+        return await withCheckedContinuation { done in
+            writing.async { done.resume(returning: (try? memory.keep(spare, words: words)) != nil) }
+        }
+    }
+
+    func forgetSpare(_ number: UUID) async {
+        guard let memory, !isClosed else { return }
+        await withCheckedContinuation { done in writing.async { try? memory.forgetSpare(number); done.resume() } }
+    }
+
+    /// Words that couldn't reach their file the last time go there now, like
+    /// words from another app: both versions become one text.
+    func bringBackSpares() async {
+        for (spare, words) in memory?.spares() ?? [] {
+            let place = self.place(of: spare.number) ?? spare.path.map { URL(filePath: $0) }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+            guard let place, let theirs = try? Data(contentsOf: place), let document = await document(at: place), document.sessionSnapshot != nil else {
+                // No file any more: the words become a text of their own at home.
+                let name = spare.path.map { URL(filePath: $0).deletingPathExtension().lastPathComponent }
+                if let document = try? WriterDocument.open(words, number: spare.number, name: name, desk: self) {
+                    document.cameFromSpare(SourceSnapshot.sha256(words)); await document.saveNow()
+                }
+                continue
+            }
+            if theirs == words { await forgetSpare(spare.number); continue }
+            var text = words
+            if SourceSnapshot.sha256(theirs) != spare.savedDigest {
+                // Somebody else wrote into the file meanwhile. The last saved version tells whose words are new.
+                var base: Data?
+                for version in await versions.versions(of: spare.number).reversed() {
+                    if let old = await versions.text(of: version.id, in: spare.number), SourceSnapshot.sha256(old) == spare.savedDigest { base = old; break }
+                }
+                guard let base else {
+                    let name = place.deletingPathExtension().lastPathComponent
+                    if let other = try? WriterDocument.open(words, name: name, in: holds(place) ? place.deletingLastPathComponent() : nil, desk: self), await other.saveNow() { await forgetSpare(spare.number) }
+                    continue
+                }
+                let (a, b, c) = (String(decoding: base, as: UTF8.self), String(decoding: words, as: UTF8.self), String(decoding: theirs, as: UTF8.self))
+                text = Data(await Task.detached { TextMerge.merge(base: a, b, c).text }.value.utf8)
+            }
+            document.keepVersion(.elsewhere)
+            document.cameFromSpare(SourceSnapshot.sha256(words))
+            document.takeIn(text, named: "Words That Were Kept")
+            await document.saveNow()
+        }
+    }
+
+    private func document(at place: URL) async -> WriterDocument? {
+        if let open = NSDocumentController.shared.documents.compactMap({ $0 as? WriterDocument }).first(where: { $0.fileURL?.standardizedFileURL == place.standardizedFileURL }) { return open }
+        return try? await NSDocumentController.shared.openDocument(withContentsOf: place, display: true).0 as? WriterDocument
+    }
+
     /// Returns once everything is on the disk.
     func settle() async {
         await versionsOnTheirWay?.value

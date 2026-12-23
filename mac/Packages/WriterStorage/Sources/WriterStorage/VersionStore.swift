@@ -48,6 +48,8 @@ public actor VersionStore {
     private let key: SymmetricKey
     /// The newest version of each text that is being written.
     private var newest: [UUID: Newest] = [:]
+    /// Which entries don't open, for the texts that were looked through.
+    private var unreadable: [UUID: Set<TextVersion.ID>] = [:]
     private var isClosed = false
 
     private struct Newest { var id: Int64, text: Data, reason: TextVersion.Reason, sinceWhole: Int }
@@ -138,11 +140,16 @@ public actor VersionStore {
     @discardableResult
     public func keep(_ text: Data, of number: UUID, reason: TextVersion.Reason, at now: Double = Date().timeIntervalSince1970) throws -> TextVersion? {
         try ensureOpen()
-        let last = try newest(of: number)
+        // An entry that doesn't open costs only itself: the next one is whole.
+        let last: Newest?
+        do { last = try newest(of: number) } catch StorageError.tamperDetected { last = nil }
         if let last, last.text == text, last.reason == reason || ![.published, .elsewhere].contains(reason) { return nil }
-        let entry: Entry
-        if let last, last.sinceWhole < Self.wholeEvery - 1 { entry = Entry(text, after: last.text) } else { entry = Entry(text, after: nil) }
-        let id = try database.withTransaction { try insert(entry, of: number, reason: reason, madeAt: now, size: text.count) }
+        let (id, entry) = try database.withTransaction {
+            // Told by the one before only if that is still the newest on the disk.
+            let isNext = try last.map { try newestID(of: number) == $0.id && $0.sinceWhole < Self.wholeEvery - 1 } ?? false
+            let entry = Entry(text, after: isNext ? last?.text : nil)
+            return (try insert(entry, of: number, reason: reason, madeAt: now, size: text.count), entry)
+        }
         newest[number] = Newest(id: id, text: text, reason: reason, sinceWhole: entry.isWhole ? 0 : (last?.sinceWhole ?? 0) + 1)
         return TextVersion(id: id, madeAt: now, reason: reason, size: text.count)
     }
@@ -152,13 +159,24 @@ public actor VersionStore {
 
     // MARK: - Looking back
 
-    /// From the oldest to the newest.
+    /// The versions that can be read, from the oldest to the newest.
     public func versions(of number: UUID) throws -> [TextVersion] {
+        let all = try entries(of: number)
+        if unreadable[number] == nil {
+            var readable: Set<TextVersion.ID> = []
+            try read(number, upTo: nil) { version, _ in readable.insert(version.id) }
+            unreadable[number] = Set(all.map(\.id)).subtracting(readable)
+        }
+        return all.filter { unreadable[number]?.contains($0.id) != true }
+    }
+
+    private func entries(of number: UUID) throws -> [TextVersion] {
         try ensureOpen()
         let select = try database.prepare("SELECT id, made_at, reason, size FROM versions WHERE text_id = ? ORDER BY id")
         try select.bindText(1, number.uuidString)
         var found: [TextVersion] = []
-        while try select.step() { found.append(try Self.version(select)) }
+        // A reason of a later build doesn't hide the others.
+        while try select.step() { if let version = try? Self.version(select) { found.append(version) } }
         return found
     }
 
@@ -171,7 +189,9 @@ public actor VersionStore {
     /// Goes through all versions of a text once, from the oldest to the newest.
     public func forEachText(of number: UUID, _ body: @Sendable (TextVersion, Data) -> Void) throws { try read(number, upTo: nil) { body($0, $1) } }
 
-    public func lastText(of number: UUID) throws -> Data? { try newest(of: number)?.text }
+    public func lastText(of number: UUID) throws -> Data? {
+        do { return try newest(of: number)?.text } catch StorageError.tamperDetected { return try versions(of: number).last.flatMap { try text(of: $0.id, in: number) } }
+    }
 
     public func texts() throws -> [UUID] {
         try ensureOpen()
@@ -205,33 +225,36 @@ public actor VersionStore {
     public func thin(now: Double = Date().timeIntervalSince1970, calendar: Calendar = .current) throws -> Int {
         var gone = 0
         for number in try texts() {
-            let all = try versions(of: number), staying = Self.staying(all, now: now, calendar: calendar)
+            let all = try entries(of: number), staying = Self.staying(all, now: now, calendar: calendar)
             guard staying.count < all.count else { continue }
+            // What can't be read stays, and nothing is told by it.
+            let closed = Set(all.map(\.id)).subtracting(try versions(of: number).map(\.id))
             try database.withTransaction {
-                var before: Data?, sinceWhole = 0, mustRewrite = false
+                var before: (id: Int64, text: Data)?, sinceWhole = 0, mustRewrite = false
                 try read(number, upTo: nil) { version, text in
                     let remove = try self.database.prepare("DELETE FROM versions WHERE id = ?")
                     try remove.bindInt64(1, version.id)
                     guard staying.contains(version.id) else { _ = try remove.step(); gone += 1; mustRewrite = true; return }
                     // What follows a version that went has to be told anew.
                     if mustRewrite {
-                        let entry = Entry(text, after: sinceWhole < Self.wholeEvery - 1 ? before : nil)
+                        let isNext = before.map { last in !closed.contains { last.id < $0 && $0 < version.id } } ?? false
+                        let entry = Entry(text, after: isNext && sinceWhole < Self.wholeEvery - 1 ? before?.text : nil)
                         _ = try remove.step()
                         _ = try self.insert(entry, of: number, reason: version.reason, madeAt: version.madeAt, size: version.size, id: version.id)
                         sinceWhole = entry.isWhole ? 0 : sinceWhole + 1
                         mustRewrite = false
                     } else { sinceWhole += 1 }
-                    before = text
+                    before = (version.id, text)
                 }
             }
-            newest[number] = nil
+            newest[number] = nil; unreadable[number] = nil
         }
         return gone
     }
 
     public func forget(_ number: UUID) throws {
         try ensureOpen()
-        newest[number] = nil
+        newest[number] = nil; unreadable[number] = nil
         try database.withTransaction {
             let remove = try database.prepare("DELETE FROM versions WHERE text_id = ?")
             try remove.bindText(1, number.uuidString)
@@ -241,7 +264,7 @@ public actor VersionStore {
 
     public func forgetAll() throws {
         try ensureOpen()
-        newest = [:]
+        newest = [:]; unreadable = [:]
         try database.withTransaction { try database.execute("DELETE FROM versions") }
         try database.execute("VACUUM")
     }
@@ -314,7 +337,9 @@ public actor VersionStore {
     }
 
     /// Rebuilds the texts one after the other, beginning at the last whole one
-    /// that is needed. `body` may change the rows it has been given.
+    /// that is needed. What doesn't open is left out, with everything that is
+    /// told by it, up to the next whole one. `body` may change the rows it has
+    /// been given.
     private func read(_ number: UUID, upTo version: TextVersion.ID?, _ body: (TextVersion, Data) throws -> Void) throws {
         try ensureOpen()
         var start: Int64 = 0
@@ -327,25 +352,38 @@ public actor VersionStore {
         try numbers.bindText(1, number.uuidString); try numbers.bindInt64(2, start); try numbers.bindInt64(3, version ?? .max)
         var ids: [Int64] = []
         while try numbers.step() { ids.append(numbers.columnInt64(0)) }
-        var before = Data()
+        var before: Data? = Data()
         for id in ids {
-            let text: Data, found: TextVersion
-            do {
-                let row = try database.prepare("SELECT id, made_at, reason, size, is_whole, head, tail, nonce, sealed FROM versions WHERE id = ?")
-                try row.bindInt64(1, id)
-                guard try row.step() else { continue }
-                found = try Self.version(row)
-                let isWhole = row.columnInt64(4) == 1, head = Int(row.columnInt64(5)), tail = Int(row.columnInt64(6))
-                let content = try RecoveryCipher.open(try row.requiredBlob(8), key: key, nonce: try row.requiredBlob(7),
-                                                      aad: Self.aad(number, found.reason, found.madeAt, found.size, isWhole, head, tail))
-                guard content.count >= 32, isWhole || head >= 0 && tail >= 0 && head + tail <= before.count else { throw StorageError.tamperDetected("A version doesn't fit the one before.") }
-                let middle = content.dropFirst(32)
-                text = isWhole ? Data(middle) : Data(before.prefix(head)) + middle + before.suffix(tail)
-                guard SourceSnapshot.sha256(text) == content.prefix(32) else { throw StorageError.tamperDetected("A version doesn't fit the one before.") }
-            }
+            guard let (found, text) = try content(of: id, in: number, after: before) else { before = nil; continue }
             before = text
             try body(found, text)
         }
+    }
+
+    /// Nil if the entry is damaged or was told by one that is.
+    private func content(of id: Int64, in number: UUID, after before: Data?) throws -> (TextVersion, Data)? {
+        do {
+            let row = try database.prepare("SELECT id, made_at, reason, size, is_whole, head, tail, nonce, sealed FROM versions WHERE id = ?")
+            try row.bindInt64(1, id)
+            guard try row.step() else { return nil }
+            let found = try Self.version(row), isWhole = row.columnInt64(4) == 1, head = Int(row.columnInt64(5)), tail = Int(row.columnInt64(6))
+            guard isWhole || before != nil else { return nil }
+            let before = before ?? Data()
+            let content = try RecoveryCipher.open(try row.requiredBlob(8), key: key, nonce: try row.requiredBlob(7),
+                                                  aad: Self.aad(number, found.reason, found.madeAt, found.size, isWhole, head, tail))
+            guard content.count >= 32, isWhole || head >= 0 && tail >= 0 && head + tail <= before.count else { return nil }
+            let middle = content.dropFirst(32), text = isWhole ? Data(middle) : Data(before.prefix(head)) + middle + before.suffix(tail)
+            return SourceSnapshot.sha256(text) == content.prefix(32) ? (found, text) : nil
+        } catch let error as StorageError {
+            // A locked or full disk says nothing about the entry.
+            switch error { case .tamperDetected, .corruptDatabase: return nil; default: throw error }
+        }
+    }
+
+    private func newestID(of number: UUID) throws -> Int64 {
+        let select = try database.prepare("SELECT COALESCE(MAX(id), 0) FROM versions WHERE text_id = ?")
+        try select.bindText(1, number.uuidString)
+        return try select.step() ? select.columnInt64(0) : 0
     }
 
     private func newest(of number: UUID) throws -> Newest? {
@@ -356,6 +394,7 @@ public actor VersionStore {
         let id = select.columnInt64(0), since = Int(select.columnInt64(1))
         var found: Newest?
         try read(number, upTo: id) { version, text in if version.id == id { found = Newest(id: id, text: text, reason: version.reason, sinceWhole: since) } }
+        guard let found else { throw StorageError.tamperDetected("The newest version doesn't open.") }
         newest[number] = found
         return found
     }
