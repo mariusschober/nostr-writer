@@ -1,0 +1,83 @@
+import AppKit
+import CryptoKit
+import ImageIO
+import UniformTypeIdentifiers
+import WriterFoundation
+import WriterStorage
+import XCTest
+
+struct SyntheticNativeRecoveryKey: RecoveryKeyProviding {
+    func loadRecoveryKey() async throws -> SymmetricKey { SymmetricKey(data: Data(repeating: 0x37, count: 32)) }
+}
+
+enum TestPicture {
+    static func png() throws -> Data {
+        let pixels = try XCTUnwrap(CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let bytes = NSMutableData()
+        let encoder = try XCTUnwrap(CGImageDestinationCreateWithData(bytes, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(encoder, try XCTUnwrap(pixels.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(encoder))
+        return bytes as Data
+    }
+}
+
+@MainActor
+extension WriterDocument {
+    /// A document with a page, on a desk of its own.
+    static func forTests(_ text: String = "", at url: URL? = nil, desk: WriterDesk) throws -> WriterDocument {
+        let document = WriterDocument()
+        document.desk = desk; document.fileType = markdown
+        if let url { document.fileURL = url }
+        try document.read(from: Data(text.utf8), ofType: markdown)
+        document.makeWindowControllers()
+        return document
+    }
+
+    static func opening(_ url: URL, desk: WriterDesk) throws -> WriterDocument {
+        let document = try WriterDocument(contentsOf: url, ofType: markdown)
+        document.desk = desk
+        document.makeWindowControllers()
+        return document
+    }
+
+    var page: WriterWindowController { windowControllers.first as! WriterWindowController }
+
+    /// Types as hands do, where the caret is.
+    func type(_ text: String) {
+        page.editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+    }
+
+    /// Replaces everything on the page.
+    func write(_ text: String) throws {
+        page.editor.insertText(text, replacementRange: NSRange(location: 0, length: page.editor.string.utf16.count))
+        XCTAssertEqual(sourceBytes, Data(text.utf8))
+    }
+
+    /// Asks to close as the red button does.
+    func asksToClose() async -> Bool {
+        let probe = CloseProbe()
+        return await withCheckedContinuation { answer in
+            probe.answer = answer
+            canClose(withDelegate: probe, shouldClose: #selector(CloseProbe.document(_:shouldClose:contextInfo:)), contextInfo: nil)
+        }
+    }
+}
+
+@MainActor
+final class CloseProbe: NSObject {
+    var answer: CheckedContinuation<Bool, Never>?
+    @objc func document(_ document: NSDocument, shouldClose: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        answer?.resume(returning: shouldClose); answer = nil
+        _ = self
+    }
+}
+
+@MainActor
+func waitFor(_ what: String, seconds: Double = 5, file: StaticString = #filePath, line: UInt = #line, _ isTrue: () async -> Bool) async throws {
+    for _ in 0..<Int(seconds * 50) {
+        if await isTrue() { return }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    XCTFail("Still waiting: \(what)", file: file, line: line)
+}

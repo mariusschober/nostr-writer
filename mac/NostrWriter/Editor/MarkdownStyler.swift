@@ -9,6 +9,8 @@ enum WriterColor {
     static let caret = dynamic(light: (0.878, 0.337, 0.212), dark: (1.0, 0.576, 0.361))
     /// Markdown's own signs: readable, but behind the words.
     static let sign = dynamic(light: (0.443, 0.424, 0.475), dark: (0.608, 0.592, 0.627))
+    /// Behind words that came from elsewhere and wait to be read.
+    static let mark = dynamic(light: (0.925, 0.906, 0.973), dark: (0.165, 0.137, 0.259))
     static let link = dynamic(light: (0.353, 0.239, 0.702), dark: (0.722, 0.647, 0.996))
     /// Captions and counts. The system's secondary grey is too faint for small
     /// type on paper; this stays above 6 to 1 in both appearances.

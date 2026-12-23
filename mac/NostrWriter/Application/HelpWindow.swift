@@ -55,14 +55,14 @@ enum HelpTopic: String, CaseIterable, Identifiable {
             "Nostr Writer never writes for you. What you read here are your own words.",
         ]
         case .files: [
-            "A document is an ordinary file where you saved it: on this Mac, in iCloud Drive, in Google Drive or on a disk. Nostr Writer has no copy in a cloud of its own.",
-            "**⌘S** saves. Nostr Writer doesn't save over your file without being asked.",
-            "If another app or another Mac changes the file while you have unsaved changes, you are asked and both versions are kept. Whether iCloud or Google Drive has finished uploading is up to them; the Finder shows it.",
+            "A text is an ordinary file. It gets its name from your first line and lies in the folder you chose, or in the app's own folder until you choose one.",
+            "It saves itself while you write. There is nothing to do before you close or quit. **⌘S** saves at once and keeps a version.",
+            "If another app or another Mac changes the file, the changes appear in your open text and are marked for a while. **⌘Z** takes them back. Whether iCloud or Google Drive has finished uploading is up to them; the Finder shows it.",
         ]
         case .recovery: [
-            "While you write, an encrypted copy is kept on this Mac, usually within a second. After a crash or a power cut, look under **Recovered drafts** in the sidebar.",
-            "Recovery is for accidents. Save your documents and back up your Mac as you would for any other file.",
-            "The key to these copies is in your Mac's Keychain and can't be used on another Mac.",
+            "After a crash or a power cut, the app opens where you were. At most your last ten seconds are missing.",
+            "Earlier versions of each text are kept on this Mac, encrypted. **File › Revert to the Version Before Today** brings back how a text was when the day began, and **⌘Z** undoes that. Back up your Mac as you would for any other file.",
+            "The key to earlier versions is in your Mac's Keychain. Your texts never need it.",
         ]
         case .focus: [
             "**Focus › Time to Write…** starts a session. *Gentle* hides everything but your text, and Escape brings it back. *Locked* holds you to one text until you have written for a time or added a number of words.",
@@ -107,10 +107,10 @@ enum HelpTopic: String, CaseIterable, Identifiable {
         ]
         case .quickPost: [
             "**⇧⌘N** opens a small window for a short note. **⌘Return** posts it. In **Settings › Nostr** you can choose a shortcut that works in every app.",
-            "If you don't post it, the text is still there next time.",
+            "If you don't post it, the text is still there next time. It is kept as a plain file on this Mac.",
         ]
         case .moving: [
-            "To move to another Mac, copy your documents, install Nostr Writer and enter your Nostr key. Recovery copies and writing history stay behind, because their key never leaves this Mac. Export a private history first if you want to keep it.",
+            "To move to another Mac, copy your documents, install Nostr Writer and enter your Nostr key. Earlier versions and writing history stay behind, because their key never leaves this Mac. Export a private history first if you want to keep it.",
             "**Settings › Privacy › Erase Private Data…** deletes everything the app keeps for itself, and your Nostr keys if you ask for it. Do this before you remove the app; moving the app to the Trash leaves this data where it is.",
             "Neither touches your documents or what you published.",
         ]

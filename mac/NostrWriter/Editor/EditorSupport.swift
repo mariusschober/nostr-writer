@@ -55,7 +55,7 @@ enum EditorPresentation {
         }
     }
 
-    private static func sentenceRange(in text: NSString, around selection: NSRange) -> NSRange {
+    static func sentenceRange(in text: NSString, around selection: NSRange) -> NSRange {
         let location = min(selection.location, max(0, text.length - 1))
         var start = location
         while start > 0 {

@@ -7,7 +7,7 @@ final class PrivateDataTests: XCTestCase {
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appending(path: "private-data-\(UUID())")
         try FileManager.default.createDirectory(at: folder.appending(path: "Nostr"), withIntermediateDirectories: true)
-        for name in ["bootstrap.json", "recovery.sqlite", "history.sqlite", "Nostr/identities.json"] {
+        for name in ["bootstrap.json", "recovery.sqlite", "library.json", "Quick note.md", "Nostr/identities.json"] {
             try Data("synthetic".utf8).write(to: folder.appending(path: name))
         }
     }
@@ -16,13 +16,13 @@ final class PrivateDataTests: XCTestCase {
 
     func testErasingKeepsNostrUnlessAsked() throws {
         var deleted: [String] = []
-        let data = PrivateData(folder: folder, recoveryService: "recovery", nostrService: "nostr", deleteKeys: { deleted.append($0) })
+        let data = PrivateData(folder: folder, recoveryService: "recovery", versionsService: "versions", nostrService: "nostr", deleteKeys: { deleted.append($0) })
         try data.erase(includingNostr: false)
-        XCTAssertEqual(deleted, ["recovery"])
+        XCTAssertEqual(deleted, ["recovery", "versions"])
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["Nostr"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "Nostr/identities.json").path))
         try data.erase(includingNostr: true)
-        XCTAssertEqual(deleted, ["recovery", "recovery", "nostr"])
+        XCTAssertEqual(deleted, ["recovery", "versions", "recovery", "versions", "nostr"])
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
         try data.erase(includingNostr: true)
     }

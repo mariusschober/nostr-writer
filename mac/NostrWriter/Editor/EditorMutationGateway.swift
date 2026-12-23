@@ -89,6 +89,16 @@ final class EditorMutationGateway {
         body()
     }
 
+    /// Runs `body`, which puts another version of the text on the page in small
+    /// changes, and commits them as one. No policy stands in its way: these are
+    /// the author's own words from elsewhere.
+    func takeIn(_ body: () -> Void) {
+        isReconciling = true
+        body()
+        isReconciling = false
+        commitWholeDocument(origin: .externalReload)
+    }
+
     /// Records the observed cause before a text change.
     @discardableResult
     func shouldChange(in range: NSRange, replacement: String?) -> Bool {
@@ -195,8 +205,10 @@ final class EditorMutationGateway {
         guard let range = try? ByteRange(lowerBound: 0, upperBound: snapshot.byteCount) else { return }
         let origin = cause ?? .unknown
         do {
-            let command = EditCommand(id: UUID(), expectedRevision: snapshot.revision, range: range,
-                                      replacement: live, origin: origin, undoGroup: UUID())
+            // From elsewhere usually comes one sentence and not a whole book.
+            let (part, words) = origin == .externalReload ? Self.difference(snapshot, live) ?? (range, live) : (range, live)
+            let command = EditCommand(id: UUID(), expectedRevision: snapshot.revision, range: part,
+                                      replacement: words, origin: origin, undoGroup: UUID())
             try document.applyObserved(command, capture: capture(for: origin))
         } catch {
             // The live editor no longer matches the session; reload the exact
@@ -206,6 +218,19 @@ final class EditorMutationGateway {
             isReconciling = false
             document.refreshWindows()
         }
+    }
+
+    /// What lies between the common beginning and the common end.
+    private static func difference(_ source: SourceSnapshot, _ live: Data) -> (ByteRange, Data)? {
+        let old = [UInt8](source.utf8), new = [UInt8](live), shorter = min(old.count, new.count)
+        func isInside(_ bytes: [UInt8], _ at: Int) -> Bool { at < bytes.count && bytes[at] & 0xC0 == 0x80 }
+        var head = 0, tail = 0
+        while head < shorter, old[head] == new[head] { head += 1 }
+        while head > 0, isInside(old, head) || isInside(new, head) { head -= 1 }
+        while tail < shorter - head, old[old.count - 1 - tail] == new[new.count - 1 - tail] { tail += 1 }
+        while tail > 0, isInside(old, old.count - tail) || isInside(new, new.count - tail) { tail -= 1 }
+        guard let range = try? ByteRange(lowerBound: head, upperBound: old.count - tail), (try? source.nativeRange(for: range)) != nil else { return nil }
+        return (range, Data(new[head..<new.count - tail]))
     }
 
     /// An explained cause is descriptive; anything else is an honest gap.

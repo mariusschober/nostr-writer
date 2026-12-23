@@ -18,6 +18,7 @@ final class WriterDocumentController: NSDocumentController {
 
     override func openDocument(withContentsOf url: URL, display displayDocument: Bool, completionHandler: @escaping (NSDocument?, Bool, (any Error)?) -> Void) {
         guard focus?.permits(.openDocument) ?? true else { completionHandler(nil, false, CocoaError(.userCancelled)); return }
+        (NSApp.delegate as? AppDelegate)?.wasAskedForAFile = true
         super.openDocument(withContentsOf: url, display: displayDocument, completionHandler: completionHandler)
     }
 

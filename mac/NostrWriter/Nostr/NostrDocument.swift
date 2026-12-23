@@ -52,12 +52,12 @@ extension WriterDocument {
 
     func refreshNostr() {
         guard let nostr, nostr.isInUse, let id = sessionSnapshot?.documentID.rawValue else { return }
-        let location = nostrLocation, title = articleTitle, digest = sessionSnapshot?.digestHex ?? ""
+        let location = nostrLocation, digest = sessionSnapshot?.digestHex ?? ""
         Task { [weak self] in
             guard let services = try? await nostr.services() else { return }
             var status = NostrDocumentStatus()
             if let identity = nostr.active {
-                status.article = await services.publisher.article(documentID: id, location: location, title: title, digest: digest, identityID: identity.id)
+                status.article = await services.publisher.article(documentID: id, location: location, digest: digest, identityID: identity.id)
                 if await services.drafts.isEnabled(documentID: id, location: location, identityID: identity.id) {
                     status.draftIdentity = identity.id
                     status.draft = await services.drafts.state(documentID: id, identityID: identity.id)
@@ -85,7 +85,7 @@ extension WriterDocument {
 
     // MARK: Encrypted drafts
 
-    /// The text is in local recovery first; this only queues another copy.
+    /// The text is in its file first; this only queues another copy.
     func sendEncryptedDraftIfEnabled(_ source: SourceSnapshot) {
         guard let identityID = nostrStatus.draftIdentity, let nostr else { return }
         let metadata = nostrStatus.article?.metadata
@@ -192,18 +192,10 @@ extension WriterDocument {
         }
     }
 
-    /// Opens a draft from relays as a new, unsaved document.
+    /// Opens a draft from relays as a text of its own.
     @discardableResult
     static func open(_ draft: RemoteDraft) throws -> WriterDocument {
-        let source = try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: Data(draft.content.utf8))
-        let document = WriterDocument()
-        document.fileType = "net.daringfireball.markdown"
-        document.recoveryLibrary = (NSApp.delegate as? AppDelegate)?.recoveryLibrary
-        try document.restoreRecoveredSource(source, title: draft.metadata.title.isEmpty ? "Untitled" : draft.metadata.title)
-        NSDocumentController.shared.addDocument(document)
-        NSFileCoordinator.addFilePresenter(document)
-        document.makeWindowControllers(); document.showWindows()
-        return document
+        try open(Data(draft.content.utf8), name: draft.metadata.title.isEmpty ? nil : draft.metadata.title)
     }
 }
 

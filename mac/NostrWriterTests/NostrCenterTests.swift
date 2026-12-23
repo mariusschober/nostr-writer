@@ -59,7 +59,7 @@ final class NostrCenterTests: XCTestCase {
         await model.load(); model.publishesDirectly = true; model.publish()
         _ = try await delivered(model, center)
         let active = try XCTUnwrap(center.active)
-        let found = try await center.services().publisher.article(documentID: source.documentID.rawValue, location: nil, title: "T", digest: "", identityID: active.id)
+        let found = try await center.services().publisher.article(documentID: source.documentID.rawValue, location: nil, digest: "", identityID: active.id)
         let record = try XCTUnwrap(found)
         try await center.save(RelaySettings(publicRelays: ["wss://accepts.example"]))
         let direct = PublishModel(center: center, source: source, location: nil, suggestedTitle: "T")
@@ -110,7 +110,7 @@ final class NostrCenterTests: XCTestCase {
 
     func testQuickPostKeepsItsTextUntilTheOutboxHoldsIt() async throws {
         let center = center()
-        let model = QuickPostModel(center: center, recovery: RecoveryLibrary())
+        let model = QuickPostModel(center: center, desk: .forTests())
         model.text = "A synthetic note."
         let early = await model.post()
         XCTAssertFalse(early)

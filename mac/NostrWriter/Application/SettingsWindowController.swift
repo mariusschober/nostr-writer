@@ -88,9 +88,24 @@ private struct SettingsView: View {
 
 private struct PrivacySettings: View {
     @AppStorage("recordingChoice") private var recording = RecordingChoice.off.rawValue
+    @AppStorage("keepsVersions") private var keepsVersions = true
+    @State private var size: Int?
+    @State private var note: String?
+    @State private var isEmptying = false
 
     var body: some View {
         Form {
+            Section("Earlier versions") {
+                Toggle("Keep earlier versions of my texts", isOn: $keepsVersions)
+                LabeledContent {
+                    Button("Empty…") { isEmptying = true }.disabled(size ?? 0 == 0)
+                        .confirmationDialog("Delete all earlier versions?", isPresented: $isEmptying) {
+                            Button("Delete All Versions", role: .destructive) { Task { await WriterDesk.current.versions.empty(); await look() } }
+                        } message: { Text("Your texts stay as they are. The versions can’t be brought back.") }
+                } label: { Text(size.map { "\(Int64($0).formatted(.byteCount(style: .file))) on this Mac, encrypted" } ?? " ").foregroundStyle(.quiet) }
+                if let note { Text(note).font(.callout).foregroundStyle(.quiet) }
+            }
+            .task { await look() }
             Section("Writing history") {
                 Toggle("Store writing history on this Mac", isOn: Binding(
                     get: { recording == RecordingChoice.requested.rawValue },
@@ -111,11 +126,21 @@ private struct PrivacySettings: View {
                 LabeledContent {
                     Button("Erase Private Data…") { PrivateDataEraser.shared.ask() }.accessibilityIdentifier("erase-private-data")
                 } label: {
-                    Text("Recovery copies, writing history, the library list and settings. Your documents stay where they are.")
+                    Text("Earlier versions, writing history, the list of your texts and settings. Your texts stay where they are.")
                         .font(.callout).foregroundStyle(.quiet)
                 }
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func look() async {
+        let versions = WriterDesk.current.versions
+        size = await versions.size()
+        if let place = await versions.putAside {
+            note = "The key to older versions is gone from your Keychain. They lie in “\(place.lastPathComponent)”, and new ones are kept again. Your texts open as always. Only earlier versions need the key."
+        } else if let problem = await versions.problem {
+            note = "Earlier versions can’t be kept right now: \(problem) Your texts open as always. Only earlier versions need the key."
+        } else { note = nil }
     }
 }

@@ -34,9 +34,9 @@ extension WriterDocument {
     }
 
     func privateHistory() async throws -> PrivateHistoryExport? {
-        guard let library = recoveryLibrary, let source = sessionSnapshot else { return nil }
+        guard let source = sessionSnapshot else { return nil }
         await flushHistoryNow()
-        let journal = try await library.historyJournal()
+        let journal = try await desk.history.journal()
         let records = try await journal.records(documentID: source.documentID).map(\.record)
         guard !records.isEmpty else { return nil }
         return PrivateHistoryExport(title: exportName, source: source, records: records,

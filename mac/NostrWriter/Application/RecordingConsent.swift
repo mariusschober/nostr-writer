@@ -36,7 +36,6 @@ final class RecordingConsent {
 
     let defaults: UserDefaults
     init(defaults: UserDefaults? = nil) { self.defaults = defaults ?? ApplicationEnvironment.defaults }
-    var hasChosen: Bool { defaults.string(forKey: "recordingChoice") != nil }
     var choice: RecordingChoice {
         RecordingChoice(rawValue: defaults.string(forKey: "recordingChoice") ?? "") ?? .off
     }

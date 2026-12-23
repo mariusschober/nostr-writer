@@ -25,26 +25,18 @@ final class ExportAppTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private func document(_ text: String, library: RecoveryLibrary) async throws -> WriterDocument {
-        let document = WriterDocument()
-        document.recoveryLibrary = library
-        document.fileType = "net.daringfireball.markdown"
-        document.makeWindowControllers()
+    private func document(_ text: String, desk: WriterDesk) async throws -> WriterDocument {
+        let document = try WriterDocument.forTests(desk: desk)
         let snapshot = try XCTUnwrap(document.sessionSnapshot)
         try document.applyObserved(EditCommand(id: UUID(), expectedRevision: snapshot.revision, range: try ByteRange(lowerBound: 0, upperBound: 0),
             replacement: Data(text.utf8), origin: .pasteExternal, undoGroup: UUID()), capture: .observed)
-        await document.awaitRecoveryAttachment()
         return document
-    }
-
-    private func library() throws -> RecoveryLibrary {
-        RecoveryLibrary(store: try DocumentStore(configuration: .init(databaseURL: root.appending(path: "recovery.sqlite")), keyProvider: SyntheticNativeRecoveryKey()))
     }
 
     func testPreviewFollowsTheTextAndRemembersItsSettings() async throws {
         _ = NSApplication.shared
-        let library = try library()
-        let document = try await document("# First\n\nSome text.", library: library)
+        let desk = WriterDesk.forTests(root.appending(path: "desk"))
+        let document = try await document("# First\n\nSome text.", desk: desk)
         let before = document.sourceBytes
         let model = ExportPreviewModel(document: document)
         model.start()
@@ -69,16 +61,16 @@ final class ExportAppTests: XCTestCase {
         XCTAssertEqual(model.pages?.page(at: 0)?.bounds(for: .mediaBox).width, 612)
         XCTAssertEqual(document.sourceBytes, written, "Settings never touch the text")
 
-        let id = try XCTUnwrap(document.sessionSnapshot?.documentID)
-        var saved: ExportJob.Options?
-        for _ in 0..<100 where saved?.paper != .letter { try await Task.sleep(for: .milliseconds(20)); saved = try await library.exportOptions(id) }
+        _ = await document.saveNow()
+        let id = try XCTUnwrap(document.sessionSnapshot?.documentID.rawValue)
+        let saved = try JSONDecoder().decode(ExportJob.Options.self, from: XCTUnwrap(desk.note(id).exportOptions))
         XCTAssertEqual(saved, model.options)
         document.close()
     }
 
     func testCancelledPreviewLeavesNothingBehind() async throws {
         _ = NSApplication.shared
-        let document = try await document(String(repeating: "Many words in a long text. ", count: 20_000), library: try library())
+        let document = try await document(String(repeating: "Many words in a long text. ", count: 20_000), desk: .forTests(root.appending(path: "desk")))
         let model = ExportPreviewModel(document: document)
         model.start()
         while !model.isRendering { await Task.yield() }

@@ -3,17 +3,20 @@ import WriterFoundation
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
-    let recoveryLibrary = RecoveryLibrary()
-    lazy var libraryModel = WriterLibraryModel(recovery: recoveryLibrary)
+    let desk = WriterDesk.current
+    lazy var libraryModel = WriterLibraryModel(desk: desk)
     let nostr = NostrCenter()
     lazy var focus = FocusCenter()
-    lazy var quickPost = QuickPostController(center: nostr, recovery: recoveryLibrary)
+    lazy var quickPost = QuickPostController(center: nostr, desk: desk)
     private var outbox: OutboxWindowController?
     private var remoteDrafts: NSWindowController?
     private var settings: SettingsWindowController?
     private var help: HelpWindowController?
     private var textImporter: TextImportController?
     private var terminating = false
+    private var hasLaunched = false
+    /// The app was started to open something, so what was open last stays closed.
+    var wasAskedForAFile = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         #if DEBUG
@@ -27,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(workspaceWillSleep(_:)), name: NSWorkspace.willSleepNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(workspaceWillSleep(_:)), name: NSWorkspace.willPowerOffNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(workspaceDidWake(_:)), name: NSWorkspace.didWakeNotification, object: nil)
         #if DEBUG
         if ApplicationEnvironment.testSuite != nil {
@@ -44,10 +48,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         nostr.resumeAtLaunch()
         quickPost.start()
         NSApp.activate(ignoringOtherApps: true)
-        if NSDocumentController.shared.documents.isEmpty {
-            NSDocumentController.shared.newDocument(nil)
-        }
+        comeBack()
         focus.recoverAtLaunch()
+        Task { await OldStore.bringOver(to: desk) }
+    }
+
+    /// Opens what was open, where it was. Asked for one file, the app opens only that.
+    private func comeBack() {
+        let endedBadly = desk.memory?.begin() ?? false, session = desk.lastSession
+        hasLaunched = true
+        guard !wasAskedForAFile, NSDocumentController.shared.documents.isEmpty else { return }
+        let places = session.windows.compactMap { window in desk.open(window).map { (window, $0.url, $0.lease) } }
+        guard !places.isEmpty else { NSDocumentController.shared.newDocument(nil); return }
+        Task {
+            for (window, url, lease) in places {
+                guard let (document, _) = try? await NSDocumentController.shared.openDocument(withContentsOf: url, display: true), let document = document as? WriterDocument else { continue }
+                if let lease { document.retainSelectedScope(lease) }
+                let frame = NSRect(x: window.frame.x, y: window.frame.y, width: window.frame.width, height: window.frame.height)
+                if NSScreen.screens.contains(where: { $0.visibleFrame.intersection(frame).width > 200 }) { document.windowControllers.first?.window?.setFrame(frame, display: true) }
+            }
+            let open = NSDocumentController.shared.documents.compactMap { $0 as? WriterDocument }
+            guard let front = open.first(where: { $0.fileURL?.standardizedFileURL == places.last?.1.standardizedFileURL }) ?? open.last else {
+                NSDocumentController.shared.newDocument(nil); return
+            }
+            front.showWindows()
+            if endedBadly, let savedAt = session.savedAt { front.notice = PageNotice(text: Self.afterABadEnd(savedAt: Date(timeIntervalSince1970: savedAt))) }
+        }
+    }
+
+    static func afterABadEnd(savedAt: Date, calendar: Calendar = .current) -> String {
+        let time = savedAt.formatted(date: .omitted, time: .shortened)
+        let day = calendar.isDateInToday(savedAt) ? "at \(time)" : "on \(FileName.dayName(savedAt, calendar: calendar).replacingOccurrences(of: "Text of ", with: "")) at \(time)"
+        return "You are where you were. The app closed by itself \(day), and at most your last ten seconds are missing."
     }
 
     #if DEBUG
@@ -63,7 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
     #endif
 
-    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { hasLaunched }
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !terminating else { return .terminateLater }
@@ -75,9 +108,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // The Mac's own shutdown is never held up by a session.
         focus.endNow()
         terminating = true
-        // Defer even an empty-document callback until after terminateLater is
-        // returned. Native close negotiation retains Save/Discard/Cancel and
-        // each WriterDocument's bounded recovery flush.
+        desk.noteSession()
+        // What closes from now on comes back at the next launch.
+        desk.isQuitting = true
+        // Each document saves itself first. Only words that can't be written
+        // anywhere stop the app from quitting.
         Task { @MainActor in
             NSDocumentController.shared.closeAllDocuments(withDelegate: self,
                 didCloseAllSelector: #selector(documentsClosed(_:didCloseAll:contextInfo:)), contextInfo: nil)
@@ -93,22 +128,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func documentsClosed(_ controller: NSDocumentController, didCloseAll: Bool, contextInfo: UnsafeMutableRawPointer?) {
         terminating = false
-        guard didCloseAll else { NSApp.reply(toApplicationShouldTerminate: false); return }
+        guard didCloseAll else { desk.isQuitting = false; desk.noteSession(); NSApp.reply(toApplicationShouldTerminate: false); return }
         Task {
-            await Self.finish(recoveryLibrary)
+            await quickPost.flush()
+            await Self.finish(desk)
             NSApp.reply(toApplicationShouldTerminate: true)
         }
     }
 
-    /// The last edits reach the writing history before the app ends. Three
+    /// The last versions and edits reach the disk before the app ends. Three
     /// seconds are plenty for that, and a stuck disk must not keep the Mac on.
-    static func finish(_ library: RecoveryLibrary) async {
-        try? await RecoveryDeadline.run(seconds: 3) { await library.closeSharedHistoryJournal() }
+    static func finish(_ desk: WriterDesk) async {
+        try? await Deadline.run(seconds: 3) {
+            await desk.settle()
+            await desk.versions.close()
+            await desk.history.close()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         focus.endNow()
         Pasteboard.forgetSecret()
+        desk.memory?.end()
     }
 
     @objc func openArchive(_ sender: Any?) { ArchiveOpening.openArchive() }
@@ -117,23 +158,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func importTextCopy(_ sender: Any?) {
         guard textImporter == nil else { textImporter?.showWindow(sender); return }
-        textImporter = TextImportController(library: recoveryLibrary) { [weak self] in self?.textImporter = nil }
+        textImporter = TextImportController() { [weak self] in self?.textImporter = nil }
         textImporter?.chooseSource()
     }
 
-    func applicationWillResignActive(_ notification: Notification) { checkpointDocuments(.interruption) }
+    func applicationWillResignActive(_ notification: Notification) { stepBack() }
 
     @objc private func workspaceWillSleep(_ notification: Notification) {
-        checkpointDocuments(.sleep)
+        stepBack()
         Task { await nostr.suspend() }
     }
 
     @objc private func workspaceDidWake(_ notification: Notification) { nostr.resumeAtLaunch() }
 
-    private func checkpointDocuments(_ boundary: ObservationBoundary) {
-        for document in NSDocumentController.shared.documents.compactMap({ $0 as? WriterDocument }) {
-            document.checkpointForInterruption(boundary)
-        }
+    private func stepBack() {
+        for document in NSDocumentController.shared.documents.compactMap({ $0 as? WriterDocument }) { document.stepBack() }
+        desk.noteSession()
     }
 
     @objc func showSettings(_ sender: Any?) {
@@ -141,9 +181,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         settings?.showWindow(sender)
     }
 
-    func showNostrSettings() {
-        showSettings(nil)
-        settings?.show(.nostr)
+    func showNostrSettings() { showSettings(.nostr) }
+
+    func showSettings(_ tab: SettingsWindowController.Tab) {
+        showSettings(nil as Any?)
+        settings?.show(tab)
     }
 
     // MARK: Focus and sound

@@ -18,9 +18,6 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     private let draftLogin = NSButton(title: "Log In…", target: nil, action: nil)
     private(set) var preview: ExportPreviewController?
     private var nostrPresenter: NostrPresenter?
-    private let retryRecovery = NSButton(title: "Retry Recovery", target: nil, action: nil)
-    private let reviewChanges = NSButton(title: "Review Changes", target: nil, action: nil)
-    private let history = NSTextField(labelWithString: "Recording off")
     private let headings = NSPopUpButton(frame: .zero, pullsDown: true)
     private let preferences = WritePreferences.shared
     private var isChromeHidden = false
@@ -45,8 +42,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         self.writerDocument = writerDocument
         self.dictationGate = dictationGate
         self.gateway = EditorMutationGateway(document: writerDocument)
-        let library = (NSApp.delegate as? AppDelegate)?.libraryModel
-            ?? WriterLibraryModel(recovery: writerDocument.recoveryLibrary ?? RecoveryLibrary())
+        let library = (NSApp.delegate as? AppDelegate)?.libraryModel ?? WriterLibraryModel(desk: writerDocument.desk)
         let sidebar = NSHostingController(rootView: WriterLibrarySidebar(model: library, nostr: writerDocument.nostr ?? NostrCenter()))
         let inspector = NSHostingController(rootView: EditorInspectorView(model: inspectorModel))
         sidebar.sizingOptions = []; inspector.sizingOptions = []
@@ -59,6 +55,8 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
                               backing: .buffered, defer: false)
         window.title = "Untitled"
         window.tabbingMode = .preferred
+        // The app remembers its windows itself, whatever the system is set to.
+        window.isRestorable = false
         super.init(window: window)
         window.delegate = self
         setupContent(window)
@@ -99,23 +97,13 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     required init?(coder: NSCoder) { nil }
     deinit { NotificationCenter.default.removeObserver(self) }
 
-    func windowDidBecomeKey(_ notification: Notification) {
-        writerDocument.lookForNewerDraft()
-        // A window that macOS brings back after a restart never passes `showWindow`.
-        DispatchQueue.main.async { [weak self] in self?.askForConsentIfNeeded() }
-    }
+    func windowDidBecomeKey(_ notification: Notification) { writerDocument.lookForNewerDraft() }
 
-    func windowDidResignKey(_ notification: Notification) { chrome?.show(); writerDocument.checkpointForInterruption(.interruption) }
+    func windowDidResignKey(_ notification: Notification) { chrome?.show(); writerDocument.stepBack() }
 
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
         window?.makeFirstResponder(editor)
-        askForConsentIfNeeded()
-    }
-
-    private func askForConsentIfNeeded() {
-        guard window?.isVisible == true, !writerDocument.consent.hasChosen else { return }
-        showRecordingConsent()
     }
 
     private func setupContent(_ window: NSWindow) {
@@ -149,10 +137,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         editor.onEscape = { [weak self] in self?.exitFocusIfNeeded() ?? false }
         editor.onRefusedCopy = { [weak self] in self?.focus?.explain(.copy) }
         gateway.onRefusal = { [weak self] in self?.focus?.explain(.externalInsertion) }
-        retryRecovery.target = writerDocument; retryRecovery.action = #selector(WriterDocument.retryRecovery(_:))
-        retryRecovery.bezelStyle = .inline; retryRecovery.isHidden = true
-        reviewChanges.target = self; reviewChanges.action = #selector(reviewExternalChanges(_:))
-        reviewChanges.bezelStyle = .inline; reviewChanges.isHidden = true
+        page.noticeAction.target = self; page.noticeAction.action = #selector(actOnNotice(_:))
         reviewDraft.target = writerDocument; reviewDraft.action = #selector(WriterDocument.reviewNewerDraft(_:))
         reviewDraft.bezelStyle = .inline; reviewDraft.isHidden = true
         draftLogin.target = writerDocument; draftLogin.action = #selector(WriterDocument.allowDraftLogin(_:))
@@ -164,10 +149,10 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         headings.menu?.addItem(header)
         headings.toolTip = "Headings"; headings.setAccessibilityLabel("Headings")
         outlineMenu = headings.menu
-        for label in [wordCount, history] { label.font = .systemFont(ofSize: 11); label.textColor = WriterColor.quiet }
+        wordCount.textColor = WriterColor.quiet
         wordCount.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         let space = NSView(); space.setContentHuggingPriority(.init(1), for: .horizontal)
-        page.strip.setViews([wordCount, space, reviewDraft, draftLogin, reviewChanges, retryRecovery, history, headings], in: .leading)
+        page.strip.setViews([wordCount, space, reviewDraft, draftLogin, headings], in: .leading)
         // One synchronous pass so the first paint has emphasis, outline and a
         // word count; later edits coalesce through `schedulePresentationRefresh`.
         runPresentationRefresh()
@@ -203,7 +188,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         This permanently removes the recorded detailed history for this document, \
         including deleted text and timing.
 
-        Your document and its encrypted recovery are not deleted. Deleting history \
+        Your document and its earlier versions are not deleted. Deleting history \
         cannot recall a writing record you already exported or erase backups.
         """
         alert.addButton(withTitle: "Delete History")
@@ -303,57 +288,81 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
+    /// The number of words, and a sentence only when something needs the author.
     func refreshStatus() {
         let words = cachedWordCount
-        let fileState: String
-        if writerDocument.fileLifecycle.conflict != nil { fileState = "External changes need review" }
-        else if writerDocument.isSavingSource { fileState = "Saving…" }
-        else if writerDocument.saveFailed { fileState = "Save failed" }
-        // "Saved" is about the file on disk, so compare its exact bytes - not
-        // the revision number, which necessarily advances on undo and redo.
-        else if let saved = writerDocument.savedFile, let snapshot = writerDocument.session?.snapshot,
-                saved.source.documentID == snapshot.documentID, saved.source.utf8 == snapshot.utf8 {
-            fileState = "Saved to \(saved.url.deletingLastPathComponent().lastPathComponent)"
-        } else { fileState = "Unsaved" }
-        let draftState = writerDocument.nostrStatus.draftText.map { " · \($0)" } ?? ""
-        wordCount.stringValue = "\(words) \(words == 1 ? "word" : "words") · \(fileState)\(draftState)"
+        wordCount.stringValue = "\(words) \(words == 1 ? "word" : "words")"
         reviewDraft.isHidden = !writerDocument.nostrStatus.hasConflict
         draftLogin.isHidden = writerDocument.nostrStatus.loginRelay == nil
         let name = writerDocument.nostr?.active?.label ?? ""
         draftLogin.title = name.isEmpty ? "Log In" : "Log In as \(name)"
         publishItem?.title = writerDocument.nostrStatus.article == nil ? "Publish" : "Publish Revision"
-        wordCount.toolTip = writerDocument.recovery?.message
-        let recoveryFailed = writerDocument.recovery?.hasFailure == true || writerDocument.recoveryPreparationError != nil
-        retryRecovery.isHidden = !recoveryFailed
-        reviewChanges.isHidden = writerDocument.fileLifecycle.conflict == nil
-        retryRecovery.toolTip = writerDocument.recovery?.message
-        let warning = writerDocument.fileLifecycle.issue ?? (recoveryFailed
-            ? "Recovery unavailable. Save your document to a file; your text is still editable."
-            : focus?.isRunning == true ? "" : focus?.notice ?? "")
-        page.showWarning(warning)
-        page.warning.toolTip = writerDocument.recovery?.message
+        let notice = writerDocument.notice, isRunning = focus?.isRunning == true
+        // During a session only a problem may speak.
+        if let notice, notice.isProblem || !isRunning { page.show(notice.text, action: notice.action) }
+        else { page.show(isRunning ? "" : focus?.notice ?? "", action: nil) }
         // What needs the author is never hidden.
-        if !warning.isEmpty || writerDocument.saveFailed || writerDocument.fileLifecycle.conflict != nil { chrome?.show() }
-        let willPopulate = recordingStatusText
-        history.stringValue = willPopulate
+        if notice?.isProblem == true { chrome?.show() }
         page.placeholder.isHidden = !editor.string.isEmpty
         refreshInspector()
         preview?.model.sourceChanged(to: writerDocument.sessionSnapshot)
     }
 
-    private var recordingStatusText: String {
-        switch writerDocument.recordingState {
-        case .off:
-            return writerDocument.consent.choice == .requested ? "Recording on — starting" : "Recording off"
-        case .observing:
-            return "Recording on"
-        case .paused:
-            return "Recording paused"
-        case .pausedLimit:
-            return "Recording paused — history limit reached"
-        case .gap(let reason):
-            return "Recording gap — \(reason)"
+    @objc private func actOnNotice(_ sender: Any?) {
+        guard let act = writerDocument.notice?.perform else { return }
+        act()
+        window?.makeFirstResponder(editor)
+    }
+
+    // MARK: - Coming back
+
+    var placeOnPage: (WriterMemory.Selection, Int) { (.init(editor.selectedRange()), editor.firstVisible) }
+
+    /// Puts the caret and the page where they were.
+    func goBack(to note: WriterMemory.Note) {
+        guard let selection = note.selection else { return }
+        let length = editor.textStorage?.length ?? 0, start = min(max(0, selection.location), length)
+        editor.setSelectedRange(NSRange(location: start, length: min(max(0, selection.length), length - start)))
+        let first = min(max(0, note.firstVisible ?? start), length)
+        // The page has its size only once it is on the screen.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            window?.contentView?.layoutSubtreeIfNeeded()
+            if first > 0 { editor.put(first, at: 0) }
+            if !editor.isInSight(start) { editor.scrollRangeToVisible(NSRange(location: start, length: 0)) }
         }
+    }
+
+    // MARK: - Words from elsewhere
+
+    private var clearingMarks: Task<Void, Never>?
+    private var isTakingIn = false
+
+    func takeIn(_ text: String, named name: String) -> [NSRange] {
+        isTakingIn = true
+        let places = PageChange.apply(text, to: editor, gateway: gateway, undo: writerDocument.undoManager, named: name)
+        if let storage = editor.textStorage { styler.dressChanges(in: storage) }
+        isTakingIn = false
+        for place in places where place.length > 0 && NSMaxRange(place) <= editor.textStorage?.length ?? 0 {
+            editor.textStorage?.addAttribute(.backgroundColor, value: WriterColor.mark, range: place)
+        }
+        clearingMarks?.cancel()
+        clearingMarks = Task { [weak self] in
+            guard (try? await Task.sleep(for: .seconds(600))) != nil, let storage = self?.editor.textStorage else { return }
+            storage.removeAttribute(.backgroundColor, range: NSRange(location: 0, length: storage.length))
+            self?.clearingMarks = nil
+        }
+        return places
+    }
+
+    /// A sentence that has been visited is no news any more.
+    private func clearMark() {
+        guard clearingMarks != nil, !isTakingIn, let storage = editor.textStorage else { return }
+        let caret = editor.selectedRange().location
+        guard caret < storage.length else { return }
+        var range = NSRange()
+        guard storage.attribute(.backgroundColor, at: caret, longestEffectiveRange: &range, in: NSRange(location: 0, length: storage.length)) != nil else { return }
+        storage.removeAttribute(.backgroundColor, range: range)
     }
 
     private func refreshInspector() {
@@ -369,7 +378,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
             inspectorModel.recordingDetail = "Earlier history is preserved; new detail is not recorded."
         case .pausedLimit:
             inspectorModel.recording = "Recording paused"
-            inspectorModel.recordingDetail = "Detailed history reached its limit. Your writing and recovery are unaffected."
+            inspectorModel.recordingDetail = "Detailed history reached its limit. Your writing is unaffected."
         case .gap(let reason):
             inspectorModel.recording = "Recording gap"
             inspectorModel.recordingDetail = "Detail is not continuous (\(reason)). Your writing is unchanged."
@@ -488,6 +497,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     @objc func toggleRecording(_ sender: Any?) {
         switch writerDocument.recordingState {
+        case .off where writerDocument.consent.choice == .off: (NSApp.delegate as? AppDelegate)?.showSettings(.privacy)
         case .off, .gap: writerDocument.startRecordingIfConsented()
         case .observing: writerDocument.stopRecording(pausing: true)
         case .paused, .pausedLimit: writerDocument.resumeRecording()
@@ -530,35 +540,6 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
               let formatting = EditorCommands.Formatting(rawValue: raw) else { return }
         EditorCommands.apply(formatting, to: editor, gateway: gateway)
         refreshStatus()
-    }
-
-    @objc private func reviewExternalChanges(_ sender: Any?) { writerDocument.fileLifecycle.presentReview() }
-
-    private func showRecordingConsent() {
-        guard let window, window.attachedSheet == nil else { return }
-        let alert = NSAlert()
-        alert.messageText = "Store writing history on this Mac?"
-        alert.informativeText = "History includes revisions, timing and deleted text. It stays encrypted on this Mac. With it you can later export a writing record that shows how a text came about. Recording is optional."
-        alert.addButton(withTitle: "Start Writing with Recording")
-        alert.addButton(withTitle: "Write Without Recording")
-        alert.addButton(withTitle: "Learn More")
-        // No default choice: Return must not silently authorize sensitive history.
-        for button in alert.buttons { button.keyEquivalent = "" }
-        alert.buttons[1].keyEquivalent = "\u{1b}"
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard let self else { return }
-            if response == .alertThirdButtonReturn {
-                (NSApp.delegate as? AppDelegate)?.showHelp(.history)
-                self.showRecordingConsent()
-                return
-            }
-            let choseRecording = response == .alertFirstButtonReturn
-            self.writerDocument.consent.choose(choseRecording ? .requested : .off)
-            if choseRecording { self.writerDocument.resumeRecording() }
-            else { self.writerDocument.stopRecording(pausing: false) }
-            self.refreshStatus()
-            self.window?.makeFirstResponder(self.editor)
-        }
     }
 
     // MARK: - Preview and export
@@ -724,7 +705,9 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
 
     func textViewDidChangeSelection(_ notification: Notification) {
         if preferences.focusMode != .off { applyFocusHighlight() }
-        if preferences.typewriterScrolling, editor.window?.firstResponder == editor { typewriterScroll() }
+        if preferences.typewriterScrolling, !isTakingIn, editor.window?.firstResponder == editor { typewriterScroll() }
+        clearMark()
+        writerDocument.caretMoved()
         updateInspectorSelection()
     }
 
@@ -757,7 +740,7 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
         // A closing document invalidates any in-flight dictation callbacks so a
         // late transcript can never land in another document.
         dictation.stop()
-        presentationWork?.cancel()
+        presentationWork?.cancel(); clearingMarks?.cancel()
         preview?.remove(); preview = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self, name: NSWorkspace.willSleepNotification,
                                                             object: nil)
@@ -771,14 +754,6 @@ final class WriterWindowController: NSWindowController, NSToolbarDelegate, NSTex
     @objc private func preferencesChanged(_ notification: Notification) { applyPreferences() }
 
     @objc private func recordingStateChanged(_ notification: Notification) { refreshStatus() }
-
-    func reloadSource() {
-        let selection = editor.selectedRange()
-        editor.string = String(decoding: writerDocument.sourceBytes, as: UTF8.self)
-        if let storage = editor.textStorage { styler.dressChanges(in: storage) }
-        editor.setSelectedRange(NSRange(location: min(selection.location, editor.string.utf16.count), length: 0))
-        runPresentationRefresh()
-    }
 }
 
 /// What the status line and the headings menu say about one version of the text.

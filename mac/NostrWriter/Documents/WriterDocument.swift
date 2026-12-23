@@ -1,8 +1,21 @@
 import AppKit
+import WriterExport
 import WriterFoundation
 import WriterStorage
 import os
 
+/// One quiet sentence below the page, for what the author should know, and the
+/// one thing they can do about it.
+struct PageNotice {
+    var text: String
+    var action: String?
+    var perform: (@MainActor () -> Void)?
+    /// A problem stays until it is solved, everything else until the next one.
+    var isProblem = false
+}
+
+/// A text and its file. The file is the safety net: it is written by itself
+/// soon after every change, and nobody is ever asked whether to save.
 @MainActor
 final class WriterDocument: NSDocument {
     // Also declare the concrete source types on the document class so native
@@ -10,33 +23,31 @@ final class WriterDocument: NSDocument {
     nonisolated override class var readableTypes: [String] { ["net.daringfireball.markdown", "public.plain-text"] }
     nonisolated override class var writableTypes: [String] { readableTypes }
     nonisolated override class func isNativeType(_ type: String) -> Bool { readableTypes.contains(type) }
+    static let markdown = "net.daringfireball.markdown"
 
     // NSDocument may call read on its loading executor. This buffer only transfers
     // decoded source into the main-actor live editor; no UI or capture state lives here.
     private nonisolated let loadedBytes = OSAllocatedUnfairLock(initialState: Data())
     private var documentID = DocumentID()
-    private var openingRevision = Revision(0)
+    var desk = WriterDesk.current
+    /// What the app remembers about this text beside its words.
+    var note = WriterMemory.Note()
     private var selectedScope: SelectedSourceLease?
     private(set) var derivedFrom: SourceSnapshot?
-    var textImport: TextImportReceipt?
     private(set) var session: DocumentSession?
-    private(set) var recovery: DocumentRecovery?
-    var recoveryLibrary: RecoveryLibrary?
-    private var recoveryAttachment: Task<Void, Never>?
-    private var pendingPreparation: (RecoveryLibrary.Prepared, SourceSnapshot)?
-    private(set) var recoveryPreparationError: String?
     private(set) var savedFile: SavedFileRevision?
     private(set) var isSavingSource = false
     private(set) var saveFailed = false
     private var writeSnapshot: SourceSnapshot?
     private var saveChangeToken: Any?
     private nonisolated let writingBytes = OSAllocatedUnfairLock<SourceSnapshot?>(initialState: nil)
+    /// The number the file being written gets.
+    private nonisolated let writingNumber = OSAllocatedUnfairLock<UUID?>(initialState: nil)
     private nonisolated let expectedDiskBytes = OSAllocatedUnfairLock<(URL, Data)?>(initialState: nil)
     lazy var fileLifecycle = DocumentFileLifecycle(document: self)
     lazy var assets = DocumentAssets(document: self)
     private var preparedAssets: DocumentAssets.PreparedSave?
     private var savePausedEditing = false
-    private var programmaticOrigin: EditOrigin?
     private struct QueuedSave {
         let url: URL
         let type: String
@@ -55,14 +66,43 @@ final class WriterDocument: NSDocument {
     var onReceipt: ((MutationReceipt) -> Void)?
     /// What Nostr knows about this document. Empty until the author uses it.
     var nostrStatus = NostrDocumentStatus()
-    private var preservedRevertSource: SourceSnapshot?
-    private var interruptionFlush: Task<Void, Never>?
+    var notice: PageNotice? { didSet { refreshWindows() } }
+
+    // MARK: Saving by itself
+
+    private var clock = AutosaveClock()
+    private var moments = VersionMoments()
+    /// When the caret last moved without its place being noted.
+    private var caretMovedAt: Double?
+    /// The one timer: it waits for the next thing to do and never repeats.
+    private var timer: Task<Void, Never>?
+    private var timerDue = Double.infinity
+    /// A name the text came with, before it has a file.
+    private var wantedName: String?
+    /// A folder the text would like to live in, before it has a file.
+    private var wantedFolder: URL?
+    /// Words that need no file, because the author threw their file away.
+    private var abandoned: Data?
+    /// Where the file was before its folder disappeared.
+    private var lostFile: SavedFileRevision?
+    private var hasHadFile = false
+    /// A save is on its way, so the timer needn't think of one.
+    private var savesSoon = false
+    /// The number a file had until the app recognised it.
+    private var provisional: DocumentID?
+    /// Finds out whether a file without a number is a text the app knows.
+    private var settling: Task<Void, Never>?
+    private var isMovingFile = false
+    private var firstLineChanged = false
+    private var sentence: (start: Int, text: String)?
+    private var isClosed = false
+    private var closing: Task<Bool, Never>?
 
     // MARK: Consented detailed local history (Stage 03)
     //
-    // Detailed history is separate from recovery. It is gated by explicit
-    // consent, opened lazily beside the recovery installation and retained
-    // until the owner deletes it. A failure here never blocks writing.
+    // Detailed history is separate from the file and from earlier versions. It
+    // is gated by explicit consent, opened lazily and retained until the owner
+    // deletes it. A failure here never blocks writing.
     let consent = RecordingConsent()
     private(set) var historyJournal: HistoryJournal?
     private(set) var historyEpoch: CaptureEpoch?
@@ -97,28 +137,283 @@ final class WriterDocument: NSDocument {
     private var hasBeganEpoch = false
 
     var sourceBytes: Data { session?.snapshot.utf8 ?? loadedBytes.withLock { $0 } }
-    override class var autosavesInPlace: Bool { false }
+    private var pageController: WriterWindowController? { windowControllers.first as? WriterWindowController }
+
+    // MARK: - What AppKit leaves to us
+
+    // AppKit then never asks about closing. When it saves is our own clock's
+    // business, and earlier versions are our own as well.
+    override class var autosavesInPlace: Bool { true }
     override class var autosavesDrafts: Bool { false }
-    nonisolated override var autosavingFileType: String? { nil } // Private drafts use encrypted recovery only.
+    override class var preservesVersions: Bool { false }
+    override func scheduleAutosaving() {}
+    override func checkAutosavingSafety() throws {}
+    override func autosave(withImplicitCancellability: Bool, completionHandler: @escaping (Error?) -> Void) {
+        Task { completionHandler(await saveNow() ? nil : CocoaError(.userCancelled)) }
+    }
+
+    // MARK: - Opening
 
     override func makeWindowControllers() {
-        do {
-            if session == nil {
-                session = DocumentSession(snapshot: try SourceSnapshot(documentID: documentID, revision: openingRevision, utf8: loadedBytes.withLock { $0 }))
+        let bytes = loadedBytes.withLock { $0 }
+        var candidate: UUID?
+        if session == nil {
+            if let fileURL {
+                let known = desk.number(at: fileURL, digest: SourceSnapshot.sha256(bytes))
+                documentID = DocumentID(rawValue: known.number); candidate = known.candidate
+                note = desk.note(known.number)
             }
-        } catch { presentError(error); return }
+            do { session = DocumentSession(snapshot: try SourceSnapshot(documentID: documentID, revision: Revision(0), utf8: bytes)) }
+            catch { presentError(error); return }
+        }
         let controller = WriterWindowController(writerDocument: self)
         addWindowController(controller)
-        recoveryLibrary = recoveryLibrary ?? (NSApp.delegate as? AppDelegate)?.recoveryLibrary
         observeConsentChangesIfNeeded()
-        attachRecovery()
         followNostr()
         if let source = session?.snapshot, let fileURL {
-            savedFile = SavedFileRevision(source: source, url: fileURL)
-            (NSApp.delegate as? AppDelegate)?.libraryModel.noteRecent(fileURL)
+            savedFile = SavedFileRevision(source: source, url: fileURL); hasHadFile = true
+            if let candidate { settleNumber(candidate, words: source) }
+            else { desk.remember(source.documentID.rawValue, at: fileURL, digest: source.digest) }
         }
+        controller.goBack(to: note)
+        desk.noteSession()
         refreshWindows()
     }
+
+    /// A file came back without its number, by mail or from Git. It is the text
+    /// the app knew at this place if at least half of its sentences are.
+    private func settleNumber(_ candidate: UUID, words: SourceSnapshot) {
+        provisional = words.documentID
+        settling = Task { [desk] in
+            let last = await desk.versions.lastText(of: candidate).map { String(decoding: $0, as: UTF8.self) }
+            let number = await Task.detached {
+                TextNumber.settle(found: nil, place: URL(filePath: "/"), knownPlace: nil, atPlace: (candidate, last), text: words.string)
+            }.value
+            if number == candidate {
+                while isSavingSource { await awaitSourceSaves() }
+                take(DocumentID(rawValue: number))
+                let words = note
+                note = desk.note(number)
+                if let selection = words.selection { note.selection = selection; note.firstVisible = words.firstVisible } else { pageController?.goBack(to: note) }
+            }
+            if let savedFile { desk.remember(documentID.rawValue, at: savedFile.url, digest: savedFile.source.digest) }
+        }
+    }
+
+    /// Only the number changes. Page, undo and everything typed meanwhile stay.
+    private func take(_ number: DocumentID) {
+        guard let current = session?.snapshot, current.documentID != number,
+              let same = try? SourceSnapshot(documentID: number, revision: current.revision, utf8: current.utf8) else { return }
+        documentID = number
+        session = DocumentSession(snapshot: same)
+        session?.recordingState = recordingState
+        if let saved = savedFile, let source = try? SourceSnapshot(documentID: number, revision: saved.source.revision, utf8: saved.source.utf8) {
+            savedFile = SavedFileRevision(source: source, url: saved.url)
+        }
+        followHistoryToCurrentDocument()
+        refreshNostr()
+    }
+
+    func awaitNumber() async { await settling?.value }
+
+    /// Fills a new document with words that have no file yet.
+    func begin(with source: SourceSnapshot, name: String? = nil, parent: SourceSnapshot? = nil) {
+        documentID = source.documentID
+        let bytes = source.utf8; loadedBytes.withLock { $0 = bytes }
+        session = DocumentSession(snapshot: source)
+        derivedFrom = parent; note.parent = parent?.documentID.rawValue
+        wantedName = name.map(FileName.clean)
+        if let wantedName, !wantedName.isEmpty { displayName = wantedName; note.isNamedByAuthor = true } else { wantedName = nil }
+        clock.changed(at: now); arm()
+    }
+
+    /// Opens words in a window of their own. They have a file a moment later.
+    @discardableResult
+    static func open(_ words: Data, name: String? = nil, parent: SourceSnapshot? = nil, note: WriterMemory.Note = .init(), in folder: URL? = nil, desk: WriterDesk = .current) throws -> WriterDocument {
+        let document = WriterDocument()
+        document.desk = desk; document.fileType = markdown; document.note = note; document.wantedFolder = folder
+        document.begin(with: try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: words), name: name, parent: parent)
+        NSDocumentController.shared.addDocument(document)
+        NSFileCoordinator.addFilePresenter(document)
+        document.makeWindowControllers(); document.showWindows()
+        return document
+    }
+
+    nonisolated override func read(from data: Data, ofType typeName: String) throws {
+        guard data.count <= 8 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
+        guard SourceSnapshot.firstInvalidUTF8Offset(in: data) == nil else {
+            throw NSError(domain: NSCocoaErrorDomain, code: NSFileReadInapplicableStringEncodingError,
+                userInfo: [NSLocalizedDescriptionKey: "This file is not valid UTF-8.",
+                           NSLocalizedRecoverySuggestionErrorKey: "Use File → Import Text Copy… to choose its encoding and review a new copy. The original file will stay unchanged."])
+        }
+        guard String(decoding: data, as: UTF8.self).unicodeScalars.count <= 1_000_000 else { throw CocoaError(.fileReadTooLarge) }
+        loadedBytes.withLock { $0 = data }
+    }
+
+    func retainSelectedScope(_ lease: SelectedSourceLease) { selectedScope = lease }
+
+    // MARK: - The clock
+
+    private var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    var needsSaving: Bool {
+        guard let words = session?.snapshot.utf8 else { return false }
+        return words != (savedFile?.source.utf8 ?? abandoned ?? Data())
+    }
+
+    /// Whether the hands have rested long enough for words to come in.
+    var isResting: Bool { !isComposing && (moments.lastChange.map { now - $0 >= AutosaveClock.pause } ?? true) }
+    /// An accent or a character is being put together.
+    var isComposing: Bool { pageController?.editor.hasMarkedText() == true }
+    func waitForRest() { arm() }
+
+    private func arm() {
+        guard !isClosed else { return }
+        let next = [savesSoon ? nil : clock.due(bytes: session?.snapshot.byteCount ?? 0), moments.restDue, caretMovedAt.map { $0 + 5 },
+                    fileLifecycle.waitsForRest ? now + 1 : nil].compactMap(\.self).min()
+        // A timer that is due earlier looks again by itself.
+        guard let next, next < timerDue - 0.01 else { return }
+        timer?.cancel(); timerDue = next
+        timer = Task { [weak self] in
+            guard let self, (try? await Task.sleep(for: .seconds(max(0, next - self.now)))) != nil else { return }
+            self.timerDue = .infinity; self.timer = nil
+            self.doWhatIsDue()
+            self.arm()
+        }
+    }
+
+    private func doWhatIsDue() {
+        if fileLifecycle.waitsForRest { fileLifecycle.scheduleCheck() }
+        if !savesSoon, let due = clock.due(bytes: session?.snapshot.byteCount ?? 0), due <= now + 0.01 {
+            savesSoon = true
+            Task { await saveNow(); savesSoon = false; arm() }
+        }
+        if let due = moments.restDue, due <= now + 0.01 { moments.rested(); keepVersion(.rest, thin: true) }
+        if let caretMovedAt, caretMovedAt + 5 <= now + 0.01 { noteCaret() }
+    }
+
+    /// Writes the text to its file. A text without one gets it in the author's
+    /// folder. False means that words are still only in memory.
+    /// - Parameter evenEmpty: something wants to lie beside a text that has no words yet.
+    @discardableResult
+    func saveNow(evenEmpty: Bool = false) async -> Bool {
+        for attempt in 0..<4 {
+            while isSavingSource || lifecycleBusy {
+                await awaitSourceSaves()
+                if lifecycleBusy { await withCheckedContinuation { lifecycleWaiters.append($0) } }
+            }
+            guard let source = session?.snapshot else { return true }
+            guard needsSaving || evenEmpty && fileURL == nil else {
+                if clock.hasUnsavedWords || clock.hasFailed { clock.began(); clock.saved(at: now) }
+                if isDocumentEdited { updateChangeCount(.changeCleared) }
+                return true
+            }
+            let isFirst = fileURL == nil && !hasHadFile
+            clock.began()
+            do {
+                if let fileURL {
+                    try await save(to: fileURL, ofType: fileType ?? Self.markdown, for: .autosaveInPlaceOperation)
+                } else {
+                    let name = wantedName ?? FileName.suggested(for: source.string, on: Date(), isStillWriting: true)
+                    try await save(to: desk.newPlace(named: name, in: wantedFolder), ofType: fileType ?? Self.markdown, for: .saveAsOperation)
+                    if isFirst { note.isMadeByApp = true }
+                }
+                clock.saved(at: now)
+                didSave(isFirst: isFirst)
+                // What was typed during the save has its own turn.
+                arm()
+                return true
+            } catch {
+                clock.failed(at: now)
+                if attempt < 3, await makeRoom(after: error) { continue }
+                arm()
+                return false
+            }
+        }
+        return false
+    }
+
+    private func didSave(isFirst: Bool) {
+        hasHadFile = true
+        if notice?.isProblem == true { notice = nil }
+        if isFirst, desk.library.home == nil, let fileURL {
+            notice = PageNotice(text: "Kept as “\(fileURL.deletingPathExtension().lastPathComponent)”.", action: "Choose another place") { [desk] in desk.chooseHome() }
+        }
+        keepNote()
+        desk.noteSession(savedAt: Date().timeIntervalSince1970)
+    }
+
+    /// Finds a way after a failed save. True means: try again now.
+    private func makeRoom(after error: Error) async -> Bool {
+        if case DocumentConflictError.changedAgain = error, await fileLifecycle.takeInNow() { return true }
+        let files = FileManager.default
+        if let saved = savedFile, let fileURL, !files.fileExists(atPath: fileURL.path) {
+            if let moved = desk.place(of: documentID.rawValue), moved.standardizedFileURL != fileURL.standardizedFileURL,
+               !Self.isInTrash(moved), TextNumber.read(at: moved) == documentID.rawValue {
+                adopt(moved)
+                return true
+            }
+            // Only the file is gone: it is written again where it was. If its
+            // folder is gone too, the text goes on in the app's own.
+            if !files.fileExists(atPath: fileURL.deletingLastPathComponent().path) {
+                let folder = fileURL.deletingLastPathComponent().lastPathComponent
+                lostFile = saved
+                wantedFolder = desk.ownHome; wantedName = fileURL.deletingPathExtension().lastPathComponent
+                notice = PageNotice(text: "Your last sentence is safe. The folder “\(folder)” is no longer where it was.", action: "Find it…", perform: { [weak self] in self?.findFolder() })
+            } else {
+                wantedFolder = fileURL.deletingLastPathComponent(); wantedName = fileURL.deletingPathExtension().lastPathComponent
+            }
+            self.fileURL = nil; savedFile = nil
+            return true
+        }
+        // A folder that refuses a new file is no reason to have none.
+        if fileURL == nil, wantedFolder != desk.ownHome {
+            wantedFolder = wantedFolder == nil ? desk.ownHome : nil
+            return true
+        }
+        let code = (error as NSError).code, isFull = [NSFileWriteOutOfSpaceError, Int(ENOSPC)].contains(code) || (error as NSError).underlyingErrors.contains { ($0 as NSError).code == Int(ENOSPC) }
+        notice = isFull
+            ? PageNotice(text: "Safe in memory. This disk has no room left.", action: "Open Storage settings", perform: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.Storage")!) }, isProblem: true)
+            : PageNotice(text: "Safe in memory. The file can’t be written at the moment.", action: "Try again", perform: { [weak self] in Task { await self?.saveNow() } }, isProblem: true)
+        return false
+    }
+
+    /// The author shows where the folder went. The text there and the page
+    /// become one again.
+    private func findFolder() {
+        guard let lost = lostFile else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.prompt = "This is it"
+        panel.title = "Where is “\(lost.url.deletingLastPathComponent().lastPathComponent)” now?"; panel.message = panel.title
+        panel.begin { [weak self] response in
+            guard response == .OK, let folder = panel.url, let self else { return }
+            if folder.startAccessingSecurityScopedResource() { self.retainSelectedScope(SelectedSourceLease(acquired: folder)) }
+            Task { await self.goBack(into: folder) }
+        }
+    }
+
+    func goBack(into folder: URL) async {
+        guard let lost = lostFile, await saveNow(), let interim = fileURL else { return }
+        let old = folder.appending(path: lost.url.lastPathComponent)
+        guard FileManager.default.fileExists(atPath: old.path) else {
+            try? await moveFile(to: old)
+            if fileURL?.standardizedFileURL == old.standardizedFileURL { lostFile = nil; notice = nil }
+            return
+        }
+        guard let source = try? SourceSnapshot(documentID: documentID, revision: lost.source.revision, utf8: lost.source.utf8) else { return }
+        isMovingFile = true
+        savedFile = SavedFileRevision(source: source, url: old); fileURL = old
+        isMovingFile = false
+        guard await fileLifecycle.takeInNow(), await saveNow() else { return }
+        lostFile = nil; notice = nil
+        try? FileManager.default.trashItem(at: interim, resultingItemURL: nil)
+        desk.remember(documentID.rawValue, at: old, digest: sourceDigest)
+    }
+
+    private var sourceDigest: Data { session?.snapshot.digest ?? Data() }
+
+    /// Save, for hands that are used to it.
+    @objc override func save(_ sender: Any?) { Task { await saveNow() } }
 
     nonisolated override func data(ofType typeName: String) throws -> Data {
         // AppKit invokes this from its file-writing queue. Never cross back to
@@ -134,10 +429,7 @@ final class WriterDocument: NSDocument {
 
     override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
                        completionHandler: @escaping (Error?) -> Void) {
-        guard !lifecycleBusy || fileLifecycle.isResolving else { completionHandler(CocoaError(.userCancelled)); return }
-        if saveOperation == .saveOperation, fileLifecycle.conflict != nil, !fileLifecycle.isResolving {
-            completionHandler(DocumentConflictError.needsReview); return
-        }
+        guard !lifecycleBusy else { completionHandler(CocoaError(.userCancelled)); return }
         guard !isSavingSource else {
             // One physical writer, with the newest live revision captured when
             // its turn starts. Distinct destinations retain their order.
@@ -154,29 +446,30 @@ final class WriterDocument: NSDocument {
         writeSnapshot = session?.snapshot
         saveChangeToken = super.changeCountToken(for: saveOperation)
         let sourceToWrite = writeSnapshot
+        // Save As from an existing file makes a second text with its own number.
+        // The first save of a new one doesn't: it is still the same text, so its
+        // history, versions and Nostr article stay attached.
+        let number = saveOperation == .saveAsOperation && fileURL != nil ? DocumentID() : documentID
         let relocatesAssets = !assets.records.isEmpty && (saveOperation == .saveAsOperation || fileURL == nil)
         if relocatesAssets { savePausedEditing = true; setLifecycleBusy(true) }
         writingBytes.withLock { $0 = sourceToWrite }
-        let expected: Data?
-        if let authorized = fileLifecycle.authorizedSave, authorized.url.standardizedFileURL == url.standardizedFileURL {
-            expected = authorized.bytes
-        } else if let savedFile, savedFile.url.standardizedFileURL == url.standardizedFileURL {
-            expected = savedFile.source.utf8
-        } else { expected = nil }
+        writingNumber.withLock { $0 = number.rawValue }
+        let expected: Data? = savedFile.flatMap { $0.url.standardizedFileURL == url.standardizedFileURL ? $0.source.utf8 : nil }
         expectedDiskBytes.withLock { $0 = expected.map { (url.standardizedFileURL, $0) } }
-        refreshWindows()
+        guard relocatesAssets, let sourceToWrite else {
+            performNativeSave(to: url, ofType: typeName, for: saveOperation, number: number, completionHandler: completionHandler)
+            return
+        }
         Task { [self] in
-            if relocatesAssets, let sourceToWrite {
-                do { preparedAssets = try await assets.prepareDestination(url, source: sourceToWrite) }
-                catch {
+            do { preparedAssets = try await assets.prepareDestination(url, source: sourceToWrite) }
+            catch {
+                // Whoever chose a new place is told. Otherwise words go before pictures.
+                if fileURL != nil {
                     finishSaveState(error: error)
                     completionHandler(error); startNextSave(); return
                 }
             }
-            // Recovery failure must never prevent an emergency ordinary source
-            // save. The recovery warning remains separate from file status.
-            do { try await flushRecovery(at: .save) } catch { }
-            performNativeSave(to: url, ofType: typeName, for: saveOperation, completionHandler: completionHandler)
+            performNativeSave(to: url, ofType: typeName, for: saveOperation, number: number, completionHandler: completionHandler)
         }
     }
 
@@ -185,174 +478,41 @@ final class WriterDocument: NSDocument {
             guard try CoordinatedSourceFiles.readInsideNativeAccessor(url) == expected else { throw DocumentConflictError.changedAgain }
         }
         try super.writeSafely(to: url, ofType: typeName, for: saveOperation)
+        if let number = writingNumber.withLock({ $0 }) { TextNumber.write(number, at: url) }
     }
 
-    nonisolated override func presentedItemDidChange() {
-        // Do not let AppKit reload directly into the live editor. Reconcile on
-        // the main actor after leaving the presenter callback/coordination.
-        Task { @MainActor [weak self] in self?.fileLifecycle.scheduleCheck() }
-    }
-
-    override func move(to url: URL, completionHandler: ((Error?) -> Void)?) {
-        guard fileURL != nil else { super.move(to: url, completionHandler: completionHandler); return }
-        Task {
-            do { try await movePreservingSource(to: url); completionHandler?(nil) }
-            catch { completionHandler?(error) }
-        }
-    }
-
-    func movePreservingSource(to destination: URL, grantedAssetFolder: URL? = nil) async throws {
-        guard !lifecycleBusy, !isSavingSource, let oldURL = fileURL else { throw CocoaError(.userCancelled) }
-        if oldURL.standardizedFileURL.path == destination.standardizedFileURL.path { return }
-        setLifecycleBusy(true)
-        defer { setLifecycleBusy(false); refreshWindows() }
-        try await flushRecovery(at: .save)
-        guard fileURL == oldURL, let current = session?.snapshot, let saved = savedFile,
-              fileLifecycle.conflict == nil else { throw DocumentConflictError.needsReview }
-        let files = CoordinatedSourceFiles()
-        let observed = try await files.read(oldURL, excluding: self)
-        guard observed.bytes == saved.source.utf8 else { throw DocumentConflictError.changedAgain }
-        let copiedAssets = try await assets.prepareDestination(destination, source: current,
-            additionalSources: [saved.source], grantedFolder: grantedAssetFolder)
-        let moved = try await files.move(observed, to: destination, excluding: self)
-        // The physical move has completed. Adopt its location even when later
-        // metadata/directory durability fails; never claim the old path remains.
-        fileURL = moved.file.url; fileModificationDate = moved.file.modificationDate
-        savedFile = SavedFileRevision(source: saved.source, url: moved.file.url)
-        assets.apply(copiedAssets)
-        if let savedFile {
-            recovery?.acknowledgeSave(savedFile, parent: derivedFrom, assets: assets.records, assetFolderBookmark: assets.folderBookmark)
-        }
-        do { try await flushRecovery(at: .save) }
-        catch { recoveryPreparationError = "The file moved, but its private recovery location could not be updated. Keep this document open and retry recovery." }
-        if !moved.durabilityConfirmed {
-            recoveryPreparationError = "The file moved, but the destination could not confirm durable storage. Keep this document open and save another copy."
-        }
-        if let model = (NSApp.delegate as? AppDelegate)?.libraryModel {
-            model.removeRecent(oldURL); model.noteRecent(moved.file.url); model.refresh()
-        }
-    }
-
-    nonisolated override var fileURL: URL? {
-        didSet {
-            guard let newURL = fileURL, oldValue != newURL else { return }
-            // AppKit may adopt a provider move after its presenter callback
-            // returns. Observe the adopted URL, not the callback's timing.
-            Task { @MainActor [weak self] in
-                guard let self, !self.isSavingSource, !self.lifecycleBusy,
-                      let saved = self.savedFile, saved.url != newURL,
-                      self.fileURL == newURL else { return }
-                self.savedFile = SavedFileRevision(source: saved.source, url: newURL)
-                self.recovery?.acknowledgeSave(self.savedFile!, parent: self.derivedFrom,
-                    assets: self.assets.records, assetFolderBookmark: self.assets.folderBookmark)
-                self.fileLifecycle.scheduleCheck(); self.refreshWindows()
-                let model = (NSApp.delegate as? AppDelegate)?.libraryModel
-                model?.noteRecent(newURL)
-                // Finish the location update before hiding the old reference: its
-                // catalog record still belongs to this document until then.
-                do { try await self.flushRecovery(at: .save) }
-                catch { return }
-                guard self.fileURL == newURL else { return }
-                model?.removeRecent(saved.url); model?.refresh()
-            }
-        }
-    }
-
-    @objc func moveSourceToTrash(_ sender: Any?) {
-        guard let fileURL, !lifecycleBusy, !isSavingSource else { return }
-        let alert = NSAlert(); alert.messageText = "Move “\(fileURL.lastPathComponent)” to Trash?"
-        alert.informativeText = "Your current writing, including unsaved changes, will first be preserved in Recovered drafts. Image files and private history will remain where they are."
-        alert.addButton(withTitle: "Cancel"); alert.addButton(withTitle: "Move to Trash")
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
-        Task {
-            do { _ = try await trashPreservingRecovery() }
-            catch {
-                let failure = NSAlert(); failure.messageText = "The document was kept open"
-                failure.informativeText = "The file or its recovery could not be safely moved to Trash. Review external changes or save a separate copy, then try again."
-                failure.addButton(withTitle: "Back to Writing"); failure.runModal()
-            }
-        }
-    }
-
-    @discardableResult
-    func trashPreservingRecovery() async throws -> URL? {
-        guard !lifecycleBusy, !isSavingSource, let originalURL = fileURL, let library = recoveryLibrary else { throw SourceAccessError.unavailable }
-        setLifecycleBusy(true)
-        defer { setLifecycleBusy(false) }
-        try await flushRecovery(at: .close)
-        guard fileURL == originalURL, let source = session?.snapshot, let saved = savedFile,
-              fileLifecycle.conflict == nil else { throw DocumentConflictError.needsReview }
-        let files = CoordinatedSourceFiles()
-        let observed = try await files.read(originalURL, excluding: self)
-        guard observed.bytes == saved.source.utf8 else { throw DocumentConflictError.changedAgain }
-        try await RecoveryDeadline.run { try await library.preserveCopy(source, title: "Before Trash — \(self.displayName ?? "Untitled")") }
-        let trashed = try await files.trash(observed, excluding: self)
-        fileURL = nil; savedFile = nil
-        do {
-            try await library.recordTrashed(source.documentID)
-            updateChangeCount(.changeCleared)
-            if let model = (NSApp.delegate as? AppDelegate)?.libraryModel { model.removeRecent(originalURL); model.refresh() }
-            close()
-        } catch {
-            // Trash already succeeded; leave an editable unsaved document when
-            // catalog updates fail, and never report the physical move as undone.
-            updateChangeCount(.changeDone)
-            recoveryPreparationError = "The source file is in Trash. Your writing is still open because its private library entry could not be updated."
-            refreshWindows()
-        }
-        return trashed
-    }
-
-    private func performNativeSave(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
+    private func performNativeSave(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType, number: DocumentID,
                                    completionHandler: @escaping (Error?) -> Void) {
-        // Save As from an existing file makes a second document. The first save
-        // of an untitled one doesn't: it is still the same text, so its history,
-        // recovery and Nostr article stay attached.
         let wasUntitled = fileURL == nil
         super.save(to: url, ofType: typeName, for: saveOperation) { [self] error in
             if error == nil, let source = self.writeSnapshot {
-                var savedSource = source
-                if saveOperation == .saveAsOperation, !wasUntitled, let current = self.session?.snapshot {
-                    do {
-                        self.derivedFrom = source
-                        self.documentID = DocumentID()
-                        let replacement = try SourceSnapshot(documentID: self.documentID, revision: current.revision, utf8: current.utf8)
-                        self.session = DocumentSession(snapshot: replacement)
-                        savedSource = try SourceSnapshot(documentID: self.documentID, revision: source.revision, utf8: source.utf8)
-                        self.recovery?.stop()
-                        self.recoveryAttachment?.cancel()
-                        self.pendingPreparation = nil
-                        if let library = self.recoveryLibrary {
-                            self.recovery = DocumentRecovery(source: replacement, library: library)
-                            self.recovery?.didChange = { [weak self] in self?.refreshWindows() }
-                        }
-                    } catch {
-                        self.finishSaveState(error: error)
-                        completionHandler(error); self.startNextSave(); return
-                    }
+                if number != self.documentID {
+                    self.derivedFrom = source
+                    self.note.parent = source.documentID.rawValue
+                    self.note.isNamedByAuthor = true; self.note.isMadeByApp = nil
+                    self.take(number)
                 }
                 if let preparedAssets = self.preparedAssets { self.assets.apply(preparedAssets) }
-                let saved = SavedFileRevision(source: savedSource, url: url)
-                self.savedFile = saved
-                if wasUntitled { self.nostrDocumentWasSaved(savedSource.documentID, as: savedSource.documentID, at: url) }
+                // `fileURL` is where AppKit says the file is now.
+                let place = self.fileURL ?? url
+                self.savedFile = (try? SourceSnapshot(documentID: self.documentID, revision: source.revision, utf8: source.utf8)).map { SavedFileRevision(source: $0, url: place) }
+                self.abandoned = nil
+                if wasUntitled { self.nostrDocumentWasSaved(source.documentID, as: self.documentID, at: place); self.wantedName = nil; self.wantedFolder = nil }
                 self.followHistoryToCurrentDocument()
-                if saveOperation == .saveAsOperation { self.fileLifecycle.didSaveAs() }
-                (NSApp.delegate as? AppDelegate)?.libraryModel.noteRecent(url)
-                self.recovery?.acknowledgeSave(saved, parent: self.derivedFrom, assets: self.assets.records, assetFolderBookmark: self.assets.folderBookmark)
+                self.desk.remember(self.documentID.rawValue, at: place, digest: source.digest)
             }
             self.finishSaveState(error: error)
             completionHandler(error)
             self.startNextSave()
-            if error != nil { self.fileLifecycle.scheduleCheck() }
         }
     }
 
     private func finishSaveState(error: Error?) {
         isSavingSource = false; saveFailed = error != nil; writeSnapshot = nil; saveChangeToken = nil
-        writingBytes.withLock { $0 = nil }; expectedDiskBytes.withLock { $0 = nil }
+        writingBytes.withLock { $0 = nil }; expectedDiskBytes.withLock { $0 = nil }; writingNumber.withLock { $0 = nil }
         preparedAssets = nil
         if savePausedEditing { savePausedEditing = false; setLifecycleBusy(false) }
-        applyPreparedRecovery(); refreshWindows()
+        refreshWindows()
     }
 
     private func startNextSave() {
@@ -373,82 +533,6 @@ final class WriterDocument: NSDocument {
         await withCheckedContinuation { saveWaiters.append($0) }
     }
 
-    override func revert(toContentsOf url: URL, ofType typeName: String) throws {
-        guard let source = session?.snapshot, source == preservedRevertSource else {
-            throw RecoveryKeyError.unavailable("Preserve the current writing before reverting. Use File → Revert to Saved.")
-        }
-        preservedRevertSource = nil
-        try super.revert(toContentsOf: url, ofType: typeName)
-        guard let session else { return }
-        let bytes = loadedBytes.withLock { $0 }
-        if bytes != session.snapshot.utf8 {
-            try applyObserved(EditCommand(id: UUID(), expectedRevision: session.snapshot.revision,
-                range: try ByteRange(lowerBound: 0, upperBound: session.snapshot.byteCount),
-                replacement: bytes, origin: .externalReload, undoGroup: UUID()), capture: .descriptiveOnly)
-        }
-        savedFile = SavedFileRevision(source: session.snapshot, url: url)
-        recovery?.observe(session.snapshot)
-        for controller in windowControllers.compactMap({ $0 as? WriterWindowController }) { controller.reloadSource() }
-        refreshWindows()
-        fileLifecycle.scheduleCheck()
-    }
-
-    func revertPreservingRecovery(to url: URL, ofType typeName: String) async throws {
-        guard !lifecycleBusy, !isSavingSource, let source = session?.snapshot, let library = recoveryLibrary else {
-            throw RecoveryKeyError.unavailable("Revert is unavailable. Keep this document open or save a separate copy first.")
-        }
-        setLifecycleBusy(true)
-        defer { preservedRevertSource = nil; setLifecycleBusy(false) }
-        try await RecoveryDeadline.run {
-            try await library.preserveCopy(source, title: "Before Revert — \(self.displayName ?? "Untitled")")
-        }
-        guard session?.snapshot == source else { throw CocoaError(.userCancelled) }
-        preservedRevertSource = source
-        try revert(toContentsOf: url, ofType: typeName)
-        (NSApp.delegate as? AppDelegate)?.libraryModel.refresh()
-    }
-
-    @objc func revertPreservingChanges(_ sender: Any?) {
-        guard let fileURL, let fileType, !lifecycleBusy, !isSavingSource else { return }
-        let alert = NSAlert()
-        alert.messageText = "Revert to the saved file?"
-        alert.informativeText = "Your current writing will be kept in Recovered drafts before the saved file replaces it."
-        alert.addButton(withTitle: "Cancel"); alert.addButton(withTitle: "Revert")
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
-        Task {
-            do { try await revertPreservingRecovery(to: fileURL, ofType: fileType) }
-            catch {
-                let failure = NSAlert(); failure.messageText = "Your writing was kept open"
-                failure.informativeText = "Recovery could not safely preserve your current writing. Save a separate copy before trying Revert again."
-                failure.addButton(withTitle: "Back to Writing"); failure.runModal()
-            }
-        }
-    }
-
-    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
-        if focus?.rests(item.action) == true { return false }
-        if [Selector(("renameDocument:")), Selector(("moveDocument:")), #selector(moveSourceToTrash(_:))].contains(item.action) {
-            return fileURL != nil && !lifecycleBusy && !isSavingSource
-        }
-        if item.action == #selector(revertPreservingChanges(_:)) { return fileURL != nil && !lifecycleBusy && !isSavingSource }
-        if item.action == #selector(insertImage(_:)) { return fileURL != nil && !lifecycleBusy && !isSavingSource }
-        if item.action == #selector(toggleEncryptedDraft(_:)) {
-            (item as? NSMenuItem)?.state = nostrStatus.draftIdentity == nil ? .off : .on
-            return session != nil
-        }
-        if [#selector(exportArchive(_:)), #selector(exportPrivateHistory(_:)), #selector(exportWritingRecord(_:))].contains(item.action) { return session != nil }
-        if item.action == #selector(removeEncryptedDraft(_:)) { return nostrStatus.draftIdentity != nil }
-        if item.action == #selector(duplicateWriting(_:)) { return session != nil && !lifecycleBusy }
-        if item.action == #selector(revealInFinder(_:)) { return fileURL != nil }
-        return super.validateUserInterfaceItem(item)
-    }
-
-    @objc func insertImage(_ sender: Any?) { assets.chooseImage() }
-
-    @objc func revealInFinder(_ sender: Any?) {
-        if let fileURL { NSWorkspace.shared.activateFileViewerSelecting([fileURL]) }
-    }
-
     func setLifecycleBusy(_ busy: Bool) {
         lifecycleBusy = busy
         for controller in windowControllers.compactMap({ $0 as? WriterWindowController }) { controller.editor.isEditable = !busy }
@@ -459,193 +543,260 @@ final class WriterDocument: NSDocument {
         }
     }
 
-    func flushRecovery(at boundary: ObservationBoundary) async throws {
-        try await RecoveryDeadline.run { [self] in
-            await awaitRecoveryAttachment()
-            guard let recovery, let source = session?.snapshot else {
-                throw RecoveryKeyError.unavailable("Recovery is unavailable. Save your writing to a file.")
+    // MARK: - What is remembered beside the words
+
+    private func noteCaret() {
+        caretMovedAt = nil
+        guard session?.snapshot.byteCount ?? 0 > 0, let place = pageController?.placeOnPage, savedFile != nil else { return }
+        let before = note
+        (note.selection, note.firstVisible) = place
+        if note != before { desk.keep(note, for: documentID.rawValue) }
+    }
+
+    /// The side file goes with the text.
+    func keepNote() {
+        if let place = pageController?.placeOnPage { (note.selection, note.firstVisible) = place }
+        caretMovedAt = nil
+        desk.keep(note, for: documentID.rawValue)
+    }
+
+    var folderOfText: URL? { (savedFile?.url ?? fileURL)?.deletingLastPathComponent() ?? wantedFolder }
+
+    var exportOptions: ExportJob.Options? {
+        get { note.exportOptions.flatMap { try? JSONDecoder().decode(ExportJob.Options.self, from: $0) } }
+        set { note.exportOptions = newValue.flatMap { try? JSONEncoder().encode($0) }; if savedFile != nil { keepNote() } }
+    }
+
+    /// Keeps the text as it is now as an earlier version of what comes.
+    func keepVersion(_ reason: TextVersion.Reason, of words: SourceSnapshot? = nil, thin: Bool = false) {
+        guard let words = words ?? session?.snapshot, words.byteCount > 0 else { return }
+        desk.keepVersion(reason, thin: thin) { [self] in
+            await awaitNumber()
+            return ((words.documentID == provisional ? documentID : words.documentID).rawValue, words.utf8)
+        }
+    }
+
+    /// The caret is somewhere else, or its sentence has changed.
+    func caretMoved() {
+        guard let editor = pageController?.editor, !editor.hasMarkedText(), let text = editor.textStorage?.mutableString else { return }
+        caretMovedAt = now
+        let caret = min(editor.selectedRange().location, text.length)
+        let range = EditorPresentation.sentenceRange(in: text, around: NSRange(location: caret, length: 0))
+        if range.location != sentence?.start {
+            if let old = sentence, !old.text.isEmpty, old.start <= text.length {
+                let there = text.substring(with: EditorPresentation.sentenceRange(in: text, around: NSRange(location: old.start, length: 0))).trimmingCharacters(in: .whitespacesAndNewlines)
+                if there != old.text, moments.leavesSentence(at: now) { keepVersion(.sentence) }
             }
-            try await recovery.flush(source, boundary: boundary)
+            sentence = (range.location, text.substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        if firstLineChanged, !isInFirstLine(caret, of: text) { firstLineChanged = false; Task { await followFirstLine() } }
+        arm()
+    }
+
+    private func isInFirstLine(_ place: Int, of text: NSString) -> Bool {
+        let first = text.rangeOfCharacter(from: .whitespacesAndNewlines.inverted)
+        guard first.location != NSNotFound else { return true }
+        let end = text.rangeOfCharacter(from: .newlines, range: NSRange(location: first.location, length: text.length - first.location))
+        return end.location == NSNotFound || place <= end.location
+    }
+
+    /// While the app gives the name, it is the first line.
+    private func followFirstLine() async {
+        guard note.isMadeByApp == true, note.isNamedByAuthor != true, await saveNow(), let fileURL, let source = session?.snapshot, source.byteCount > 0 else { return }
+        let name = FileName.suggested(for: source.string, on: Date()), current = fileURL.deletingPathExtension().lastPathComponent
+        // " 2" behind the name is part of keeping two texts apart.
+        guard current != name, current.wholeMatch(of: /(.+) \d+/).map({ String($0.output.1) != name }) ?? true else { return }
+        try? await moveFile(to: desk.newPlace(named: name, in: fileURL.deletingLastPathComponent()))
+    }
+
+    /// The window or the app steps back, or the Mac goes to sleep.
+    func stepBack() {
+        firstLineChanged = false
+        noteCaret()
+        Task { if await saveNow() { await followFirstLine() } }
+    }
+
+    // MARK: - The file moves
+
+    nonisolated override func presentedItemDidChange() {
+        // Do not let AppKit reload directly into the live editor. Reconcile on
+        // the main actor after leaving the presenter callback/coordination.
+        Task { @MainActor [weak self] in self?.fileLifecycle.scheduleCheck() }
+    }
+
+    /// AppKit would close the window. The words stay on the page instead.
+    nonisolated override func accommodatePresentedItemDeletion(completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
+        completionHandler(nil)
+        Task { @MainActor [weak self] in
+            // Some apps save by deleting and writing anew.
+            try? await Task.sleep(for: .seconds(1))
+            self?.fileWasDeleted()
         }
     }
 
-    func checkpointForInterruption(_ boundary: ObservationBoundary) {
-        guard interruptionFlush == nil else { return }
-        interruptionFlush = Task { [weak self] in
-            guard let self else { return }
-            defer { self.interruptionFlush = nil }
-            do { try await self.flushRecovery(at: boundary) } catch { }
+    override func revert(toContentsOf url: URL, ofType typeName: String) throws { fileLifecycle.scheduleCheck() }
+
+    private static func isInTrash(_ url: URL) -> Bool { url.pathComponents.contains(".Trash") || url.pathComponents.contains(".Trashes") }
+
+    /// The author threw the file away. The page keeps its words; the next
+    /// sentence makes a new file.
+    private func fileWasDeleted() {
+        guard !isClosed, !isMovingFile, let saved = savedFile else { return }
+        if let fileURL, !Self.isInTrash(fileURL), FileManager.default.fileExists(atPath: fileURL.path) { return }
+        abandoned = saved.source.utf8
+        wantedName = saved.url.deletingPathExtension().lastPathComponent
+        let folder = saved.url.deletingLastPathComponent()
+        wantedFolder = desk.holds(folder) && FileManager.default.fileExists(atPath: folder.path) ? folder : nil
+        savedFile = nil; fileURL = nil
+        desk.noteSession(); refreshWindows()
+    }
+
+    override func move(to url: URL, completionHandler: ((Error?) -> Void)?) {
+        guard fileURL != nil else { super.move(to: url, completionHandler: completionHandler); return }
+        Task {
+            do {
+                let old = fileURL?.lastPathComponent
+                try await moveFile(to: url)
+                if old != url.lastPathComponent { nameIsTheAuthors() }
+                completionHandler?(nil)
+            } catch { completionHandler?(error) }
         }
     }
 
-    override func canClose(withDelegate delegate: Any, shouldClose shouldCloseSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
-        // This path also participates in NSDocumentController's ordinary quit
-        // negotiation. Keep AppKit's Save/Discard/Cancel decision intact.
-        Task { [self] in
-            if lifecycleBusy { await withCheckedContinuation { lifecycleWaiters.append($0) } }
-            await awaitSourceSaves()
-            setLifecycleBusy(true)
-            do { try await flushRecovery(at: .close) } catch { }
-            setLifecycleBusy(false)
-            continueNativeClose(withDelegate: delegate, shouldClose: shouldCloseSelector, contextInfo: contextInfo)
+    private func nameIsTheAuthors() {
+        guard note.isNamedByAuthor != true else { return }
+        note.isNamedByAuthor = true
+        keepNote()
+    }
+
+    /// Moves the file, with its pictures. No bytes of the text are written.
+    func moveFile(to destination: URL, grantedAssetFolder: URL? = nil) async throws {
+        guard !lifecycleBusy, !isSavingSource, let oldURL = fileURL else { throw CocoaError(.userCancelled) }
+        if oldURL.standardizedFileURL.path == destination.standardizedFileURL.path { return }
+        setLifecycleBusy(true); isMovingFile = true
+        defer { isMovingFile = false; setLifecycleBusy(false); refreshWindows() }
+        guard let current = session?.snapshot, let saved = savedFile else { throw DocumentConflictError.unavailable }
+        let files = CoordinatedSourceFiles()
+        let observed = try await files.read(oldURL, excluding: self)
+        guard observed.bytes == saved.source.utf8 else { fileLifecycle.scheduleCheck(); throw DocumentConflictError.changedAgain }
+        let copiedAssets = try await assets.prepareDestination(destination, source: current,
+            additionalSources: [saved.source], grantedFolder: grantedAssetFolder)
+        let moved = try await files.move(observed, to: destination, excluding: self)
+        assets.apply(copiedAssets)
+        fileModificationDate = moved.file.modificationDate
+        adopt(moved.file.url)
+    }
+
+    /// The file is somewhere else now; here or in Finder, it is the same text.
+    private func adopt(_ url: URL) {
+        guard let saved = savedFile else { return }
+        let wasMoving = isMovingFile
+        isMovingFile = true
+        savedFile = SavedFileRevision(source: saved.source, url: url)
+        if fileURL != url { fileURL = url }
+        isMovingFile = wasMoving
+        desk.remember(documentID.rawValue, at: url, digest: saved.source.digest)
+        keepNote(); desk.noteSession(); refreshWindows()
+        nostrDocumentWasSaved(documentID, as: documentID, at: url)
+    }
+
+    nonisolated override var fileURL: URL? {
+        didSet {
+            guard let newURL = fileURL, oldValue != newURL else { return }
+            // AppKit may adopt a provider move after its presenter callback
+            // returns. Observe the adopted URL, not the callback's timing.
+            Task { @MainActor [weak self] in
+                guard let self, !self.isSavingSource, !self.isMovingFile, !self.isClosed,
+                      let saved = self.savedFile, saved.url != newURL, self.fileURL == newURL else { return }
+                if Self.isInTrash(newURL) { self.fileWasDeleted(); return }
+                self.adopt(newURL)
+                if saved.url.lastPathComponent != newURL.lastPathComponent { self.nameIsTheAuthors() }
+                self.fileLifecycle.scheduleCheck()
+            }
         }
     }
 
-    private func continueNativeClose(withDelegate delegate: Any, shouldClose selector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
-        super.canClose(withDelegate: delegate, shouldClose: selector, contextInfo: contextInfo)
-    }
+    /// No question: Finder can put it back.
+    @objc func moveSourceToTrash(_ sender: Any?) { Task { await moveToTrash() } }
 
-    override func close() {
-        focus?.documentClosed(self)
-        fileLifecycle.stop()
-        interruptionFlush?.cancel(); recovery?.stop(); recoveryAttachment?.cancel()
-        finishHistory()
-        NotificationCenter.default.removeObserver(self, name: RecordingConsent.didChangeNotification, object: nil)
-        stopFollowingNostr()
-        if let id = session?.snapshot.documentID, let library = recoveryLibrary {
-            Task { try? await library.markClosed(id) }
-        }
-        super.close()
-    }
-
-    // AppKit hides its standard Duplicate action when autosavesInPlace is off.
-    // This app uses encrypted private recovery instead of plaintext autosaving.
-    @objc func duplicateWriting(_ sender: Any?) {
-        guard session != nil, !lifecycleBusy else { return }
+    @discardableResult
+    func moveToTrash() async -> Bool {
+        guard await saveNow(), let url = fileURL, let saved = savedFile else { return false }
+        keepVersion(.closed)
+        isMovingFile = true
         do {
-            let copy = try duplicate()
-            copy.makeWindowControllers()
-            copy.showWindows()
-        } catch { presentError(error) }
+            let files = CoordinatedSourceFiles()
+            let observed = try await files.read(url, excluding: self)
+            guard observed.bytes == saved.source.utf8 else { throw DocumentConflictError.changedAgain }
+            _ = try await files.trash(observed, excluding: self)
+        } catch {
+            isMovingFile = false
+            fileLifecycle.scheduleCheck()
+            notice = PageNotice(text: "The file stays where it is. It couldn’t be moved to the Trash.")
+            return false
+        }
+        desk.forgetPlace(of: documentID.rawValue)
+        abandoned = saved.source.utf8; savedFile = nil; fileURL = nil
+        updateChangeCount(.changeCleared)
+        close()
+        return true
+    }
+
+    // MARK: - Commands
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if focus?.rests(item.action) == true { return false }
+        if [Selector(("renameDocument:")), Selector(("moveDocument:")), #selector(moveSourceToTrash(_:)), #selector(revealInFinder(_:))].contains(item.action) {
+            return (fileURL != nil || needsSaving) && !lifecycleBusy
+        }
+        if item.action == #selector(goBackToYesterday(_:)) || item.action == #selector(insertImage(_:)) { return session != nil && !lifecycleBusy }
+        if item.action == #selector(save(_:)) { return needsSaving }
+        if item.action == #selector(toggleEncryptedDraft(_:)) {
+            (item as? NSMenuItem)?.state = nostrStatus.draftIdentity == nil ? .off : .on
+            return session != nil
+        }
+        if [#selector(exportArchive(_:)), #selector(exportPrivateHistory(_:)), #selector(exportWritingRecord(_:))].contains(item.action) { return session != nil }
+        if item.action == #selector(removeEncryptedDraft(_:)) { return nostrStatus.draftIdentity != nil }
+        if item.action == #selector(duplicateWriting(_:)) { return session != nil && !lifecycleBusy }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    @objc func insertImage(_ sender: Any?) { assets.chooseImage() }
+
+    @objc func revealInFinder(_ sender: Any?) {
+        Task { if await saveNow(), let fileURL { NSWorkspace.shared.activateFileViewerSelecting([fileURL]) } }
+    }
+
+    /// The text as it was before today.
+    @objc func goBackToYesterday(_ sender: Any?) {
+        Task {
+            await awaitNumber()
+            let morning = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970, number = documentID.rawValue
+            guard let version = await desk.versions.versions(of: number).last(where: { $0.madeAt < morning }),
+                  let text = await desk.versions.text(of: version.id, in: number) else {
+                notice = PageNotice(text: "There is no version from before today.")
+                return
+            }
+            keepVersion(.big)
+            takeIn(text, named: "Revert")
+        }
+    }
+
+    @objc func duplicateWriting(_ sender: Any?) {
+        do { _ = try duplicate() } catch { presentError(error) }
     }
 
     override func duplicate() throws -> NSDocument {
-        let copy = WriterDocument()
-        copy.fileType = fileType
-        try copy.read(from: sourceBytes, ofType: fileType ?? "net.daringfireball.markdown")
-        copy.derivedFrom = session?.snapshot
-        copy.recoveryLibrary = recoveryLibrary
-        copy.assets.inherit(from: assets)
-        copy.updateChangeCount(.changeDone)
-        NSDocumentController.shared.addDocument(copy)
-        NSFileCoordinator.addFilePresenter(copy)
-        return copy
-    }
-
-    func restoreRecoveredSource(_ source: SourceSnapshot, title: String, asCopy: Bool = false) throws {
-        let restored: SourceSnapshot
-        if asCopy {
-            restored = try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: source.utf8)
-            derivedFrom = source
-        } else { restored = source }
-        documentID = restored.documentID; openingRevision = restored.revision
-        let bytes = restored.utf8; loadedBytes.withLock { $0 = bytes }
-        displayName = title; updateChangeCount(.changeDone)
-    }
-
-    func retainSelectedScope(_ lease: SelectedSourceLease) { selectedScope = lease }
-
-    func applyExternalSource(_ external: SourceFileRead) throws {
-        guard let session else { throw CocoaError(.fileReadUnknown) }
-        try applyObserved(EditCommand(id: UUID(), expectedRevision: session.snapshot.revision,
-            range: try ByteRange(lowerBound: 0, upperBound: session.snapshot.byteCount),
-            replacement: external.bytes, origin: .externalReload, undoGroup: UUID()), capture: .descriptiveOnly)
-        let bytes = external.bytes; loadedBytes.withLock { $0 = bytes }
-        savedFile = SavedFileRevision(source: session.snapshot, url: external.url)
-        fileModificationDate = external.modificationDate
-        updateChangeCount(.changeCleared)
-        undoManager?.removeAllActions()
-        recovery?.observe(session.snapshot)
-        if let savedFile { recovery?.acknowledgeSave(savedFile, parent: derivedFrom, assets: assets.records, assetFolderBookmark: assets.folderBookmark) }
-        for controller in windowControllers.compactMap({ $0 as? WriterWindowController }) { controller.reloadSource() }
-        refreshWindows()
-    }
-
-    func refreshWindows() {
-        for controller in windowControllers.compactMap({ $0 as? WriterWindowController }) { controller.refreshStatus() }
-    }
-
-    @objc func retryRecovery(_ sender: Any?) {
-        recoveryPreparationError = nil
-        if let recovery {
-            recovery.retry()
-            if let savedFile {
-                recovery.acknowledgeSave(savedFile, parent: derivedFrom, assets: assets.records, assetFolderBookmark: assets.folderBookmark)
-            }
-        } else { attachRecovery(retry: true) }
-    }
-
-    func awaitRecoveryAttachment() async { await recoveryAttachment?.value }
-
-    private func attachRecovery(retry: Bool = false) {
-        guard let initial = session?.snapshot, let library = recoveryLibrary else { return }
-        recoveryAttachment?.cancel()
-        recoveryPreparationError = nil
-        let url = fileURL, parent = derivedFrom, textImport = textImport, title = displayName
-        let initialAssets = assets.records.isEmpty ? nil : assets.records, initialAssetBookmark = assets.folderBookmark
-        recoveryAttachment = Task { [weak self] in
-            do {
-                if retry { _ = try await library.store(retry: true) }
-                let prepared = try await library.prepare(initial, url: url, parent: parent, textImport: textImport, title: title, assets: initialAssets, assetFolderBookmark: initialAssetBookmark)
-                guard let self, !Task.isCancelled else { return }
-                self.pendingPreparation = (prepared, initial)
-                self.applyPreparedRecovery()
-            } catch {
-                guard let self, !Task.isCancelled else { return }
-                self.recoveryPreparationError = "Recovery is unavailable. Save your document to a file; your text remains editable."
-                self.refreshWindows()
-            }
-        }
-    }
-
-    private func applyPreparedRecovery() {
-        guard !isSavingSource, let (prepared, initial) = pendingPreparation,
-              let current = session?.snapshot, current.documentID == initial.documentID,
-              let library = recoveryLibrary else { return }
-        pendingPreparation = nil
-        do {
-            let delta = current.revision.rawValue - initial.revision.rawValue
-            let (revision, overflow) = prepared.source.revision.rawValue.addingReportingOverflow(delta)
-            guard !overflow else { throw ContractError.unsupported("The document revision limit was reached.") }
-            let rebound = try SourceSnapshot(documentID: prepared.source.documentID, revision: Revision(revision), utf8: current.utf8)
-            // Only identity/revision changes here; the editor and its undo history
-            // retain all edits that arrived while the private store was opening.
-            documentID = rebound.documentID
-            session = DocumentSession(snapshot: rebound)
-            if let saved = savedFile, saved.source.documentID == initial.documentID,
-               saved.source.revision >= initial.revision {
-                let savedDelta = saved.source.revision.rawValue - initial.revision.rawValue
-                let (savedRevision, savedOverflow) = prepared.source.revision.rawValue.addingReportingOverflow(savedDelta)
-                guard !savedOverflow else { throw ContractError.unsupported("The document revision limit was reached.") }
-                savedFile = SavedFileRevision(source: try SourceSnapshot(documentID: documentID,
-                    revision: Revision(savedRevision), utf8: saved.source.utf8), url: saved.url)
-            }
-            assets.restore(prepared.record)
-            recovery = DocumentRecovery(source: rebound, library: library)
-            recovery?.didChange = { [weak self] in self?.refreshWindows() }
-            if let savedFile { recovery?.acknowledgeSave(savedFile, parent: derivedFrom, assets: assets.records, assetFolderBookmark: assets.folderBookmark) }
-            recoveryPreparationError = nil
-            followHistoryToCurrentDocument()
-            refreshNostr()
-        } catch { recoveryPreparationError = "Recovery could not attach safely. Save your document to a file." }
-        refreshWindows()
-    }
-
-
-    nonisolated override func read(from data: Data, ofType typeName: String) throws {
-        guard data.count <= 8 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
-        guard SourceSnapshot.firstInvalidUTF8Offset(in: data) == nil else {
-            throw NSError(domain: NSCocoaErrorDomain, code: NSFileReadInapplicableStringEncodingError,
-                userInfo: [NSLocalizedDescriptionKey: "This file is not valid UTF-8.",
-                           NSLocalizedRecoverySuggestionErrorKey: "Use File → Import Text Copy… to choose its encoding and review a new copy. The original file will stay unchanged."])
-        }
-        guard String(decoding: data, as: UTF8.self).unicodeScalars.count <= 1_000_000 else { throw CocoaError(.fileReadTooLarge) }
-        loadedBytes.withLock { $0 = data }
+        var copied = WriterMemory.Note()
+        copied.exportOptions = note.exportOptions
+        copied.pictures = note.pictures; copied.pictureFolder = note.pictureFolder
+        let folder = fileURL?.deletingLastPathComponent()
+        return try Self.open(sourceBytes, name: fileURL?.deletingPathExtension().lastPathComponent, parent: session?.snapshot, note: copied,
+                             in: folder.flatMap { desk.holds($0) ? $0 : nil }, desk: desk)
     }
 
     func insertManagedImageLink(_ link: String, at selection: NSRange, expecting source: SourceSnapshot) throws {
-        guard !lifecycleBusy, session?.snapshot == source,
-              let controller = windowControllers.first as? WriterWindowController else { throw CocoaError(.userCancelled) }
+        guard !lifecycleBusy, session?.snapshot == source, let controller = pageController else { throw CocoaError(.userCancelled) }
         let editor = controller.editor
         _ = try source.byteRange(for: NativeRange(location: selection.location, length: selection.length))
         editor.breakUndoCoalescing()
@@ -656,20 +807,92 @@ final class WriterDocument: NSDocument {
         guard session?.snapshot != source else { throw CocoaError(.userCancelled) }
     }
 
-    func acceptScratchEdit(_ text: String) throws {
-        guard !lifecycleBusy else { throw CocoaError(.userCancelled) }
-        let next = Data(text.utf8)
-        guard next != sourceBytes else { return }
-        guard let session else { throw ContractError.unsupported("The document session has not opened.") }
-        let command = EditCommand(id: UUID(), expectedRevision: session.snapshot.revision,
-                                  range: try ByteRange(lowerBound: 0, upperBound: session.snapshot.byteCount),
-                                  replacement: next, origin: programmaticOrigin ?? .unknown, undoGroup: UUID())
-        // A whole-document replacement with no declared cause is an honest gap,
-        // not fabricated physical typing. A declared formatting/command cause is
-        // recorded as that explained cause.
-        let capture: CaptureCompleteness = (programmaticOrigin?.category.isExplained ?? false)
-            ? .descriptiveOnly : .gap(CaptureGapReason.opaqueInput.rawValue)
-        try applyObserved(command, capture: capture)
+    /// Puts another version of the text on the page, changing only what differs.
+    /// Returns where the page is different now.
+    @discardableResult
+    func takeIn(_ words: Data, named name: String) -> [NSRange] {
+        guard let current = session?.snapshot, current.utf8 != words else { return [] }
+        if let controller = pageController { return controller.takeIn(String(decoding: words, as: UTF8.self), named: name) }
+        if let range = try? ByteRange(lowerBound: 0, upperBound: current.byteCount) {
+            try? applyObserved(EditCommand(id: UUID(), expectedRevision: current.revision, range: range, replacement: words, origin: .externalReload, undoGroup: UUID()), capture: .descriptiveOnly)
+        }
+        return []
+    }
+
+    /// The file on disk holds these words now, whoever wrote them.
+    func acknowledge(_ external: SourceFileRead) {
+        guard let current = session?.snapshot, let source = try? SourceSnapshot(documentID: documentID, revision: current.revision, utf8: external.bytes) else { return }
+        savedFile = SavedFileRevision(source: source, url: fileURL ?? external.url)
+        fileModificationDate = external.modificationDate
+        desk.remember(documentID.rawValue, at: fileURL ?? external.url, digest: source.digest)
+        if source.utf8 == current.utf8 { clock.began(); clock.saved(at: now); updateChangeCount(.changeCleared) }
+    }
+
+    /// Another app put something into the file that is no text, and that has its
+    /// own file now. True if the page may be written over it.
+    func overwrite(_ url: URL) -> Bool {
+        guard let page = session?.snapshot else { return false }
+        do { try page.utf8.write(to: url, options: .atomic) } catch { do { try page.utf8.write(to: url) } catch { return false } }
+        TextNumber.write(documentID.rawValue, at: url)
+        savedFile = SavedFileRevision(source: page, url: url)
+        fileModificationDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        clock.began(); clock.saved(at: now); updateChangeCount(.changeCleared)
+        return true
+    }
+
+    func refreshWindows() {
+        for controller in windowControllers.compactMap({ $0 as? WriterWindowController }) { controller.refreshStatus() }
+    }
+
+    // MARK: - The end
+
+    /// Saves and closes. Nothing is asked. Only words that can't be written
+    /// anywhere keep their window open.
+    override func canClose(withDelegate delegate: Any, shouldClose shouldCloseSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
+        Task { [self] in
+            let isSafe = await finishWriting()
+            guard let shouldCloseSelector, let delegate = delegate as? NSObject, let method = delegate.method(for: shouldCloseSelector) else { return }
+            typealias Answer = @convention(c) (AnyObject, Selector, NSDocument, Bool, UnsafeMutableRawPointer?) -> Void
+            unsafeBitCast(method, to: Answer.self)(delegate, shouldCloseSelector, self, isSafe, contextInfo)
+        }
+    }
+
+    private func finishWriting() async -> Bool {
+        if let closing { return await closing.value }
+        let task = Task { [self] in
+            guard await saveNow() else { return false }
+            await followFirstLineAtTheEnd()
+            return true
+        }
+        closing = task
+        defer { closing = nil }
+        return await task.value
+    }
+
+    private func followFirstLineAtTheEnd() async {
+        if firstLineChanged { firstLineChanged = false; await followFirstLine() }
+    }
+
+    override func close() {
+        guard !isClosed else { return }
+        if savedFile != nil { keepNote() }
+        if moments.lastChange != nil { keepVersion(.closed) }
+        let number = documentID.rawValue
+        // A page that stayed empty leaves nothing behind.
+        if note.isMadeByApp == true, session?.snapshot.byteCount == 0, let fileURL {
+            isMovingFile = true
+            if (try? FileManager.default.trashItem(at: fileURL, resultingItemURL: nil)) != nil { desk.forgetPlace(of: number) }
+        }
+        isClosed = true
+        timer?.cancel(); timer = nil
+        focus?.documentClosed(self)
+        fileLifecycle.stop()
+        finishHistory()
+        NotificationCenter.default.removeObserver(self, name: RecordingConsent.didChangeNotification, object: nil)
+        stopFollowingNostr()
+        super.close()
+        Task { [desk] in await desk.versions.letGo(number) }
+        desk.noteSession()
     }
 }
 
@@ -681,18 +904,26 @@ extension WriterDocument {
 
     /// The single place a real mutation becomes a document revision.
     ///
-    /// It publishes the new immutable snapshot, updates ordinary encrypted
-    /// recovery, advances any in-memory annotation lineage, and — only when
-    /// detailed recording is on — appends one honest descriptive record.
+    /// It publishes the new immutable snapshot, sets the clock that saves it,
+    /// advances any in-memory annotation lineage, and — only when detailed
+    /// recording is on — appends one honest descriptive record.
     func applyObserved(_ command: EditCommand, capture: CaptureCompleteness) throws {
         guard let session else { throw ContractError.unsupported("The document session has not opened.") }
+        let before = session.snapshot
         let receipt = try session.apply(command, completeness: capture)
+        switch moments.changes(at: now, size: Self.size(of: command, in: before)) {
+        case .begin: keepVersion(.begin, of: before)
+        case .big: keepVersion(.big, of: before)
+        case nil: break
+        }
+        clock.changed(at: now)
+        if note.isNamedByAuthor != true, command.range.lowerBound <= 1_000 { firstLineChanged = true }
         loadedBytes.withLock { $0 = receipt.post.utf8 }
         // An undo moves back toward the saved revision, so it decrements the
         // document's change count; treating it as a fresh change would leave
         // the file looking modified after every edit was undone.
         if case .undo = command.origin { updateChangeCount(.changeUndone) } else { updateChangeCount(.changeDone) }
-        recovery?.observe(receipt.post)
+        arm()
         sendEncryptedDraftIfEnabled(receipt.post)
         let observed = LocalEditRecord(epochID: historyEpoch?.id ?? CaptureEpochID(), receipt: receipt,
                                        recordedAtEpochSeconds: Date().timeIntervalSince1970)
@@ -701,6 +932,24 @@ extension WriterDocument {
         onReceipt?(receipt)
         recordObservedEdit(observed, receipt: receipt, capture: capture)
         refreshWindows()
+    }
+
+    /// How many letters go or come, whichever are more. A change that names the
+    /// whole text, such as undo, counts only what really differs.
+    private static func size(of command: EditCommand, in source: SourceSnapshot) -> Int {
+        var gone = command.range.upperBound - command.range.lowerBound, come = command.replacement.count
+        guard gone > VersionMoments.big, gone == source.byteCount else { return max(gone, come) }
+        let old = source.utf8, new = command.replacement
+        var head = 0, tail = 0
+        old.withUnsafeBytes { a in
+            new.withUnsafeBytes { b in
+                let shorter = min(a.count, b.count)
+                while head < shorter, a[head] == b[head] { head += 1 }
+                while tail < shorter - head, a[a.count - 1 - tail] == b[b.count - 1 - tail] { tail += 1 }
+            }
+        }
+        gone -= head + tail; come -= head + tail
+        return max(gone, come)
     }
 
     private func noteOrigin(_ origin: EditOrigin, capture: CaptureCompleteness) {
@@ -752,14 +1001,11 @@ extension WriterDocument {
             guard let self else { return }
             defer { self.historyAttachment = nil }
             do {
-                guard let library = self.recoveryLibrary else {
-                    throw RecoveryKeyError.unavailable("Recovery is unavailable.")
-                }
-                // A reopened file gets its earlier identity back from recovery.
-                // Waiting for that keeps one text's history in one place.
-                await self.awaitRecoveryAttachment()
+                // A file that lost its number may get it back. Waiting for that
+                // keeps one text's history in one place.
+                await self.awaitNumber()
                 let documentID = self.session?.snapshot.documentID ?? documentID
-                let journal = try await library.historyJournal()
+                let journal = try await self.desk.history.journal()
                 guard !Task.isCancelled else { return }
                 self.historyJournal = journal
                 let epoch = try await journal.beginEpoch(documentID: documentID, atRevision: revision,
@@ -779,7 +1025,7 @@ extension WriterDocument {
             } catch {
                 self.historyBeforeAttachment.removeAll()
                 self.recordingState = .gap(CaptureGapReason.storeFailure.rawValue)
-                self.historyError = "Detailed history is unavailable. Your writing and encrypted recovery are unaffected."
+                self.historyError = "Detailed history is unavailable. Your writing is unaffected."
             }
             self.refreshWindows()
         }
@@ -843,8 +1089,8 @@ extension WriterDocument {
         refreshWindows()
     }
 
-    /// Save As starts a second document, and recovery can restore an earlier
-    /// identity. Recording then continues under the document it belongs to.
+    /// Save As starts a second document, and a file can get back its earlier
+    /// number. Recording then continues under the document it belongs to.
     private func followHistoryToCurrentDocument() {
         guard let epoch = historyEpoch, let journal = historyJournal, let snapshot = session?.snapshot,
               epoch.documentID != snapshot.documentID, historyAttachment == nil else { return }
@@ -862,9 +1108,9 @@ extension WriterDocument {
 
     /// Describes how the current text came about. Nil when nothing was recorded.
     func writingRecord() async throws -> WritingRecord? {
-        guard let library = recoveryLibrary, let snapshot = session?.snapshot else { return nil }
+        guard let snapshot = session?.snapshot else { return nil }
         await flushHistoryNow()
-        let journal = try await library.historyJournal()
+        let journal = try await desk.history.journal()
         // Save As keeps the earlier history with the earlier document; the new
         // one can still be traced back through it.
         var records: [LocalEditRecord] = [], gaps: [CaptureGap] = []
@@ -883,7 +1129,7 @@ extension WriterDocument {
         }.value
     }
 
-    /// An honest discontinuity in detailed history. Source and recovery stay
+    /// An honest discontinuity in detailed history. The text stays
     /// exact; this only records that intermediate detail is not continuous.
     func noteHistoryBoundary(_ reason: CaptureGapReason) {
         guard case .observing = recordingState else { return }
@@ -921,7 +1167,7 @@ extension WriterDocument {
                     self.historyError = nil
                     if case .pausedLimit = retention { self.enterGap(.resourceLimit) }
                 } catch {
-                    self.historyError = "Local history could not be written. Your writing and recovery are unaffected."
+                    self.historyError = "Local history could not be written. Your writing is unaffected."
                     self.enterGap(.storeFailure)
                     break
                 }
@@ -1028,7 +1274,7 @@ extension WriterDocument {
         refreshWindows()
     }
 
-    /// Deletes one document's detailed history. Source, recovery and unrelated
+    /// Deletes one document's detailed history. The text and unrelated
     /// documents are untouched, and an already exported writing record cannot be recalled.
     func deleteLocalHistory() async {
         historyAttachment?.cancel(); historyAttachment = nil

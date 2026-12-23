@@ -104,7 +104,7 @@ final class FocusCenter: ObservableObject {
         let presentation = FocusPresentation(priorOptionsToken: "", shieldsOtherDisplays: plan.isLocked, soundEnabled: plan.sound != nil)
         let problem = send(.begin(sessionID: FocusSessionID(), mode: plan.isLocked ? .locked : .normal, documentID: snapshot.documentID, goal: plan.goal,
                                   restrictions: plan.restrictions, baselineWordCount: baseline,
-                                  preflight: FocusPreflight(hasUnresolvedFileConflict: document.fileLifecycle.conflict != nil, hasUnsavedDiskFailure: document.saveFailed),
+                                  preflight: FocusPreflight(hasUnresolvedFileConflict: false, hasUnsavedDiskFailure: document.saveFailed),
                                   presentation: presentation, recordedAtEpochSeconds: Date().timeIntervalSince1970))
         if let problem {
             document.onReceipt = nil
@@ -169,7 +169,7 @@ final class FocusCenter: ObservableObject {
         #selector(NSDocumentController.openDocument(_:)): .openDocument,
         #selector(NSDocument.saveAs(_:)): .openDocument,
         #selector(WriterDocument.duplicateWriting(_:)): .newDocument,
-        #selector(WriterDocument.revertPreservingChanges(_:)): .crossDocumentImport,
+        #selector(WriterDocument.goBackToYesterday(_:)): .crossDocumentImport,
         #selector(WriterDocument.moveSourceToTrash(_:)): .close,
         #selector(WriterDocument.revealInFinder(_:)): .close,
         #selector(WriterDocument.insertImage(_:)): .openDocument,

@@ -25,7 +25,7 @@ def run(*args):
     return subprocess.run(args, check=True, capture_output=True)
 
 entitlements = plistlib.loads(run("codesign", "-d", "--entitlements", "-", "--xml", str(app)).stdout)
-required = {"com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-write", "com.apple.security.network.client"}
+required = {"com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-write", "com.apple.security.files.bookmarks.app-scope", "com.apple.security.network.client"}
 # On-device dictation needs the audio-input capability. It is allowlisted but
 # not required, so an ordinary ad-hoc build still inspects cleanly. Printing
 # the preview needs the print capability inside the sandbox.

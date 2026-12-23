@@ -38,11 +38,11 @@ final class WritingRecordAppTests: XCTestCase {
     func testRecordSpansFirstSaveAndReopening() async throws {
         _ = NSApplication.shared
         let key = SyntheticNativeRecoveryKey()
-        let store = try DocumentStore(configuration: .init(databaseURL: root.appending(path: "recovery.sqlite")), keyProvider: key)
         let journal = try HistoryJournal(configuration: .init(databaseURL: root.appending(path: "history.sqlite")), keyProvider: key)
-        let library = RecoveryLibrary(store: store, history: journal)
+        let folder = root.appending(path: "desk", directoryHint: .isDirectory)
+        let desk = WriterDesk(folder: folder, ownHome: folder.appending(path: "Documents"), shelf: MemoryShelf(), history: HistoryKeeper(journal: journal))
         let document = WriterDocument()
-        document.recoveryLibrary = library
+        document.desk = desk
         document.fileType = "net.daringfireball.markdown"
         document.consent.choose(.requested)
         document.makeWindowControllers()
@@ -61,12 +61,9 @@ final class WritingRecordAppTests: XCTestCase {
         XCTAssertEqual(first.composition, [.typed: 16, .pasted: 7, .unknown: 1])
         XCTAssertTrue(first.isContinuous)
         try await document.save(to: file, ofType: "net.daringfireball.markdown", for: .saveOperation)
-        try await document.flushRecovery(at: .close)
         document.close()
 
-        let reopened = try WriterDocument(contentsOf: file, ofType: "net.daringfireball.markdown")
-        reopened.recoveryLibrary = library
-        reopened.makeWindowControllers()
+        let reopened = try WriterDocument.opening(file, desk: desk)
         try await waitUntilObserving(reopened)
         XCTAssertEqual(reopened.sessionSnapshot?.documentID, id)
         try append(" again", to: reopened, as: .directNativeInput)
@@ -82,7 +79,6 @@ final class WritingRecordAppTests: XCTestCase {
         try append("!", to: reopened, as: .directNativeInput)
         let copied = try await reopened.writingRecord()
         XCTAssertEqual(copied?.composition, [.typed: 23, .pasted: 7, .unknown: 1])
-        try await reopened.flushRecovery(at: .close)
         reopened.close()
     }
 
@@ -95,21 +91,20 @@ final class WritingRecordAppTests: XCTestCase {
                 let folder = root.appending(path: "\(quits)-\(waits)", directoryHint: .isDirectory)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
                 let key = SyntheticNativeRecoveryKey()
-                let store = try DocumentStore(configuration: .init(databaseURL: folder.appending(path: "recovery.sqlite")), keyProvider: key)
                 let configuration = DocumentStoreConfiguration(databaseURL: folder.appending(path: "history.sqlite"))
-                let library = RecoveryLibrary(store: store, history: try HistoryJournal(configuration: configuration, keyProvider: key))
+                let desk = WriterDesk(folder: folder, ownHome: folder.appending(path: "Documents"), shelf: MemoryShelf(),
+                                      history: HistoryKeeper(journal: try HistoryJournal(configuration: configuration, keyProvider: key)))
                 let document = WriterDocument()
-                document.recoveryLibrary = library
+                document.desk = desk
                 document.fileType = "net.daringfireball.markdown"
                 document.consent.choose(.requested)
                 document.makeWindowControllers()
-                await document.awaitRecoveryAttachment()
                 if waits { try await waitUntilObserving(document) }
                 try append("The last", to: document, as: .directNativeInput)
                 try append(" words.", to: document, as: .directNativeInput)
                 let id = try XCTUnwrap(document.sessionSnapshot?.documentID)
                 document.close()
-                if quits { await AppDelegate.finish(library) } else { await HistoryEndings.wait(); await library.closeSharedHistoryJournal() }
+                if quits { await AppDelegate.finish(desk) } else { await desk.history.close() }
 
                 let journal = try HistoryJournal(configuration: configuration, keyProvider: key)
                 let words = try await journal.records(documentID: id).map { String(decoding: $0.record.inserted, as: UTF8.self) }

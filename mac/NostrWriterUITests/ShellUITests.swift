@@ -105,23 +105,15 @@ final class ShellUITests: XCTestCase {
     }
 
     @MainActor
-    func testFirstLaunchConsentAndKeyboardEscape() throws {
+    func testTheFirstLaunchAsksNothing() throws {
         let app = XCUIApplication()
         app.launchEnvironment["NW_TEST_DEFAULTS"] = "com.mariusschober.nostrwriter.tests.\(UUID())"
         app.launch()
-        let decline = app.buttons["Write Without Recording"]
-        XCTAssertTrue(decline.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Start Writing with Recording"].exists)
-        XCTAssertTrue(app.buttons["Learn More"].exists)
-        let consent = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
-        consent.name = "First launch recording consent"; consent.lifetime = .keepAlways
-        add(consent)
-        app.typeKey(.escape, modifierFlags: [])
         let editor = app.textViews["markdown-editor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.sheets.count + app.dialogs.count, 0)
         editor.typeText("Writing without history.")
         XCTAssertEqual(editor.value as? String, "Writing without history.")
-        XCTAssertTrue(app.staticTexts["Recording off"].exists)
         app.terminate()
     }
 

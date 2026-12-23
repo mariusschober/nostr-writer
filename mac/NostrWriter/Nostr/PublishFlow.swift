@@ -58,7 +58,7 @@ final class PublishModel: ObservableObject {
 
     private func prepareReview(for identity: NostrIdentity) async throws {
         let record = try await center.services().publisher.article(documentID: source.documentID.rawValue, location: location,
-                                                                                title: metadata.title, digest: source.digestHex, identityID: identity.id)
+                                                                                digest: source.digestHex, identityID: identity.id)
         chosenRelays = Set(center.relays.publicRelays)
         if let record {
             revisedIdentifier = record.identifier

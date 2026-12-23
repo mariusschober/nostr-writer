@@ -12,33 +12,32 @@ final class QuickPostModel: ObservableObject {
     /// Changes whenever the panel comes forward, so the text field takes focus.
     @Published var appearance = 0
     let center: NostrCenter
-    private let recovery: RecoveryLibrary
+    private let desk: WriterDesk
     private var saving: Task<Void, Never>?
     private var isLoaded = false
 
-    init(center: NostrCenter, recovery: RecoveryLibrary) { self.center = center; self.recovery = recovery }
+    init(center: NostrCenter, desk: WriterDesk) { self.center = center; self.desk = desk }
 
     func load() async {
         _ = try? await center.services()
         guard !isLoaded else { return }
         isLoaded = true
-        guard let saved = try? await recovery.quickPostDraft().string, text.isEmpty else { return }
-        text = saved
+        if text.isEmpty { text = desk.quickNote }
     }
 
-    /// Unfinished posts survive a quit in the encrypted store. If that store is
-    /// unavailable, the text stays in the panel for as long as the app runs.
+    /// What stands here is still here tomorrow.
     private func keepDraft() {
         saving?.cancel()
-        saving = Task { [text, recovery] in
+        saving = Task { [text, desk] in
             guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
-            _ = try? await recovery.saveQuickPostDraft(text)
+            desk.quickNote = text
         }
     }
 
     func flush() async {
         saving?.cancel()
-        _ = try? await recovery.saveQuickPostDraft(text)
+        desk.quickNote = text
+        await desk.settle()
     }
 
     var canPost: Bool { !isPosting && center.active?.canSign == true && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -111,7 +110,7 @@ final class QuickPostController: NSObject {
     private var panel: Panel?
     private var menuBarItem: NSStatusItem?
 
-    init(center: NostrCenter, recovery: RecoveryLibrary) { model = QuickPostModel(center: center, recovery: recovery) }
+    init(center: NostrCenter, desk: WriterDesk) { model = QuickPostModel(center: center, desk: desk) }
 
     func start() {
         KeyboardShortcuts.onKeyUp(for: .quickPost) { [weak self] in self?.toggle() }
@@ -166,18 +165,13 @@ final class QuickPostController: NSObject {
     }
 
     /// Moves the text into a document. The panel lets go of it only after the
-    /// document holds it.
+    /// document has its file.
     private func openAsDocument() {
         do {
-            let source = try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: Data(model.text.utf8))
-            let document = WriterDocument()
-            document.fileType = "net.daringfireball.markdown"
-            document.recoveryLibrary = (NSApp.delegate as? AppDelegate)?.recoveryLibrary
-            try document.restoreRecoveredSource(source, title: "Untitled")
-            NSDocumentController.shared.addDocument(document)
-            document.makeWindowControllers(); document.showWindows()
+            let words = model.text, document = try WriterDocument.open(Data(words.utf8))
             NSApp.activate(ignoringOtherApps: true)
-            model.text = ""; panel?.orderOut(nil)
+            panel?.orderOut(nil)
+            Task { if await document.saveNow(), model.text == words { model.text = "" } }
         } catch { model.problem = error.localizedDescription }
     }
 }

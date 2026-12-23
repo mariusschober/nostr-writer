@@ -34,12 +34,11 @@ final class ExportPreviewModel: ObservableObject {
 
     /// Loads this document's own settings once, then typesets.
     func start() {
-        guard let document, let library = document.recoveryLibrary, let id = document.sessionSnapshot?.documentID else { return render() }
+        guard let document else { return }
         rendering = Task { [weak self] in
-            await document.awaitRecoveryAttachment()
-            let saved = try? await library.exportOptions(id)
+            await document.awaitNumber()
             guard let self, !Task.isCancelled else { return }
-            if let saved { self.options = saved }
+            if let saved = document.exportOptions { self.options = saved }
             self.hasLoaded = true
             self.render()
         }
@@ -103,11 +102,7 @@ final class ExportPreviewModel: ObservableObject {
         }
     }
 
-    private func save() {
-        guard let library = document?.recoveryLibrary, let id = document?.sessionSnapshot?.documentID else { return }
-        let options = options
-        Task { try? await library.recordExportOptions(options, for: id) }
-    }
+    private func save() { document?.exportOptions = options }
 
     /// Waits until the pages on screen belong to the current text.
     func settled() async -> Bool {

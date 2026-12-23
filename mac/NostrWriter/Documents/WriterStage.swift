@@ -8,7 +8,8 @@ final class WritingPage: NSViewController {
     let scroll = NSScrollView()
     let placeholder = NSTextField(labelWithString: "Write what you think.")
     let strip = NSStackView()
-    let warning = NSTextField(labelWithString: "")
+    private let notice = NSTextField(labelWithString: "")
+    let noticeAction = NSButton(title: "", target: nil, action: nil)
     private let editor: MarkdownTextView
     private var scrollTop: NSLayoutConstraint?
     private var placeholderLeading: NSLayoutConstraint?
@@ -26,11 +27,15 @@ final class WritingPage: NSViewController {
         placeholder.textColor = WriterColor.sign
         placeholder.setAccessibilityElement(false)
         strip.orientation = .horizontal; strip.spacing = 14
-        warning.font = .systemFont(ofSize: 11); warning.textColor = WriterColor.quiet
-        warning.lineBreakMode = .byTruncatingTail
-        warning.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        warning.setAccessibilityIdentifier("recovery-warning")
-        let foot = NSStackView(views: [warning, strip])
+        notice.font = .systemFont(ofSize: 11); notice.textColor = WriterColor.quiet
+        notice.lineBreakMode = .byTruncatingTail
+        notice.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        notice.setAccessibilityIdentifier("notice")
+        noticeAction.isBordered = false; noticeAction.controlSize = .small
+        noticeAction.setAccessibilityIdentifier("notice-action")
+        let news = NSStackView(views: [notice, noticeAction])
+        news.spacing = 6
+        let foot = NSStackView(views: [news, strip])
         foot.orientation = .vertical; foot.alignment = .leading; foot.spacing = 2
         for item in [scroll, placeholder, foot] { item.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(item) }
         // Text ends below the toolbar, which has no background of its own.
@@ -44,17 +49,22 @@ final class WritingPage: NSViewController {
             foot.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18), foot.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
             foot.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -10),
             strip.widthAnchor.constraint(equalTo: foot.widthAnchor), strip.heightAnchor.constraint(equalToConstant: 20),
-            warning.widthAnchor.constraint(lessThanOrEqualTo: foot.widthAnchor)
+            news.widthAnchor.constraint(lessThanOrEqualTo: foot.widthAnchor)
         ])
+        news.isHidden = true
         editor.onInsetChange = { [weak self] inset in
             self?.placeholderLeading?.constant = inset.width
             self?.placeholderTop?.constant = inset.height + (self?.bar == nil ? 0 : 46)
         }
     }
 
-    func showWarning(_ text: String) {
-        warning.stringValue = text
-        warning.isHidden = text.isEmpty
+    /// One sentence, and the one thing to do about it.
+    func show(_ text: String, action: String?) {
+        guard text != notice.stringValue || (action ?? "") != noticeAction.title else { return }
+        notice.stringValue = text
+        noticeAction.attributedTitle = NSAttributedString(string: action ?? "", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: WriterColor.link])
+        notice.superview?.isHidden = text.isEmpty; noticeAction.isHidden = action == nil
+        if !text.isEmpty { NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue]) }
     }
 
     func showBar(_ new: NSView?) {
