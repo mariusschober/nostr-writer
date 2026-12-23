@@ -1,3 +1,5 @@
+// The rehearsal transport these tests publish to is not part of the released app.
+#if DEBUG
 import Foundation
 import WriterFoundation
 import WriterNostr
@@ -99,3 +101,4 @@ final class NostrCenterTests: XCTestCase {
         throw CancellationError()
     }
 }
+#endif

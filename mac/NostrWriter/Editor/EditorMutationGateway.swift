@@ -185,12 +185,9 @@ final class EditorMutationGateway {
         reconcileWithWholeDocument(live: Self.bytes(of: editor), snapshot: snapshot, cause: origin)
     }
 
-    /// The text view's string is not stored as UTF-8. Converting it once is far
-    /// quicker than reading it byte by byte through the bridge.
     private static func bytes(of editor: MarkdownTextView) -> Data {
-        var text = editor.string
-        text.makeContiguousUTF8()
-        return Data(text.utf8)
+        guard let storage = editor.textStorage else { return Data(editor.string.utf8) }
+        return NativeText.utf8(of: storage.mutableString)
     }
 
     private func reconcileWithWholeDocument(live: Data, snapshot: SourceSnapshot, cause: EditOrigin?) {

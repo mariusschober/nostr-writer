@@ -35,7 +35,7 @@ jobs:
     with:
       runner: macos-26-intel
   older-mac:
-    # The oldest macOS and the only Intel processor GitHub still offers.
+    # The oldest macOS GitHub still offers, on an Intel processor.
     needs: [first, second, third, fourth]
     if: ${{ !cancelled() && contains(needs.*.result, 'success') }}
     runs-on: macos-15-intel

@@ -21,7 +21,7 @@ enum HelpTopic: String, CaseIterable, Identifiable {
         case .publishing: "Publishing"
         case .drafts: "Encrypted drafts"
         case .quickPost: "Quick Post"
-        case .moving: "Moving, backing up, removing"
+        case .moving: "Moving and removing"
         case .updates: "Updates"
         }
     }

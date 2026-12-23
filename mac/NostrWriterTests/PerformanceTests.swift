@@ -56,6 +56,8 @@ final class PerformanceTests: XCTestCase {
                     controller.window?.displayIfNeeded()
                 })
             }
+            let slowest = keys.enumerated().sorted { $0.element > $1.element }.prefix(6).map { "\($0.offset):\(Int($0.element))" }
+            print("PERFORMANCE slowest place=\(place) key:ms \(slowest.joined(separator: " "))")
             keys.sort()
             let p95 = keys[keys.count * 95 / 100]
             print("PERFORMANCE words=\(words) place=\(place) openMS=\(Int(opening)) keyMedianMS=\(String(format: "%.1f", keys[keys.count / 2])) keyP95MS=\(String(format: "%.1f", p95)) keyMaxMS=\(String(format: "%.1f", keys.last!))")
@@ -63,8 +65,8 @@ final class PerformanceTests: XCTestCase {
         }
         // Where the time goes, to know what to look at when a number grows.
         let source = try XCTUnwrap(document.sessionSnapshot)
-        var text = ""
-        let reading = milliseconds { text = editor.string; text.makeContiguousUTF8() }
+        let storage = try XCTUnwrap(editor.textStorage)
+        let reading = milliseconds { _ = NativeText.utf8(of: storage.mutableString) }
         let checking = try milliseconds { _ = try SourceSnapshot(documentID: source.documentID, revision: source.revision, utf8: source.utf8) }
         let status = milliseconds { controller.refreshStatus() }
         let headings = milliseconds { _ = EditorOutline.items(in: source) }
