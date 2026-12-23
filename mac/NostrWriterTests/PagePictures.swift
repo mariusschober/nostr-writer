@@ -17,6 +17,11 @@ enum PagePictures {
         let view = try XCTUnwrap(window.contentView)
         settle(window)
         let picture = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        // The window's own paper lies below everything and isn't part of the view.
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: picture)
+        window.effectiveAppearance.performAsCurrentDrawingAppearance { window.backgroundColor.setFill(); view.bounds.fill() }
+        NSGraphicsContext.restoreGraphicsState()
         view.cacheDisplay(in: view.bounds, to: picture)
         try XCTUnwrap(picture.representation(using: .png, properties: [:])).write(to: folder.appending(path: "\(name).png"))
     }

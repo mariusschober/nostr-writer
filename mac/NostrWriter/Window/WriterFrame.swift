@@ -17,7 +17,7 @@ final class WriterFrame: NSViewController {
     private let veil = VeilView()
     /// Publish: another view of the same text, in front of the page.
     private var other: NSView?
-    private var drawer: NSView?, margin: NSView?, sheet: NSView?, keys: NSView?
+    private(set) var drawer: NSView?, margin: NSView?, sheet: NSView?, keys: NSView?
     /// The author moved the mouse, so everything is wanted back.
     var onMouseMove: ((NSPoint) -> Void)?
     /// A window with narrow margins lays them over the page.
@@ -247,10 +247,14 @@ struct InMargin<Content: View>: View {
 
     var body: some View {
         if isRaised {
-            content.padding(16)
+            // In a low window it is scrolled, never cut.
+            ViewThatFits(in: .vertical) {
+                content.padding(16)
+                ScrollView(.vertical, showsIndicators: false) { content.padding(16) }
+            }
                 .background(Color(nsColor: WriterColor.raise), in: .rect(cornerRadius: 12))
-                .shadow(color: Color(nsColor: WriterColor.ink).opacity(0.08), radius: 3, y: 2)
-                .shadow(color: Color(nsColor: WriterColor.ink).opacity(0.16), radius: 20, y: 12)
+                .shadow(color: Color(nsColor: WriterColor.shade).opacity(0.08), radius: 3, y: 2)
+                .shadow(color: Color(nsColor: WriterColor.shade).opacity(0.16), radius: 20, y: 12)
         } else { content }
     }
 }

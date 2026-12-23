@@ -10,8 +10,8 @@ struct KeysCard: View {
         HStack(alignment: .top, spacing: 40) { column(keys.prefix(half)); column(keys.dropFirst(half)) }
             .padding(.horizontal, 26).padding(.vertical, 20)
             .background(Color(nsColor: WriterColor.raise), in: .rect(cornerRadius: 12))
-            .shadow(color: Color(nsColor: WriterColor.ink).opacity(0.08), radius: 3, y: 2)
-            .shadow(color: Color(nsColor: WriterColor.ink).opacity(0.16), radius: 16, y: 10)
+            .shadow(color: Color(nsColor: WriterColor.shade).opacity(0.08), radius: 3, y: 2)
+            .shadow(color: Color(nsColor: WriterColor.shade).opacity(0.16), radius: 16, y: 10)
             .padding(36)
             .accessibilityHidden(true)
     }

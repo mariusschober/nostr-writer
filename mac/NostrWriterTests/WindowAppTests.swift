@@ -98,6 +98,26 @@ final class WindowAppTests: XCTestCase {
         }
     }
 
+    func testWhatLiesOverThePageKeepsItsUpperEdgeAndStaysInTheWindow() async throws {
+        let document = try text("Low", "A low window.\n"), window = try window(document), content = try XCTUnwrap(window.window?.contentView)
+        window.window?.setContentSize(NSSize(width: 760, height: 520))
+        content.layoutSubtreeIfNeeded()
+        window.togglePageSettings(nil); content.layoutSubtreeIfNeeded()
+        let settings = try XCTUnwrap(window.frame.margin)
+        XCTAssertGreaterThanOrEqual(settings.frame.minY, 56); XCTAssertLessThanOrEqual(settings.frame.maxY, 520)
+        window.togglePageSettings(nil)
+
+        window.openAnything(nil); content.layoutSubtreeIfNeeded()
+        let panel = try XCTUnwrap(window.frame.sheet?.subviews.first), before = panel.frame
+        for name in ["One", "Two", "Three"] {
+            let other = try text(name, "\(name).\n")
+            let isSaved = await other.saveNow(); XCTAssertTrue(isSaved)
+        }
+        window.closeOpener(); window.openAnything(nil)
+        try await waitFor("more rows") { content.layoutSubtreeIfNeeded(); return (window.frame.sheet?.subviews.first?.frame.height ?? 0) > before.height + 40 }
+        XCTAssertEqual(window.frame.sheet?.subviews.first?.frame.minY, before.minY)
+    }
+
     func testThePlaceStaysWithTheText() async throws {
         let one = try text("One", "One.\n"), two = try text("Two", "Two.\n"), window = try window(one)
         window.go(to: .revise)

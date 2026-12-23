@@ -120,6 +120,8 @@ struct OpenSheet: View {
     @ObservedObject var model: OpenModel
     let face: WriterFace
     var onClose: () -> Void
+    /// It has more or fewer rows now.
+    var onResize: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -141,9 +143,10 @@ struct OpenSheet: View {
             }
         }
         .padding(14)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in onResize() }
         .background(Color(nsColor: WriterColor.raise), in: .rect(cornerRadius: 16))
-        .shadow(color: Color(nsColor: WriterColor.ink).opacity(0.08), radius: 3, y: 2)
-        .shadow(color: Color(nsColor: WriterColor.ink).opacity(0.20), radius: 30, y: 26)
+        .shadow(color: Color(nsColor: WriterColor.shade).opacity(0.08), radius: 3, y: 2)
+        .shadow(color: Color(nsColor: WriterColor.shade).opacity(0.20), radius: 30, y: 26)
         .accessibilityElement(children: .contain).accessibilityLabel("Open anything")
         .onChange(of: model.rows.first?.id) { _, _ in
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: model.rows.first?.words ?? "Nothing found", .priority: NSAccessibilityPriorityLevel.medium.rawValue])
