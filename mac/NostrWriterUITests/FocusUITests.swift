@@ -40,7 +40,7 @@ final class FocusUITests: XCTestCase {
 
     @MainActor
     private func keep(_ name: String) {
-        let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        let attachment = XCTAttachment(screenshot: XCUIApplication().windows.firstMatch.screenshot())
         attachment.name = name; attachment.lifetime = .keepAlways
         add(attachment)
     }
