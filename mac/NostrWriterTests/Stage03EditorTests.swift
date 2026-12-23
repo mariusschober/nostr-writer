@@ -175,7 +175,7 @@ final class Stage03EditorTests: XCTestCase {
 
         // A repeated delegate callback with identical bytes must not publish
         // another revision or a duplicate receipt.
-        controller.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        controller.page.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
         let stable = try XCTUnwrap(document.session?.snapshot)
         XCTAssertEqual(stable.revision, after.revision)
         XCTAssertEqual(stable.utf8, after.utf8)
@@ -220,12 +220,12 @@ final class Stage03EditorTests: XCTestCase {
 
         // While text is marked, the live editor may show composition, but the
         // document publishes nothing: intermediate IME text is not a commit.
-        controller.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        controller.page.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
         XCTAssertEqual(document.session?.snapshot, before, "a marked-text change must not publish a revision")
 
         // A real commit replaces the marked range and is recorded as IME commit.
         editor.insertText("日本", replacementRange: editor.markedRange())
-        controller.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        controller.page.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
         XCTAssertFalse(editor.hasMarkedText())
         XCTAssertEqual(document.session?.lastMutation?.command.origin, .nativeIMECommit)
         XCTAssertEqual(document.sourceBytes, Data("日本".utf8))
@@ -377,7 +377,7 @@ final class Stage03EditorTests: XCTestCase {
                 return false
             })
         let controller = WriterWindowController(writerDocument: document, dictationGate: gate)
-        controller.toggleDictation(nil)
+        controller.page.toggleDictation(nil)
         await fulfillment(of: [speechRequested], timeout: 5)
         let reply = try XCTUnwrap(speechReply)
         speechReply = nil
@@ -509,7 +509,7 @@ final class Stage03EditorTests: XCTestCase {
         editor.paste(nil)
         XCTAssertEqual(editor.pendingDelivery, .unknown, "not allowed to paste")
         editor.isEditable = true
-        editor.delegate = controller
+        editor.delegate = controller.page
         editor.insertText("a", replacementRange: NSRange(location: NSNotFound, length: 0))
         XCTAssertEqual(origin(of: document), .directNativeInput)
         editor.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -709,7 +709,7 @@ final class Stage03EditorTests: XCTestCase {
         _ = controller.gateway.shouldChange(in: NSRange(location: 0, length: 1), replacement: "X")
         // Make the live editor disagree with the prediction "Xbcdef".
         editor.string = "abcdefZ"
-        controller.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        controller.page.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
 
         let mutation = try XCTUnwrap(document.session?.lastMutation)
         XCTAssertEqual(Data(editor.string.utf8), document.sourceBytes,

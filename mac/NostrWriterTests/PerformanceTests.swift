@@ -83,7 +83,7 @@ final class PerformanceTests: XCTestCase {
         let storage = try XCTUnwrap(editor.textStorage)
         let reading = milliseconds { _ = NativeText.utf8(of: storage.mutableString) }
         let checking = try milliseconds { _ = try SourceSnapshot(documentID: source.documentID, revision: source.revision, utf8: source.utf8) }
-        let status = milliseconds { controller.refreshStatus() }
+        let status = milliseconds { controller.page.refreshStatus() }
         let headings = milliseconds { _ = EditorOutline.items(in: source) }
         print("PERFORMANCE parts readingMS=\(reading) checkingMS=\(checking) statusMS=\(status) headingsMS=\(headings)")
         XCTAssertLessThanOrEqual(opening, 3_000)

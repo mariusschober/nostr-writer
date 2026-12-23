@@ -1,18 +1,19 @@
 import AppKit
 import SwiftUI
 
-/// The writing page: a centred column, one quiet line below it and, during a
-/// focus session, one line above it.
+/// The writing page: a centred column that fills the window and, at its lower
+/// left, one sentence when something needs the author. During a focus session
+/// one line stands above it.
 @MainActor
 final class WritingPage: NSViewController {
     let scroll = PageScroll()
     let placeholder = NSTextField(labelWithString: "Write what you think.")
-    let strip = NSStackView()
     private let notice = NSTextField(labelWithString: "")
     let noticeAction = NSButton(title: "", target: nil, action: nil)
     private let editor: MarkdownTextView
     private var scrollTop: NSLayoutConstraint?
     private var bar: NSView?
+    private var noticeStart: NSLayoutConstraint?
 
     init(editor: MarkdownTextView) { self.editor = editor; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { nil }
@@ -25,36 +26,31 @@ final class WritingPage: NSViewController {
         // The first line begins at 22 % of the window, the last can be written well above its edge.
         scroll.automaticallyAdjustsContentInsets = false
         placeholder.setAccessibilityElement(false)
-        strip.orientation = .horizontal; strip.spacing = 14
-        notice.font = .systemFont(ofSize: 11); notice.textColor = WriterColor.quiet
+        notice.font = .systemFont(ofSize: 12.5); notice.textColor = WriterColor.quiet
         notice.lineBreakMode = .byTruncatingTail
         notice.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         notice.setAccessibilityIdentifier("notice")
-        noticeAction.isBordered = false; noticeAction.controlSize = .small
+        noticeAction.isBordered = false
         noticeAction.setAccessibilityIdentifier("notice-action")
-        let news = NSStackView(views: [notice, noticeAction])
-        news.spacing = 6
-        let foot = NSStackView(views: [news, strip])
-        foot.orientation = .vertical; foot.alignment = .leading; foot.spacing = 2
+        let news = NewsLine(views: [notice, noticeAction])
+        news.spacing = 6; news.isHidden = true
         editor.addSubview(placeholder)
-        for item in [scroll, foot] { item.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(item) }
-        // Text ends below the toolbar, which has no background of its own.
-        let scrollTop = scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
-        self.scrollTop = scrollTop
+        for item in [scroll, news] { item.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(item) }
+        let scrollTop = scroll.topAnchor.constraint(equalTo: view.topAnchor), noticeStart = news.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 60)
+        (self.scrollTop, self.noticeStart) = (scrollTop, noticeStart)
         NSLayoutConstraint.activate([
-            scrollTop,
+            scrollTop, noticeStart,
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: foot.topAnchor, constant: -6),
-            foot.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18), foot.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
-            foot.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -10),
-            strip.widthAnchor.constraint(equalTo: foot.widthAnchor), strip.heightAnchor.constraint(equalToConstant: 20),
-            news.widthAnchor.constraint(lessThanOrEqualTo: foot.widthAnchor)
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            news.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24),
+            news.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12)
         ])
-        news.isHidden = true
     }
 
     override func viewDidLayout() {
         super.viewDidLayout()
+        // Six points of paper lie around the sentence, so that words behind it don't disturb.
+        noticeStart?.constant = max(18, editor.convert(NSPoint(x: editor.columnStart, y: 0), to: view).x - 6)
         let height = view.bounds.height, above = height - scroll.frame.maxY
         let insets = NSEdgeInsets(top: max(0, (height * 0.22).rounded() - above), left: 0, bottom: (height * 0.55).rounded(), right: 0)
         guard insets.top != scroll.contentInsets.top || insets.bottom != scroll.contentInsets.bottom else { return }
@@ -80,7 +76,7 @@ final class WritingPage: NSViewController {
     func show(_ text: String, action: String?) {
         guard text != notice.stringValue || (action ?? "") != noticeAction.title else { return }
         notice.stringValue = text
-        noticeAction.attributedTitle = NSAttributedString(string: action ?? "", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: WriterColor.link])
+        noticeAction.attributedTitle = NSAttributedString(string: action ?? "", attributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .semibold), .foregroundColor: WriterColor.ink])
         notice.superview?.isHidden = text.isEmpty; noticeAction.isHidden = action == nil
         if !text.isEmpty { NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue]) }
     }
@@ -97,7 +93,7 @@ final class WritingPage: NSViewController {
                 new.leadingAnchor.constraint(equalTo: view.leadingAnchor), new.trailingAnchor.constraint(equalTo: view.trailingAnchor)
             ])
             scrollTop = scroll.topAnchor.constraint(equalTo: new.bottomAnchor)
-        } else { scrollTop = scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor) }
+        } else { scrollTop = scroll.topAnchor.constraint(equalTo: view.topAnchor) }
         scrollTop?.isActive = true
         view.needsLayout = true
     }
@@ -110,110 +106,32 @@ private final class PaperView: NSView {
     required init?(coder: NSCoder) { nil }
 }
 
-/// A place beside the page that is empty until somebody wants to see it.
-@MainActor
-final class LatePane: NSViewController {
-    private var make: (@MainActor () -> NSViewController)?
-
-    init(_ make: @escaping @MainActor () -> NSViewController) { self.make = make; super.init(nibName: nil, bundle: nil) }
+/// The sentence at the foot of the page, on a little paper of its own.
+private final class NewsLine: NSStackView {
+    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true; edgeInsets = NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6); layer?.cornerRadius = 6 }
     required init?(coder: NSCoder) { nil }
-    override func loadView() { view = NSView() }
-
-    func fill() {
-        guard let make else { return }
-        self.make = nil
-        let pane = make()
-        addChild(pane)
-        pane.view.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(pane.view)
-        NSLayoutConstraint.activate([
-            pane.view.topAnchor.constraint(equalTo: view.topAnchor), pane.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            pane.view.leadingAnchor.constraint(equalTo: view.leadingAnchor), pane.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
-        ])
-    }
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = WriterColor.paper.cgColor }
 }
 
-/// Library, page and passage inspector, side by side as the system draws them.
-@MainActor
-final class WriterStage: NSViewController {
-    let page: WritingPage
-    private let split = NSSplitViewController()
-    private let sidebar: NSSplitViewItem
-    private let inspector: NSSplitViewItem
-    /// The author moved the mouse, so everything is wanted back.
-    var onMouseMove: ((NSPoint) -> Void)?
-    let circles = CirclesView(frame: NSRect(x: 0, y: 0, width: 52, height: 12))
-
-    init(page: WritingPage, sidebar: LatePane, inspector: LatePane) {
-        self.page = page
-        self.sidebar = NSSplitViewItem(sidebarWithViewController: sidebar)
-        self.inspector = NSSplitViewItem(inspectorWithViewController: inspector)
-        super.init(nibName: nil, bundle: nil)
-        self.sidebar.minimumThickness = 180; self.sidebar.maximumThickness = 300
-        self.sidebar.isCollapsed = !ApplicationEnvironment.defaults.bool(forKey: "showsLibrary")
-        self.inspector.minimumThickness = 260; self.inspector.maximumThickness = 420
-        self.inspector.isCollapsed = true
-        if !self.sidebar.isCollapsed { sidebar.fill() }
-        let middle = NSSplitViewItem(viewController: page)
-        middle.minimumThickness = 320
-        split.splitViewItems = [self.sidebar, middle, self.inspector]
-    }
-    required init?(coder: NSCoder) { nil }
-
-    override func loadView() {
-        view = NSView()
-        addChild(split)
-        split.view.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(split.view)
-        NSLayoutConstraint.activate([
-            split.view.topAnchor.constraint(equalTo: view.topAnchor), split.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            split.view.leadingAnchor.constraint(equalTo: view.leadingAnchor), split.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
-        ])
-        circles.translatesAutoresizingMaskIntoConstraints = false; circles.alphaValue = 0
-        circles.setAccessibilityElement(false)
-        view.addSubview(circles)
-        NSLayoutConstraint.activate([
-            circles.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20), circles.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
-            circles.widthAnchor.constraint(equalToConstant: 52), circles.heightAnchor.constraint(equalToConstant: 12)
-        ])
-        view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
-    }
-
-    override func mouseMoved(with event: NSEvent) { onMouseMove?(event.locationInWindow); super.mouseMoved(with: event) }
-
-    var showsSidebar: Bool {
-        get { !sidebar.isCollapsed }
-        set { set(sidebar, newValue) }
-    }
-    var showsInspector: Bool {
-        get { !inspector.isCollapsed }
-        set { set(inspector, newValue) }
-    }
-
-    private func set(_ item: NSSplitViewItem, _ shown: Bool) {
-        guard item.isCollapsed == shown else { return }
-        if shown { (item.viewController as? LatePane)?.fill() }
-        if view.window?.isVisible == true, !Motion.isReduced { Motion.drawer.run { item.animator().isCollapsed = !shown } }
-        else { item.isCollapsed = !shown }
-    }
-}
-
-/// Lets the bar and the line below the page leave while words are coming, and
-/// brings them back when the mouse moves.
+/// Lets everything around the page leave while words are coming, and brings it
+/// back when the mouse moves.
 @MainActor
 final class QuietChrome {
     private weak var window: NSWindow?
-    private let strip: NSView, circles: NSView
+    private let around: [NSView], circles: NSView
+    /// Where one reads over a text, the bar stays.
+    var isHeld = false { didSet { if isHeld { show() } } }
     private(set) var isQuiet = false
     private var keys = 0
     private var mouse: NSPoint?
 
-    init(window: NSWindow, strip: NSView, circles: NSView) { self.window = window; self.strip = strip; self.circles = circles }
+    init(window: NSWindow, around: [NSView], circles: NSView) { self.window = window; self.around = around; self.circles = circles }
 
     /// The first two keys may be a slip, the third is writing.
     func typing() {
         // With VoiceOver, everything stays where it can be found.
-        guard !isQuiet, !NSWorkspace.shared.isVoiceOverEnabled, window?.attachedSheet == nil else { return }
+        guard !isQuiet, !isHeld, !NSWorkspace.shared.isVoiceOverEnabled, window?.attachedSheet == nil else { return }
         keys += 1
         guard keys >= 3 else { return }
         isQuiet = true; mouse = nil
@@ -238,7 +156,7 @@ final class QuietChrome {
         let titlebar = window?.standardWindowButton(.closeButton)?.superview
         let hasLights = window?.styleMask.contains(.fullScreen) == false && window?.styleMask.contains(.closable) == true
         motion.run {
-            strip.animator().alphaValue = alpha
+            for view in around { view.animator().alphaValue = alpha }
             titlebar?.animator().alphaValue = alpha
             circles.animator().alphaValue = hasLights ? 1 - alpha : 0
         }

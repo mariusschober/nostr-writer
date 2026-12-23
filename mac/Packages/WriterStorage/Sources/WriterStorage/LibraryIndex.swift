@@ -13,6 +13,12 @@ public struct LibraryText: Identifiable, Equatable, Sendable {
     /// False while the file lies in iCloud only. It is fetched when somebody opens it.
     public var isHere: Bool
     public var id: String { path }
+
+    public init(path: String, number: UUID? = nil, title: String = "", modified: Double = 0, size: Int = 0, words: Int = 0, publishedAt: Double? = nil, isHere: Bool = true) {
+        (self.path, self.number, self.title, self.modified) = (path, number, title, modified)
+        (self.size, self.words, self.publishedAt, self.isHere) = (size, words, publishedAt, isHere)
+    }
+
     public var url: URL { URL(fileURLWithPath: path) }
 }
 

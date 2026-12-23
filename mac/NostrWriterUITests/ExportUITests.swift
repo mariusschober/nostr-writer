@@ -13,7 +13,7 @@ final class ExportUITests: XCTestCase {
         let editor = app.textViews["markdown-editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         editor.typeText("# On quiet tools\n\nA synthetic page for the interface test, with *emphasis* and a [link](https://example.com).\n\n> A quotation.\n\n1. One\n2. Two")
-        app.typeKey("p", modifierFlags: [.command, .option])
+        app.typeKey("3", modifierFlags: .command)
         let status = app.staticTexts["preview-status"]
         XCTAssertTrue(status.waitForExistence(timeout: 10))
         let ready = expectation(for: NSPredicate(format: "value BEGINSWITH '1 page'"), evaluatedWith: status)
@@ -23,7 +23,7 @@ final class ExportUITests: XCTestCase {
         XCTAssertTrue(app.menuButtons["preview-export"].firstMatch.waitForExistence(timeout: 5) || app.popUpButtons["preview-export"].exists)
         sleep(1)
         keep("export-manuscript")
-        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey("1", modifierFlags: .command)
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertTrue(try XCTUnwrap(editor.value as? String).hasPrefix("# On quiet tools"))
         app.terminate()

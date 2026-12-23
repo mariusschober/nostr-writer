@@ -14,7 +14,7 @@ final class FocusUITests: XCTestCase {
         let editor = app.textViews["markdown-editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         editor.typeText("Before the session.")
-        app.typeKey("f", modifierFlags: [.command, .option])
+        app.typeKey("f", modifierFlags: [.command, .shift])
         let start = app.buttons["focus-start"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         keep("focus-setup")
@@ -26,7 +26,7 @@ final class FocusUITests: XCTestCase {
         keep("focus-locked")
         app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(editor.exists, "Close rests during a locked session")
-        app.typeKey("e", modifierFlags: [.command, .option])
+        app.typeKey("f", modifierFlags: [.command, .shift])
         let countdown = app.staticTexts["focus-countdown"]
         XCTAssertTrue(countdown.waitForExistence(timeout: 5))
         keep("focus-ending")

@@ -122,7 +122,6 @@ final class ExportPreviewModel: ObservableObject {
 
 struct ExportPreviewView: View {
     @ObservedObject var model: ExportPreviewModel
-    var onClose: () -> Void
     var onExport: (ExportFormat) -> Void
     var onPrint: () -> Void
     @State private var showsOptions = false
@@ -131,8 +130,6 @@ struct ExportPreviewView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Button { onClose() } label: { Label("Back to Writing", systemImage: "chevron.left") }
-                    .keyboardShortcut(.cancelAction).accessibilityIdentifier("preview-close")
                 Spacer(minLength: 0)
                 Picker("Style", selection: $model.options.template) {
                     Text("Editorial").tag(ExportJob.Template.editorial)
@@ -302,33 +299,21 @@ final class ExportPreviewController {
     private let hosting: NSHostingView<ExportPreviewView>
     private weak var window: NSWindow?
 
-    init(document: WriterDocument, window: NSWindow, onClose: @escaping () -> Void) {
+    init(document: WriterDocument, window: NSWindow) {
         let model = ExportPreviewModel(document: document)
         self.model = model
         self.window = window
-        hosting = NSHostingView(rootView: ExportPreviewView(model: model, onClose: onClose, onExport: { _ in }, onPrint: {}))
-        hosting.rootView = ExportPreviewView(model: model, onClose: onClose,
+        hosting = NSHostingView(rootView: ExportPreviewView(model: model, onExport: { _ in }, onPrint: {}))
+        hosting.rootView = ExportPreviewView(model: model,
             onExport: { [weak self] in self?.export($0) }, onPrint: { [weak self] in self?.printPages() })
+        hosting.sizingOptions = []; hosting.safeAreaRegions = []
         hosting.setAccessibilityLabel("Preview and export")
     }
 
-    func show(in root: NSView) {
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        // The window's own minimum decides the size, never the preview.
-        hosting.sizingOptions = []
-        root.addSubview(hosting)
-        NSLayoutConstraint.activate([
-            hosting.leadingAnchor.constraint(equalTo: root.leadingAnchor), hosting.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            hosting.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor), hosting.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-        ])
-        window?.makeFirstResponder(hosting)
-        model.start()
-    }
+    var view: NSView { hosting }
 
-    func remove() {
-        model.cancel()
-        hosting.removeFromSuperview()
-    }
+    func start() { model.start() }
+    func stop() { model.cancel() }
 
     func export(_ format: ExportFormat) {
         Task {

@@ -72,6 +72,17 @@ extension WriterDocument {
     }
 }
 
+/// The text of a window, as short as the tests like to say it.
+@MainActor
+extension WriterWindowController {
+    var editor: MarkdownTextView { page.editor }
+    var gateway: EditorMutationGateway { page.gateway }
+    var text: PageStorage { page.text }
+    var look: PageLook { page.look }
+    var hands: Hands { page.hands }
+    var nextLine: NextLineView { page.nextLine }
+}
+
 @MainActor
 final class CloseProbe: NSObject {
     var answer: CheckedContinuation<Bool, Never>?

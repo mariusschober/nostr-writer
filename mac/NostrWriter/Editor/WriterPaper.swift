@@ -65,6 +65,9 @@ enum WriterColor {
     static var link: NSColor { dynamic(\.violet) }
     static var quiet: NSColor { dynamic(\.quiet) }
     static var line: NSColor { dynamic(\.line) }
+    static var raise: NSColor { dynamic(\.raise) }
+    static var rest: NSColor { dynamic(\.rest) }
+    static var select: NSColor { dynamic(\.select) }
 
     private static func dynamic(_ part: KeyPath<Paper, Ink> & Sendable) -> NSColor {
         NSColor(name: nil) { appearance in
