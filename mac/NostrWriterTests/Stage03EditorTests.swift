@@ -12,6 +12,38 @@ import WriterFoundation
 /// faked here.
 @MainActor
 final class Stage03EditorTests: XCTestCase {
+    /// Opening a code block above a whole book must not hold up the key, and
+    /// still reaches the end of the book, whatever is typed meanwhile.
+    func testACodeBlockOpenedInALongTextIsDressedInSteps() throws {
+        let styler = MarkdownStyler(), storage = NSTextStorage(string: String(repeating: "A line with *signs* in it.\n", count: 1_000))
+        styler.use(.systemFont(ofSize: 18))
+        storage.delegate = styler
+        styler.restyle(storage)
+        func isCode(at location: Int) -> Bool {
+            (storage.attribute(.font, at: location, effectiveRange: nil) as? NSFont)?.fontDescriptor.symbolicTraits.contains(.monoSpace) == true
+        }
+        func finish() {
+            for _ in 0..<500 where styler.hasUnfinishedWork { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+            XCTAssertFalse(styler.hasUnfinishedWork)
+        }
+        storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "```\n")
+        XCTAssertTrue(styler.hasUnfinishedWork)
+        XCTAssertTrue(isCode(at: 10))
+        XCTAssertFalse(isCode(at: storage.length - 5))
+        // Words before and after the place the work has reached.
+        storage.replaceCharacters(in: NSRange(location: 4, length: 0), with: "New words. ")
+        storage.replaceCharacters(in: NSRange(location: storage.length - 30, length: 5), with: "")
+        finish()
+        XCTAssertTrue(isCode(at: storage.length / 2))
+        XCTAssertTrue(isCode(at: storage.length - 5))
+        // Opened and closed again before the end was reached.
+        storage.replaceCharacters(in: NSRange(location: 0, length: 4), with: "")
+        storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "```\n")
+        storage.replaceCharacters(in: NSRange(location: 0, length: 4), with: "")
+        finish()
+        for location in stride(from: 0, to: storage.length, by: 200) { XCTAssertFalse(isCode(at: location)) }
+    }
+
     override func setUp() {
         super.setUp()
         // Keep preferences out of the owner's real defaults and prevent an

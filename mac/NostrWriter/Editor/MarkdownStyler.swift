@@ -33,7 +33,8 @@ extension ShapeStyle where Self == Color {
 /// the characters stay exactly as written.
 ///
 /// Work is bounded by the edited paragraph, so a keystroke costs the same in a
-/// note and in a book. Only opening or closing a code block reaches further.
+/// note and in a book. Opening or closing a code block changes what follows:
+/// the next page at once, the rest of a long text in small steps between keys.
 @MainActor
 final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
     private var body = NSFont.systemFont(ofSize: 18)
@@ -64,7 +65,16 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
 
     var paragraphStyle: NSParagraphStyle { plain }
 
+    /// How many paragraphs after an edit are dressed before the key returns.
+    static let reach = 60
+    /// Where paragraphs may still wear the clothes of an older code block.
+    private var unfinished: [Int] = []
+    private weak var unfinishedStorage: NSTextStorage?
+    private var isContinuing = false
+    var hasUnfinishedWork: Bool { !unfinished.isEmpty }
+
     func restyle(_ storage: NSTextStorage) {
+        unfinished = []
         storage.beginEditing()
         style(storage, covering: NSRange(location: 0, length: storage.length))
         storage.endEditing()
@@ -72,7 +82,27 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
 
     func textStorage(_ storage: NSTextStorage, willProcessEditing editedMask: NSTextStorageEditActions, range: NSRange, changeInLength delta: Int) {
         guard editedMask.contains(.editedCharacters) else { return }
+        let oldEnd = NSMaxRange(range) - delta
+        unfinished = unfinished.map { $0 >= oldEnd ? $0 + delta : min($0, range.location) }
         style(storage, covering: range)
+        continueLater(storage)
+    }
+
+    private func continueLater(_ storage: NSTextStorage) {
+        guard !unfinished.isEmpty, !isContinuing else { return }
+        isContinuing = true
+        unfinishedStorage = storage
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            isContinuing = false
+            guard let storage = unfinishedStorage, let next = unfinished.min() else { return }
+            unfinished.removeAll { $0 == next }
+            guard next < storage.length else { return continueLater(storage) }
+            storage.beginEditing()
+            style(storage, covering: NSRange(location: next, length: 0))
+            storage.endEditing()
+            continueLater(storage)
+        }
     }
 
     private func style(_ storage: NSTextStorage, covering edited: NSRange) {
@@ -87,11 +117,15 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
             if Self.isFence(text.substring(with: before)) { isInside.toggle() }
         }
         let end = min(NSMaxRange(edited), text.length)
+        var beyond = 0
         while location < text.length {
             let range = text.paragraphRange(for: NSRange(location: location, length: 0))
             // Beyond the edit, go on only while a code block changed what follows.
-            if location > end || (location == end && location > first.location),
-               storage.attribute(Self.insideFence, at: location, effectiveRange: nil) as? Bool == isInside { break }
+            if location > end || (location == end && location > first.location) {
+                if storage.attribute(Self.insideFence, at: location, effectiveRange: nil) as? Bool == isInside { break }
+                if beyond == Self.reach { unfinished.append(location); break }
+                beyond += 1
+            }
             let line = text.substring(with: range)
             dress(line, range, isInside, storage)
             if Self.isFence(line) { isInside.toggle() }
