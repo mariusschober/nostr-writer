@@ -141,3 +141,11 @@ The caret is 2.5 wide and breathes in 3.4 seconds, six times, then it stands sti
 - The text is never locked while its file is written, and nothing is merged into it while a letter is being composed.
 - When the file can't be written, the words go into a spare copy in the app's folder, and the page says so. They come back at the next start.
 - Only one app at a time works on the texts. A second one hands over to the first and leaves.
+
+### What others can have seen
+
+Another program may write a file it read an hour ago, and a cloud drive takes one of two versions. Such a version has not removed what it
+never saw. `FileMemory` (WriterFoundation) knows for each open text at which save a sentence first reached the file, and only a sentence
+that the other side can have read may be gone because of it. Versions that iCloud Drive puts aside come in the same way and are only
+cleared when the text that holds their words is saved. The part that asks iCloud (`CloudVersions.system`) has not been tried with a real
+iCloud Drive.

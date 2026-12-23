@@ -1,3 +1,4 @@
+import os
 import AppKit
 import WriterFoundation
 import WriterStorage
@@ -345,6 +346,35 @@ final class FileIsTheNetAppTests: XCTestCase {
         let undo = try XCTUnwrap(editor.undoManager)
         undo.undo(); XCTAssertEqual(document.sourceBytes, before)
         undo.redo(); XCTAssertEqual(editor.string, joined)
+        document.close()
+    }
+
+    /// An editor that read the file an hour ago hasn't deleted what was written since.
+    func testWhatAnotherAppNeverSawStays() async throws {
+        let url = place.appending(path: "Old readers.md")
+        try Data("First sentence. Second sentence.".utf8).write(to: url)
+        let document = try WriterDocument.opening(url, desk: desk)
+        document.page.editor.setSelectedRange(NSRange(location: 32, length: 0))
+        document.type(" Third sentence, written here and saved.")
+        var saved = await document.saveNow()
+        XCTAssertTrue(saved)
+        try Data("First sentence. Second sentence, changed.".utf8).write(to: url)
+        saved = await document.saveNow()
+        _ = await document.fileLifecycle.takeInNow()
+        XCTAssertEqual(document.page.editor.string, "First sentence. Second sentence, changed. Third sentence, written here and saved.")
+        document.close()
+    }
+
+    /// Of two Macs that wrote, a cloud drive takes one and puts the other aside.
+    func testAVersionACloudDrivePutAsideJoinsTheText() async throws {
+        let url = place.appending(path: "Two Macs.md")
+        try Data("From here.".utf8).write(to: url)
+        let document = try WriterDocument.opening(url, desk: desk), settled = OSAllocatedUnfairLock(initialState: 0), cleared = OSAllocatedUnfairLock(initialState: 0)
+        document.fileLifecycle.cloud = CloudVersions { _ in [PutAside(bytes: Data("From here. From the other Mac.".utf8)) { settled.withLock { $0 += 1 } }] }
+            clear: { _ in cleared.withLock { $0 += 1 } }
+        await document.fileLifecycle.takeInPutAside()
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "From here. From the other Mac.")
+        XCTAssertEqual(settled.withLock { $0 }, 1); XCTAssertEqual(cleared.withLock { $0 }, 1)
         document.close()
     }
 

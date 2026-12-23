@@ -25,6 +25,8 @@ final class DocumentFileLifecycle {
     /// Words are waiting until the hands rest.
     private(set) var waitsForRest = false
 
+    var cloud = CloudVersions.system
+
     init(document: WriterDocument) { self.document = document }
 
     func scheduleCheck() {
@@ -69,20 +71,52 @@ final class DocumentFileLifecycle {
         guard !document.isSavingSource, !document.isLifecycleTransitionActive else { needsCheck = true; return false }
         // Bytes decide, not when a message came: it may be about our own save.
         // The date is noted all the same, or AppKit would refuse the next save.
-        if external.bytes == base.utf8 { document.fileModificationDate = external.modificationDate; return true }
-        if external.bytes == mine.utf8 { document.acknowledge(external); return true }
-
-        let theirs = String(decoding: external.bytes, as: UTF8.self), before = base.string, page = mine.string
-        let result = page == before ? theirs : await Task.detached { TextMerge.merge(base: before, page, theirs).text }.value
-        guard document.session?.snapshot.utf8 == mine.utf8, document.fileURL == url, !stopped else { needsCheck = true; return atOnce ? await check(atOnce: true) : false }
-        guard !document.isComposing else { waitsForRest = true; document.waitForRest(); return false }
-        document.keepVersion(.elsewhere)
-        if let other = try? SourceSnapshot(documentID: mine.documentID, revision: mine.revision, utf8: external.bytes) { document.keepVersion(.elsewhere, of: other) }
-        let changed = document.takeIn(Data(result.utf8), named: "Changes from Another App")
-        document.acknowledge(external)
-        document.notice = PageNotice(text: Self.message(changed.count))
-        if document.needsSaving, !atOnce { Task { await document.saveNow() } }
+        if external.bytes == base.utf8 { document.fileModificationDate = external.modificationDate }
+        else if external.bytes == mine.utf8 { document.acknowledge(external) }
+        else {
+            switch await bringIn(external.bytes, at: url, then: { document.acknowledge(external) }) {
+            case .done: if document.needsSaving, !atOnce { Task { await document.saveNow() } }
+            case .later: return false
+            case .again: needsCheck = true; return atOnce ? await check(atOnce: true) : false
+            }
+        }
         return true
+    }
+
+    private enum Outcome { case done, later, again }
+
+    /// Words from outside become part of the page. Both sides are kept as versions.
+    private func bringIn(_ theirs: Data, at url: URL, then: () -> Void) async -> Outcome {
+        guard let document, let mine = document.session?.snapshot else { return .later }
+        let result = await document.memory(of: mine).takeIn(theirs, page: mine.utf8)
+        guard !stopped else { return .later }
+        guard document.session?.snapshot.utf8 == mine.utf8, document.fileURL == url else { return .again }
+        guard !document.isComposing else { waitsForRest = true; document.waitForRest(); return .later }
+        document.keepVersion(.elsewhere)
+        if let other = try? SourceSnapshot(documentID: mine.documentID, revision: mine.revision, utf8: theirs) { document.keepVersion(.elsewhere, of: other) }
+        let changed = document.takeIn(result, named: "Changes from Another App")
+        then()
+        document.notice = PageNotice(text: Self.message(changed.count))
+        return .done
+    }
+
+    /// Of two Macs that wrote, a cloud drive takes one version and puts the other
+    /// aside. Its words come in the same way; nobody has to choose.
+    func takeInPutAside() async {
+        guard let document, !stopped, let url = document.fileURL, document.savedFile != nil else { return }
+        let source = cloud, others = await Task.detached { source.unresolved(url) }.value
+        guard !others.isEmpty else { return }
+        for other in others {
+            var outcome = Outcome.again
+            for _ in 0..<20 where outcome != .done {
+                while document.isComposing, !stopped { try? await Task.sleep(for: .milliseconds(200)) }
+                outcome = document.session?.snapshot.utf8 == other.bytes ? .done : await bringIn(other.bytes, at: url) {}
+            }
+            // What couldn't be taken in stays where the drive put it.
+            guard outcome == .done else { return }
+        }
+        guard await document.saveNow(), !document.needsSaving, document.fileURL == url else { return }
+        await Task.detached { others.forEach { $0.settle() }; source.clear(url) }.value
     }
 
     static func message(_ count: Int) -> String {

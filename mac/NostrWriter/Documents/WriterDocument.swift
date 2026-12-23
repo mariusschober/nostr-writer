@@ -36,6 +36,8 @@ final class WriterDocument: NSDocument {
     private(set) var derivedFrom: SourceSnapshot?
     private(set) var session: DocumentSession?
     private(set) var savedFile: SavedFileRevision?
+    /// What others who write into the file can have seen of this text.
+    private var fileMemory: OpenFileMemory?
     private(set) var isSavingSource = false
     private(set) var saveFailed = false
     private var writeSnapshot: SourceSnapshot?
@@ -176,12 +178,14 @@ final class WriterDocument: NSDocument {
         followNostr()
         if let source = session?.snapshot, let fileURL {
             savedFile = SavedFileRevision(source: source, url: fileURL); hasHadFile = true
+            fileMemory = OpenFileMemory(opened: source.utf8)
             if let candidate { settleNumber(candidate, words: source) }
             else { desk.remember(source.documentID.rawValue, at: fileURL, digest: source.digest) }
         }
         controller.goBack(to: note)
         desk.noteSession()
         refreshWindows()
+        if savedFile != nil { Task { await fileLifecycle.takeInPutAside() } }
     }
 
     /// A file came back without its number, by mail or from Git. It is the text
@@ -563,6 +567,8 @@ final class WriterDocument: NSDocument {
                 if let preparedAssets = self.preparedAssets { self.assets.apply(preparedAssets) }
                 // `fileURL` is where AppKit says the file is now.
                 let place = self.fileURL ?? url
+                if saveOperation == .saveAsOperation, !wasUntitled { self.fileMemory = nil }
+                self.memory(of: source).saved(source.utf8)
                 self.savedFile = (try? SourceSnapshot(documentID: self.documentID, revision: source.revision, utf8: source.utf8)).map { SavedFileRevision(source: $0, url: place) }
                 self.abandoned = nil
                 if wasUntitled { self.nostrDocumentWasSaved(source.documentID, as: self.documentID, at: place); self.wantedName = nil; self.wantedFolder = nil }
@@ -711,6 +717,11 @@ final class WriterDocument: NSDocument {
         // Do not let AppKit reload directly into the live editor. Reconcile on
         // the main actor after leaving the presenter callback/coordination.
         Task { @MainActor [weak self] in self?.fileLifecycle.scheduleCheck() }
+    }
+
+    /// AppKit would ask which one to keep. Both are.
+    nonisolated override func presentedItemDidGain(_ version: NSFileVersion) {
+        Task { @MainActor [weak self] in await self?.fileLifecycle.takeInPutAside() }
     }
 
     /// AppKit would close the window. The words stay on the page instead.
@@ -915,7 +926,14 @@ final class WriterDocument: NSDocument {
         savedFile = SavedFileRevision(source: source, url: fileURL ?? external.url)
         fileModificationDate = external.modificationDate
         desk.remember(documentID.rawValue, at: fileURL ?? external.url, digest: source.digest)
-        if source.utf8 == current.utf8 { clock.began(); clock.saved(at: now); updateChangeCount(.changeCleared) }
+        if source.utf8 == current.utf8 { memory(of: source).saved(source.utf8); clock.began(); clock.saved(at: now); updateChangeCount(.changeCleared) }
+    }
+
+    func memory(of page: SourceSnapshot) -> OpenFileMemory {
+        if let fileMemory { return fileMemory }
+        let new = OpenFileMemory(opened: page.utf8)
+        fileMemory = new
+        return new
     }
 
     /// Another app put something into the file that is no text, and that has its
@@ -925,6 +943,7 @@ final class WriterDocument: NSDocument {
         do { try page.utf8.write(to: url, options: .atomic) } catch { do { try page.utf8.write(to: url) } catch { return false } }
         TextNumber.write(documentID.rawValue, at: url)
         savedFile = SavedFileRevision(source: page, url: url)
+        memory(of: page).saved(page.utf8)
         fileModificationDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
         clock.began(); clock.saved(at: now); updateChangeCount(.changeCleared)
         return true
