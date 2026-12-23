@@ -36,7 +36,7 @@
     "executable_sha256_earlier": "95efbecaecdb4fb607c7a051762226c6502b4aade82edae77341e385ef0f955f",
     "architecture": "x86_64, arm64",
     "minimum_os": "14.0",
-    "signature": "Apple Development: mris@tuta.io (TVV48YYFPR), TeamIdentifier 6R2578FWBR, hardened runtime",
+    "signature": "Apple Development certificate, TeamIdentifier 6R2578FWBR, hardened runtime",
     "strict_signature_verification": "PASS",
     "bundle_identifier": "com.mariusschober.nostrwriter.development",
     "built": "2026-09-19 09:27 +0100",
@@ -56,7 +56,7 @@
     ],
     "signed_candidate_available": true,
     "signed_candidate_reason": null,
-    "identity_correction": "The earlier recorded blocker 'security find-identity returns 0 valid identities' was a sandbox artefact. Re-queried outside the sandbox this session: 'security find-identity -v -p codesigning' returns 1 valid identity, Apple Development: mris@tuta.io (TVV48YYFPR) with OU 6R2578FWBR",
+    "identity_correction": "The earlier recorded blocker 'security find-identity returns 0 valid identities' was a sandbox artefact. Re-queried outside the sandbox this session: 'security find-identity -v -p codesigning' returns 1 valid identity, Apple Development certificate with OU 6R2578FWBR",
     "final_candidate_change": "The final candidate differs from the previous signed candidate by two testability refactors and nothing else: the M14 typewriter-scroll decision extracted into the pure TypewriterScrollPlan (commit 154f34ef) and the M19 dictation session token plus injectable gate (commit d8745dcfabdcea5c9a07ea669bf91b62da5306fa). Neither changes start/stop ordering, the anchor, the replacement rule, the on-device-only recognition request or the .denied/.unavailable wording. Rows captured on earlier candidates are labelled with their candidate below."
   },
   "environment": {
@@ -453,7 +453,7 @@
     {
       "id": "signing_identity",
       "status": "RESOLVED",
-      "detail": "Resolved this session, and the earlier record was wrong. The '0 valid codesigning identities' result was a sandbox artefact: queried outside the sandbox, security find-identity -v -p codesigning returns 1 valid identity - Apple Development: mris@tuta.io (TVV48YYFPR), OU 6R2578FWBR. The owner's existing identity was already installed; nothing new was created. The candidate was rebuilt with WRITER_DEVELOPMENT_TEAM=6R2578FWBR via mac/scripts/build_signed_development.sh and verifies strictly, with keychain-access-groups 6R2578FWBR.com.mariusschober.nostrwriter.development. Recovery and the consented journal both open under it.",
+      "detail": "Resolved this session, and the earlier record was wrong. The '0 valid codesigning identities' result was a sandbox artefact: queried outside the sandbox, security find-identity -v -p codesigning returns 1 valid identity - Apple Development certificate, OU 6R2578FWBR. The owner's existing identity was already installed; nothing new was created. The candidate was rebuilt with WRITER_DEVELOPMENT_TEAM=6R2578FWBR via mac/scripts/build_signed_development.sh and verifies strictly, with keychain-access-groups 6R2578FWBR.com.mariusschober.nostrwriter.development. Recovery and the consented journal both open under it.",
       "blocks": [],
       "previously_blocked": [
         "M21 live history",

@@ -37,13 +37,13 @@ denied-speech, denied-microphone, late-callback and superseded-session paths.
 | Candidate SHA-256 (earliest signed) | `d2f868cb9507e73671ec52264018e070ee3dad362ab6d9919e7ab3c93deaa20b` |
 | Candidate SHA-256 (intermediate) | `89313db33f0a04efb7b2d07251efbbab7e10f2a67ac368ee8926b8c10602b529` |
 | Candidate SHA-256 (earlier) | `95efbecaecdb4fb607c7a051762226c6502b4aade82edae77341e385ef0f955f` |
-| Candidate arch / signature | universal (x86_64 + arm64), minos 14.0, "Apple Development: mris@tuta.io (TVV48YYFPR)", TeamIdentifier `6R2578FWBR`, hardened runtime, strict verification PASS, identifier `com.mariusschober.nostrwriter.development` |
+| Candidate arch / signature | universal (x86_64 + arm64), minos 14.0, "Apple Development certificate", TeamIdentifier `6R2578FWBR`, hardened runtime, strict verification PASS, identifier `com.mariusschober.nostrwriter.development` |
 | Candidate build times | current 2026-09-19 09:27 +0100 (signed development build; differs from the previous candidate only by the dictation gate/session refactor); previous 2026-09-19 08:55:04 +0100 (the typewriter-scroll extraction); earlier signed 2026-09-18 23:25:04 +0100; intermediate 22:22:05 +0100; earliest 18:01:13 +0100; first 17:41:08 +0100 |
 | Candidate build command | `WRITER_DEVELOPMENT_TEAM=6R2578FWBR mac/scripts/build_signed_development.sh` |
 
 Environment: macOS 26.6.2 (25G83), Xcode 27.0 (27A266a), Swift 6.4, arm64.
 `security find-identity -v -p codesigning` returns **1 valid identity** when
-queried outside the sandbox - "Apple Development: mris@tuta.io (TVV48YYFPR)",
+queried outside the sandbox - "Apple Development certificate",
 OU `6R2578FWBR`. The earlier "0 valid identities" result, and the earlier
 "no audio devices at all" result, were both sandbox artefacts and are corrected
 here; the owner's existing identity and audio hardware were already present.
@@ -467,7 +467,7 @@ deliberate check in Stage 04 before any cross-session lineage claim is made.
 1. **Signing identity - RESOLVED.** The earlier record was wrong: the "0 valid
    codesigning identities" result came from inside the sandbox. Queried outside
    it, `security find-identity -v -p codesigning` returns 1 valid identity,
-   "Apple Development: mris@tuta.io (TVV48YYFPR)" (OU `6R2578FWBR`); the owner's
+   "Apple Development certificate" (OU `6R2578FWBR`); the owner's
    existing identity was already installed and nothing new was created. The
    candidate was rebuilt with `WRITER_DEVELOPMENT_TEAM=6R2578FWBR
    mac/scripts/build_signed_development.sh`, verifies strictly, and carries

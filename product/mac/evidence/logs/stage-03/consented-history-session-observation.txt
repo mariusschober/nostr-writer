@@ -2,14 +2,14 @@ SIGNED CONSENTED-HISTORY SESSION - raw observations
 Candidate: mac/.build/SignedDevelopment/Build/Products/Debug/NostrWriter.app
   binary sha256 436d43caa1f0b0beb8061572674b1a77d2ef926bad43ac1d047833d2bf626392
   arch x86_64 arm64, minos 14.0, strict signature verification PASS
-  Authority=Apple Development: mris@tuta.io (TVV48YYFPR), TeamIdentifier=6R2578FWBR
+  Authority=Apple Development certificate, TeamIdentifier=6R2578FWBR
   entitlements: app-sandbox, device.audio-input, files.user-selected.read-write,
     get-task-allow, network.client,
     application-identifier=6R2578FWBR.com.mariusschober.nostrwriter.development,
     developer.team-identifier=6R2578FWBR,
     keychain-access-groups=6R2578FWBR.com.mariusschober.nostrwriter.development
 security find-identity -v -p codesigning  ->  1 valid identities found
-  "Apple Development: mris@tuta.io (TVV48YYFPR)"
+  "Apple Development certificate"
 Build: WRITER_DEVELOPMENT_TEAM=6R2578FWBR mac/scripts/build_signed_development.sh
 
 All probe text is synthetic ASCII typed by hand or discarded; no real writing,
