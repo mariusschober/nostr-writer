@@ -1,5 +1,9 @@
 import XCTest
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 @testable import WriterStorage
 import WriterFoundation
 
@@ -162,6 +166,7 @@ final class HistoryJournalTests: XCTestCase {
         await reopened.close()
     }
 
+#if canImport(Darwin)
     func testDeleteLocalHistoryLeavesRecoveryIntact() async throws {
         let workspace = try TempWorkspace(); defer { workspace.remove() }
         let store = try makeStore(workspace)
@@ -189,6 +194,7 @@ final class HistoryJournalTests: XCTestCase {
         XCTAssertEqual(stillThere.source, saved)
         try await store.close()
     }
+#endif
 
     func testWrongKeyCannotReadRecords() async throws {
         let workspace = try TempWorkspace(); defer { workspace.remove() }

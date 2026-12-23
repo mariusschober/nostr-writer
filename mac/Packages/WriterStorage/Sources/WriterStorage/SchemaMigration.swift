@@ -16,6 +16,8 @@ struct SchemaMigration {
     let steps: [Step]
     let supportedVersion: Int
 
+    static let currentVersion = 3
+
     /// Version 2 adds bounded document-location metadata. Version 3 adds the
     /// separately-owned encrypted local writing-history journal (epochs, ordered
     /// edit records, gaps and annotations). Existing recovery is backed up by the
@@ -25,7 +27,7 @@ struct SchemaMigration {
         SchemaMigration(steps: [
             Step(fromVersion: 1, toVersion: 2, apply: createCatalog),
             Step(fromVersion: 2, toVersion: 3, apply: createHistoryJournal)
-        ], supportedVersion: DocumentStore.currentSchemaVersion)
+        ], supportedVersion: currentVersion)
     }
 
     /// Schema version 3: the consented, separately-versioned local history

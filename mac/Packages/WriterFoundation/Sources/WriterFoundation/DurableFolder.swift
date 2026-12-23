@@ -17,7 +17,7 @@ public struct DurableFolder: Sendable {
 
     public func folder(_ name: String) throws -> DurableFolder { try DurableFolder(url.appending(path: name, directoryHint: .isDirectory)) }
 
-    func write(_ data: Data, to name: String) throws {
+    public func write(_ data: Data, to name: String) throws {
         let temporary = url.appending(path: ".\(name).\(UUID().uuidString)")
         let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { throw Self.systemError() }
@@ -37,27 +37,27 @@ public struct DurableFolder: Sendable {
         try synchronizeFolder()
     }
 
-    func read(_ name: String) throws -> Data? {
+    public func read(_ name: String) throws -> Data? {
         do { return try Data(contentsOf: url.appending(path: name)) }
         catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile { return nil }
     }
 
-    func remove(_ name: String) throws {
+    public func remove(_ name: String) throws {
         guard unlink(url.appending(path: name).path) == 0 || errno == ENOENT else { throw Self.systemError() }
         try synchronizeFolder()
     }
 
-    func names(withExtension type: String) throws -> [String] {
+    public func names(withExtension type: String) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: url.path).filter { !$0.hasPrefix(".") && $0.hasSuffix("." + type) }.sorted()
     }
 
-    func save(_ value: some Encodable, to name: String) throws {
+    public func save(_ value: some Encodable, to name: String) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         try write(encoder.encode(value), to: name)
     }
 
-    func load<T: Decodable>(_ type: T.Type, from name: String) throws -> T? {
+    public func load<T: Decodable>(_ type: T.Type, from name: String) throws -> T? {
         try read(name).map { try JSONDecoder().decode(type, from: $0) }
     }
 

@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 import WriterFoundation
 
@@ -26,7 +30,7 @@ import WriterFoundation
 public actor DocumentStore: DocumentPersistence {
 
     /// Schema version this build writes and understands.
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = SchemaMigration.currentVersion
 
     /// Metadata key holding the installation key check value.
     static let keyCheckValueKey = "key_check_value"

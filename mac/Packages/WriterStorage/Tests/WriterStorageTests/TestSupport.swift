@@ -1,5 +1,9 @@
 import CSQLite
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 import WriterFoundation
 import WriterStorage
@@ -205,6 +209,7 @@ func configuration(
     )
 }
 
+#if canImport(Darwin)
 func makeStore(
     _ workspace: TempWorkspace,
     key: SymmetricKey = testKey(),
@@ -241,6 +246,7 @@ func makeStore(
         faultInjector: NoStorageFaultInjection()
     )
 }
+#endif
 
 // MARK: - Raw file and database inspection
 

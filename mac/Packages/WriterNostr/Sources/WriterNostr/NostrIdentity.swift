@@ -1,4 +1,5 @@
 import Foundation
+import WriterFoundation
 
 /// The public half of an identity. Views only ever see this.
 public struct NostrIdentity: Codable, Hashable, Sendable, Identifiable {

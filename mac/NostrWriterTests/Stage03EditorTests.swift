@@ -572,7 +572,7 @@ final class Stage03EditorTests: XCTestCase {
         check(controller.editor, "page")
 
         struct Fields: View {
-            @State private var note = "", title = ""
+            @State private var note = ""; @State private var title = ""
             var body: some View { VStack { TextEditor(text: $note); TextField("Title", text: $title) }.leavesWordsToTheAuthor() }
         }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: true)

@@ -14,6 +14,20 @@ The [README](README.md) here is frozen and describes September; this page is cur
 | 07 | Focus sessions and sound | [07](STAGE-07.md) |
 | 08 | Hardening and release | [08](STAGE-08.md) |
 
+## The new page
+
+The app is being rebuilt after [DESIGN.md](../../../mac/DESIGN.md). What has changed for a criterion since its ledger was written:
+
+| Criterion | Since then | Observed |
+| --- | --- | --- |
+| M17 | A cause lives for one action. Own words stay own when they are pasted again or in another text. | Unit tests on the owner's Mac, 9003a85 |
+| M21 | The last words before closing or quitting are recorded; the cost of an entry doesn't grow with the history. | Unit and package tests, 9003a85 |
+| M36 | Identity keys are found in either Keychain. Tested with a stand-in; the real Keychain was not used. | Package tests, 9003a85 |
+| M38 | Release builds accept only release addresses for relays. A relay that already has a post counts as accepted. | Package tests, 9003a85 |
+| M43 | A draft looks at its relays before it writes, and goes on under its own address after a conflict. | Package tests, 9003a85 |
+
+At 9003a85 all 130 storage, 63 Nostr and 73 app tests passed on the owner's Mac (three skipped themselves, two on damaged keys ran only on Linux). Tests that show windows were not run.
+
 Each ledger names the commit it was observed on, what was checked and what is still open. BLOCKED means that something outside the code is missing: the owner's Mac, Apple account or permission. A row counts as passed only when its evidence exists; updating a summary reruns nothing.
 
 [SBOM.json](SBOM.json) lists every component of the app with its licence. Historical Astra preparation reports are [PREPARATION.md](../PREPARATION.md) and [PREPARATION.json](../PREPARATION.json). Source-recovery evidence is in [docs/recovery](../../../docs/recovery/VERIFICATION.md).
