@@ -15,6 +15,8 @@ extension TextSide {
         }
         if note.nextLine != nil || note.nextAt != nil { next = Later(at: note.nextAt ?? 0, note.nextLine.map { Line(words: $0.words, place: $0.place) }) }
         if let selection = note.selection { caret = Later(at: note.selectedAt ?? 0, selection.location) }
+        if let article = note.article { self.article = Later(at: note.articleAt ?? 0, article) }
+        published = Array(Set(note.published ?? [])).sorted()
     }
 
     /// - Parameter text: the words this side belongs to
@@ -36,6 +38,8 @@ extension TextSide {
         }
         if let next, next.at > note.nextAt ?? -1 { note.nextLine = next.value.flatMap { NextLine($0.words, at: $0.place) }; note.nextAt = next.at }
         if let caret, caret.at > note.selectedAt ?? -1, let place = caret.value { note.selection = .init(location: place, length: 0); note.firstVisible = nil; note.selectedAt = caret.at }
+        if let article, article.at > note.articleAt ?? -1, let text = article.value { note.article = text; note.articleAt = article.at }
+        if !published.isEmpty { note.published = Array(Set(published).union(note.published ?? [])).sorted() }
     }
 
     private static func name(_ one: Meant) -> String { "\(one.lens) \(Hex.encode(Array(one.sentence))) \(one.word ?? "")" }

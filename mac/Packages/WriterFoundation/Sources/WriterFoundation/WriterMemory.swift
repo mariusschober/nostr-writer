@@ -66,6 +66,11 @@ public struct WriterMemory: Sendable {
         /// Where the words came from that weren't typed here. Nil: nobody has looked yet.
         public var sources: SourceMarks?
         public var aside: SetAside?
+        /// How it is published, as the page Publish wrote it down, and when that was.
+        public var article: String?
+        public var articleAt: Double?
+        /// Every event of this text that went out, as `kind:id`.
+        public var published: [String]?
         /// The way of revising that was used last.
         public var lens: String?
         public init() {}
