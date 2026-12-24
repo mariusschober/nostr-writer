@@ -8,7 +8,7 @@ struct OnItsWay: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("What is still on its way").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.ink)).accessibilityAddTraits(.isHeader)
+            Text("What is still on its way").font(.system(size: 15 * Around.scale, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.ink)).accessibilityAddTraits(.isHeader)
             if center.onTheirWay.isEmpty { quiet("Nothing. Everything you published has arrived.") }
             ViewThatFits(in: .vertical) {
                 list
@@ -29,7 +29,7 @@ struct OnItsWay: View {
             ForEach(center.onTheirWay) { item in
                 let said = PublishWords.arrival(item, verb: Self.verb(item))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(Self.name(item)).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.ink)).lineLimit(1)
+                    Text(Self.name(item)).font(.system(size: 14 * Around.scale, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.ink)).lineLimit(1)
                     quiet([said.title + ".", said.text].filter { !$0.isEmpty }.joined(separator: " "))
                     HStack(spacing: 14) {
                         if let relay = said.relay { WordButton("Log in there", isStrong: true) { Task { try? await center.allowLogin(relay: relay, retrying: item.id) } } }
@@ -40,7 +40,7 @@ struct OnItsWay: View {
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
-    private func quiet(_ words: String) -> some View { Text(words).font(.system(size: 13)).foregroundStyle(.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true) }
+    private func quiet(_ words: String) -> some View { Text(words).font(.system(size: 13 * Around.scale)).foregroundStyle(.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true) }
 
     static func name(_ item: OutboxItem) -> String {
         switch item.purpose {

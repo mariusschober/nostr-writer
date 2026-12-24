@@ -507,7 +507,7 @@ private struct SheetEntry: View {
         } else {
             Headline(title: isTrial ? "Take your sheet in your hand." : "Your recovery sheet", text: isTrial ? "For a moment the app forgets that it knows the code. Type it from the paper, or hold the paper to the camera." : "Hold the square to the camera, or type the code. Capitals, spaces and line breaks don’t matter.")
             VStack(alignment: .leading, spacing: 18) {
-                field("The code", $model.code, height: 92, isCode: true).accessibilityIdentifier("sheet-code")
+                field("The code", $model.code, height: 92, isCode: true).keepsKeyFromScreenSharing().accessibilityIdentifier("sheet-code")
                 if let problem = model.codeProblem { Text(problem).font(.system(size: 13)).foregroundStyle(Color(nsColor: WriterColor.caret)) }
                 HStack(spacing: 18) {
                     Button(model.isLooking ? "Close the camera" : "Hold it to the camera") { model.isLooking.toggle() }

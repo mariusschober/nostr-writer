@@ -119,7 +119,7 @@ struct SoonLine: View {
                     Capsule().fill(Color(nsColor: WriterColor.line))
                     Capsule().fill(Color(nsColor: WriterColor.caret)).frame(width: 120 * gone)
                 }.frame(width: 120, height: 2).accessibilityHidden(true)
-                Text("Goes out in \(left) \(left == 1 ? "second" : "seconds")").font(.system(size: 13).monospacedDigit()).foregroundStyle(Color(nsColor: WriterColor.ink)).fixedSize()
+                Text("Goes out in \(left) \(left == 1 ? "second" : "seconds")").font(.system(size: 13 * Around.scale).monospacedDigit()).foregroundStyle(Color(nsColor: WriterColor.ink)).fixedSize()
             }
         }
     }

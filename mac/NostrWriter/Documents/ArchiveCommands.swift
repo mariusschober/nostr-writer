@@ -81,7 +81,7 @@ private struct PrivateExportSheet: View {
                 }
             }
         }
-        .fixedSize(horizontal: false, vertical: true).padding(24).frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true).padding(24).frame(width: 480).keepsKeyFromScreenSharing()
     }
 
     private func save() async {

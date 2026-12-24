@@ -270,9 +270,9 @@ struct ReaderNote: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
-                Text(String(name.first ?? "?").uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.paper)).frame(width: 20, height: 20)
+                Text(String(name.first ?? "?").uppercased()).font(.system(size: 11 * Around.scale, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.paper)).frame(width: 20, height: 20)
                     .background(Color(nsColor: WriterColor.link), in: .circle).accessibilityHidden(true)
-                Text(name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.ink)).lineLimit(1)
+                Text(name).font(.system(size: 13 * Around.scale, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.ink)).lineLimit(1)
             }
             if showsWords, let words = word.words { Text("“\(words)”").italic().lineLimit(4) }
             Text(word.text.isEmpty ? "Marked this sentence." : Self.linked(word.text)).lineLimit(12).textSelection(.enabled)
@@ -286,7 +286,7 @@ struct ReaderNote: View {
                 HStack(spacing: 14) { WordButton("Send", isStrong: true, act: send); WordButton("Leave it") { isAnswering = false } }
             } else { WordButton("Answer", isStrong: true) { isAnswering = true } }
         }
-        .font(.system(size: 13)).lineSpacing(3).foregroundStyle(.quiet).frame(width: 224, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+        .font(.system(size: 13 * Around.scale)).lineSpacing(3).foregroundStyle(.quiet).frame(width: 224, alignment: .leading).fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in onResize() }
         .accessibilityElement(children: .contain).accessibilityLabel(name)
         .onChange(of: answer) { _, new in PublishModel.answers[word.id] = new.isEmpty ? nil : new }

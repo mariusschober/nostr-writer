@@ -67,7 +67,7 @@ final class WriterFrame: NSViewController {
 
     override func loadView() {
         view = FlippedView()
-        footer.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .regular); footer.textColor = WriterColor.quiet; footer.alignment = .right
+        footer.font = .monospacedDigitSystemFont(ofSize: 12.5 * Around.scale, weight: .regular); footer.textColor = WriterColor.quiet; footer.alignment = .right
         footer.setAccessibilityIdentifier("footer")
         circles.alphaValue = 0; circles.setAccessibilityElement(false)
         lenses.isHidden = true
@@ -197,7 +197,24 @@ final class WriterFrame: NSViewController {
     /// The page steps back behind what lies over it.
     func rest(_ isResting: Bool) { Motion.light.run { page?.view.animator().alphaValue = isResting ? 0.4 : 1 } }
 
-    func dress() { places.dress(); lenses.dress(); veil.needsDisplay = true; footer.textColor = WriterColor.quiet; circles.needsDisplay = true }
+    /// From the page to the notes, the sentence at the lower edge, the ways to look and the places, and back.
+    func leavePage(_ isForward: Bool) {
+        guard let window = view.window, let editor = page?.editor else { return }
+        var stops: [NSView] = [editor] + beside.inOrder
+        for one in [drawer, margin, page?.page.noticeAction] as [NSView?] { if let one, !one.isHiddenOrHasHiddenAncestor { stops.append(one) } }
+        for bar in [lenses, places] as [NSStackView] where !bar.isHidden { stops += bar.views }
+        for (one, next) in zip(stops, stops.dropFirst() + [editor]) { Self.last(of: one).nextKeyView = next }
+        if isForward { window.selectKeyView(following: editor) } else { window.selectKeyView(preceding: editor) }
+    }
+
+    /// A view of notes has a ring of its own inside. What comes after it hangs on its last link.
+    private static func last(of view: NSView) -> NSView {
+        var last = view, seen: Set<ObjectIdentifier> = [ObjectIdentifier(view)]
+        while let next = last.nextKeyView, next !== view, next.isDescendant(of: view), seen.insert(ObjectIdentifier(next)).inserted { last = next }
+        return last
+    }
+
+    func dress() { places.dress(); lenses.dress(); veil.needsDisplay = true; footer.textColor = WriterColor.quiet; footer.font = .monospacedDigitSystemFont(ofSize: 12.5 * Around.scale, weight: .regular); placeFooter(); circles.needsDisplay = true }
 }
 
 /// Holds something over the whole page. A click beside it takes it away.
@@ -258,7 +275,7 @@ final class NameLine: NSView, NSDraggingSource {
 
     func show(_ name: String, _ url: URL?) {
         self.url = url
-        button.attributedTitle = NSAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 12.5), .foregroundColor: WriterColor.quiet])
+        button.attributedTitle = NSAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 12.5 * Around.scale), .foregroundColor: WriterColor.quiet])
         button.setAccessibilityLabel("Rename \(name)")
         icon.image = url.map { NSWorkspace.shared.icon(forFile: $0.path) }
         needsLayout = true
@@ -348,6 +365,6 @@ struct MarginNotes: View {
                 .accessibilityElement(children: .contain)
             }
         }
-        .font(.system(size: 13)).frame(width: 224, alignment: .leading)
+        .font(.system(size: 13 * Around.scale)).frame(width: 224, alignment: .leading)
     }
 }

@@ -59,8 +59,10 @@ public struct TextMoves: Sendable {
     ///   - isBeginning: whether the first line is the first of the text
     public init(_ text: [UInt16], selection: Range<Int>, startsInCode: Bool = false, isBeginning: Bool = true) {
         self.text = text
-        let upper = min(selection.upperBound, text.count)
-        self.selection = min(selection.lowerBound, upper)..<upper
+        // Between the two signs of one line break there is no place to stand.
+        func standing(_ place: Int) -> Int { place > 0 && place < text.count && text[place] == 10 && text[place - 1] == 13 ? place - 1 : place }
+        let upper = standing(min(selection.upperBound, text.count))
+        self.selection = standing(min(selection.lowerBound, upper))..<upper
         var lines: [Line] = [], start = 0, at = 0, ending: Letters?
         var fence: UInt16 = startsInCode ? 0x60 : 0, isHead = false
         func close(_ end: Int, _ next: Int) {

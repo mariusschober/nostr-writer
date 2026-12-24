@@ -31,12 +31,12 @@ final class AsideList: NSView {
         chosen = min(chosen, max(0, passages.count - 1))
         host.rootView = AnyView(InMargin(isRaised: isRaised) {
             VStack(alignment: .leading, spacing: 0) {
-                if passages.isEmpty { Text("Nothing is set aside. ⌥⌘X lays a sentence here.").font(.system(size: 13)).foregroundStyle(.quiet) }
+                if passages.isEmpty { Text("Nothing is set aside. ⌥⌘X lays a sentence here.").font(.system(size: 13 * Around.scale)).foregroundStyle(.quiet) }
                 ForEach(Array(passages.enumerated()), id: \.element.id) { place, one in
                     VStack(alignment: .leading, spacing: 4) {
                         if place > 0 { Rectangle().fill(Color(nsColor: WriterColor.line)).frame(height: 1).padding(.bottom, 8) }
                         Text(one.text.trimmingCharacters(in: .whitespacesAndNewlines)).font(Font(face.font(.init(size: 15)))).lineSpacing(4).lineLimit(4).foregroundStyle(Color(nsColor: WriterColor.ink))
-                        Text(Self.when(one, now)).font(.system(size: 12.5)).foregroundStyle(.quiet)
+                        Text(Self.when(one, now)).font(.system(size: 12.5 * Around.scale)).foregroundStyle(.quiet)
                     }
                     .padding(.horizontal, 6).padding(.bottom, 10)
                     .background(isActive && place == self.chosen ? Color(nsColor: WriterColor.mark) : .clear, in: .rect(cornerRadius: 6))

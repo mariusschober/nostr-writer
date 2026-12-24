@@ -65,13 +65,13 @@ final class SentencePastCard: NSView {
         host.rootView = AnyView(VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { place, row in
                 HStack(alignment: .firstTextBaseline, spacing: 16) {
-                    Text(row.0).font(.system(size: 12.5, weight: place == chosen ? .semibold : .regular)).foregroundStyle(Color(nsColor: place == chosen ? WriterColor.ink : WriterColor.quiet)).frame(width: 112, alignment: .leading)
+                    Text(row.0).font(.system(size: 12.5 * Around.scale, weight: place == chosen ? .semibold : .regular)).foregroundStyle(Color(nsColor: place == chosen ? WriterColor.ink : WriterColor.quiet)).frame(width: 112, alignment: .leading)
                     Text(row.1).font(Font(face.font(.init(size: 18)))).lineSpacing(6).foregroundStyle(Color(nsColor: place == chosen ? WriterColor.ink : WriterColor.quiet)).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.vertical, 5).contentShape(.rect).onTapGesture { [weak self] in self?.choose(place) }
                 .accessibilityElement(children: .combine).accessibilityAddTraits(place == chosen ? .isSelected : [])
             }
-            if isAlone { Text("This sentence has always been so.").font(.system(size: 13)).foregroundStyle(.quiet).padding(.top, 6) }
+            if isAlone { Text("This sentence has always been so.").font(.system(size: 13 * Around.scale)).foregroundStyle(.quiet).padding(.top, 6) }
         }
         .padding(24).frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(nsColor: WriterColor.raise), in: .rect(cornerRadius: 12))

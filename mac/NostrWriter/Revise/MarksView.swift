@@ -63,6 +63,9 @@ extension CGMutablePath {
             addRoundedRect(in: CGRect(x: rect.minX - 3, y: rect.midY - 15, width: rect.width + 6, height: 30), cornerWidth: 6, cornerHeight: 6)
         }
     }
+    func add(dots lines: [(rect: CGRect, baseline: CGFloat)]) {
+        for (rect, baseline) in lines { for x in stride(from: rect.minX, to: rect.maxX - 1, by: 5) { addEllipse(in: CGRect(x: x, y: baseline + 6, width: 2, height: 2)) } }
+    }
     func add(line lines: [(rect: CGRect, baseline: CGFloat)]) {
         for (rect, baseline) in lines where rect.width > 0 { addRect(CGRect(x: rect.minX, y: baseline + 6, width: rect.width, height: 1.5)) }
     }

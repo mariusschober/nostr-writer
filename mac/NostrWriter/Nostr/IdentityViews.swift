@@ -64,7 +64,7 @@ struct IdentitySetup: View {
             HStack {
                 if choice != .start { Button("Back") { choice = .start; text = ""; fresh = nil; hasSaved = false; problem = nil } }
                 Spacer()
-                Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
+                Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction).keepsKeyFromScreenSharing()
                 if choice != .start {
                     Button("Continue", action: save).keyboardShortcut(.defaultAction).disabled(!canSave || isWorking)
                         .accessibilityIdentifier("identity-continue")

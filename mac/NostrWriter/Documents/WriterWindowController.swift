@@ -89,6 +89,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     private func connect() {
         page.onTyping = { [weak self] in self?.typed() }
         page.onChange = { [weak self] in self?.textChanged() }
+        page.editor.onLeave = { [weak self] in self?.chrome?.show(); self?.frame.leavePage($0) }
         page.onSelection = { [weak self] in self?.selectionChanged() }
         page.onStatus = { [weak self] in self?.statusChanged() }
         page.onEscape = { [weak self] in self?.escape() ?? false }
@@ -137,7 +138,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         closeOpener(); closePreview(); closeCopies(); closePublish(); closePast(); endOtherMacs(); leaveOwnWords(); closeAside(); reader.stop(); endRevise()
         counting?.cancel()
         page.dictation.stop()
-        page.onTyping = nil; page.onChange = nil; page.onSelection = nil; page.onStatus = nil; page.onEscape = nil; page.onEdit = nil; page.onPageMoved = nil; page.onSources = nil; page.onAside = nil; page.onSetAside = nil
+        page.onTyping = nil; page.onChange = nil; page.editor.onLeave = nil; page.onSelection = nil; page.onStatus = nil; page.onEscape = nil; page.onEdit = nil; page.onPageMoved = nil; page.onSources = nil; page.onAside = nil; page.onSetAside = nil
         old.removeWindowController(self)
         writerDocument = new
         page = next
@@ -657,6 +658,9 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         if session?.night != nil { session?.leaveNight() } else { setUp { _ in } }
     }
 
+    /// Asked for from outside, with everything decided.
+    func beginSession(_ wish: (inout FocusPlan) -> Void) { setUp(isDecided: true, wish) }
+
     private func setUp(isDecided: Bool = false, _ wish: (inout FocusPlan) -> Void) {
         guard let focus, !focus.isRunning, let window, window.attachedSheet == nil else { return }
         closeOpener(); closePreview(); closeWay(); closeCopies()
@@ -791,7 +795,7 @@ private struct NameField: View {
     @SwiftUI.FocusState private var hasKeys: Bool
 
     var body: some View {
-        TextField("Name", text: $name).textFieldStyle(.plain).font(.system(size: 14)).focused($hasKeys)
+        TextField("Name", text: $name).textFieldStyle(.plain).font(.system(size: 14 * Around.scale)).focused($hasKeys)
             .onSubmit { onDone(name) }.onExitCommand { onDone(nil) }
             .leavesWordsToTheAuthor()
             .padding(.horizontal, 14).padding(.vertical, 10).frame(width: 320)

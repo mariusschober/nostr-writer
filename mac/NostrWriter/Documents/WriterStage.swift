@@ -8,7 +8,7 @@ final class WritingPage: NSViewController {
     let scroll = PageScroll()
     let placeholder = NSTextField(labelWithString: "Write what you think.")
     private let notice = NSTextField(labelWithString: "")
-    let noticeAction = NSButton(title: "", target: nil, action: nil)
+    let noticeAction = PaperButton(title: "", target: nil, action: nil)
     private let editor: MarkdownTextView
     /// Where the first line begins, if not at 22 % of the window.
     var firstLine: CGFloat?
@@ -25,7 +25,7 @@ final class WritingPage: NSViewController {
         // The first line begins at 22 % of the window, the last can be written well above its edge.
         scroll.automaticallyAdjustsContentInsets = false
         placeholder.setAccessibilityElement(false)
-        notice.font = .systemFont(ofSize: 12.5); notice.textColor = WriterColor.quiet
+        notice.font = .systemFont(ofSize: 12.5 * Around.scale); notice.textColor = WriterColor.quiet
         notice.lineBreakMode = .byTruncatingTail
         notice.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         notice.setAccessibilityIdentifier("notice")
@@ -66,7 +66,7 @@ final class WritingPage: NSViewController {
 
     var onScrollByHand: (() -> Void)? { get { scroll.onScrollByHand } set { scroll.onScrollByHand = newValue } }
 
-    func showPlaceholder(in font: NSFont) { placeholder.font = font; placeholder.sizeToFit(); placePlaceholder() }
+    func showPlaceholder(in font: NSFont) { notice.font = .systemFont(ofSize: 12.5 * Around.scale); placeholder.font = font; placeholder.sizeToFit(); placePlaceholder() }
 
     /// Where the first letter will be, a little behind the caret.
     func placePlaceholder() { placeholder.setFrameOrigin(NSPoint(x: editor.columnStart + 4, y: editor.textContainerOrigin.y)) }
@@ -75,7 +75,7 @@ final class WritingPage: NSViewController {
     func show(_ text: String, action: String?) {
         guard text != notice.stringValue || (action ?? "") != noticeAction.title else { return }
         notice.stringValue = text
-        noticeAction.attributedTitle = NSAttributedString(string: action ?? "", attributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .semibold), .foregroundColor: WriterColor.ink])
+        noticeAction.attributedTitle = NSAttributedString(string: action ?? "", attributes: [.font: NSFont.systemFont(ofSize: 12.5 * Around.scale, weight: .semibold), .foregroundColor: WriterColor.ink])
         notice.superview?.isHidden = text.isEmpty; noticeAction.isHidden = action == nil
         if !text.isEmpty { NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue]) }
     }

@@ -330,7 +330,7 @@ struct SessionEdge: View {
         }
         .frame(height: 28).fixedSize()
     }
-    private func said(_ words: String) -> some View { Text(words).font(.system(size: 13, weight: .medium)).foregroundStyle(Color(nsColor: WriterColor.ink)) }
+    private func said(_ words: String) -> some View { Text(words).font(.system(size: 13 * Around.scale, weight: .medium)).foregroundStyle(Color(nsColor: WriterColor.ink)) }
 }
 
 /// The end, on the paper below the words.

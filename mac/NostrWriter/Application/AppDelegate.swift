@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let nostr = NostrCenter()
     lazy var focus = FocusCenter()
     lazy var quickPost = SayController(center: nostr, desk: desk)
+    lazy var doors = Doors(desk: desk, focus: focus)
     private var settings: SettingsWindowController?
     private var help: HelpWindowController?
     private var textImporter: TextImportController?
@@ -45,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         #endif
         nostr.resumeAtLaunch()
         quickPost.start()
+        NSApp.servicesProvider = doors
         NSApp.activate(ignoringOtherApps: true)
         comeBack()
         focus.recoverAtLaunch()

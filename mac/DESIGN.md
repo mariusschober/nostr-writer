@@ -213,3 +213,26 @@ iCloud Drive.
 - Pictures lose place, camera and time before they are uploaded. The file on the Mac is untouched.
 - Words of readers are data. They are shown as plain text, without links that act and without pictures that load.
 - "Say One Sentence" is a card, not a window for a stream: one note, the same four seconds, and a link afterwards.
+
+## With the ears and with the keyboard
+
+- The page is one text called "Text". Marks in the margin, bars, light and the burning line are no elements of their own. VoiceOver's rotors go through headings, sentences and, while revising, marks; a mark is read as its note.
+- ⌃⇥ leaves the page and ⇧⌃⇥ comes back the other way, because ⇥ belongs to lists there. The way is: page, notes, lower edge, places.
+- What we draw ourselves has a ring 2 wide in the colour of the caret. SwiftUI's own buttons keep the ring of the system.
+- With "Differentiate without colour", new words have dots under them.
+- Text above 24 points makes everything around it 15 % larger, above 30 points 30 %. The keyhole keeps its size: it is measured for the middle of the smallest window.
+- A window in which a private key or the code of a recovery sheet can be read or typed is left out of screen sharing and pictures of the screen.
+
+## On paper
+
+- Editorial: Newsreader 11.5 on 17 in a column 360 wide, about 65 letters in a line. Title 30 on 33, headings 17 on 22 and 13 on 18. Links keep the colour of the text and get a hairline.
+- Manuscript: Courier Prime 12 on 24, margins of 72, the first line of a paragraph 36 further in.
+- Word files name Georgia and Courier New, because typefaces don't travel with a file.
+- A text can nest deeper than any page. Beyond 32 levels of quotations and lists, and 64 of emphasis, the words stand at the last level that has room. None is left out.
+
+## Doors from outside
+
+- Shortcuts, Spotlight and Siri can ask for a new text, add words to a text, and begin a session. The Services menu of other apps has "Quote in Nostr Writer".
+- Words only come in, never out. They are marked as words from outside, a quotation as one, with the address of its page if the other app names it.
+- Added words stand behind the last paragraph, and the caret stays where it was. A quotation comes behind what is selected and replaces nothing.
+- While a session keeps the desk clear, these doors are closed.

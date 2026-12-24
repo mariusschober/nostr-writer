@@ -26,6 +26,8 @@ final class PageController: NSViewController, NSTextViewDelegate {
 
     // MARK: What the window wants to know
 
+    /// Ways through the text for VoiceOver.
+    private(set) var ears: PageEars?
     /// A key changed the text.
     var onTyping: (() -> Void)?
     /// The text is another one now, by hand or not.
@@ -91,7 +93,8 @@ final class PageController: NSViewController, NSTextViewDelegate {
         editor.carry = { [weak self] in self?.writerDocument.carry($0) }
         editor.usesFindBar = true
         page.scroll.findBarPosition = .belowContent
-        editor.setAccessibilityLabel("Markdown editor")
+        editor.setAccessibilityLabel("Text")
+        ears = PageEars(editor: editor) { [weak self] in self.map { $0.text.read(0..<$0.text.length) } ?? [] }
         editor.setAccessibilityIdentifier("markdown-editor")
         // Bytes were validated on import. The decoding initializer preserves an
         // initial U+FEFF rather than treating the UTF-8 BOM as a removable marker.

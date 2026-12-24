@@ -42,6 +42,7 @@ final class ReviseController {
         editor.onKey = { [weak self] in self?.key($0) ?? false }
         editor.onClick = { [weak self] in self?.click($0, $1) ?? false }
         page.isReadOver = true
+        page.ears?.onMarks = { [weak self] in self?.marks.map { .init(range: $0.range, words: $0.text.isEmpty ? $0.title : "\($0.title). \($0.text)") } ?? [] }
         show(lens ?? document.lens)
     }
 
@@ -53,6 +54,7 @@ final class ReviseController {
         chosen = nil; marks = []; notes = [:]; asked = nil
         page.look.hidesCaret = false; page.look.paint([])
         page.isReadOver = false
+        page.ears?.onMarks = nil
         frame.beside.show([])
     }
 
@@ -427,7 +429,7 @@ private struct QuotationNote: View {
             TextField("Link", text: $link)
             Button("Done") { onDone(from, link) }.buttonStyle(.plain).fontWeight(.semibold)
         }
-        .textFieldStyle(.roundedBorder).font(.system(size: 13)).frame(width: 224, alignment: .leading)
+        .textFieldStyle(.roundedBorder).font(.system(size: 13 * Around.scale)).frame(width: 224, alignment: .leading)
         .onSubmit { onDone(from, link) }.onAppear { isHere = true }
     }
 }

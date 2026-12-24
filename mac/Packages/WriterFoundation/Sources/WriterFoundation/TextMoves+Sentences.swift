@@ -189,7 +189,9 @@ extension TextMoves {
         }
         let (a, b) = (moved(all.from.row), moved(all.to.row))
         all.rows = Array(all.rows[..<from]) + all.rows[next..<end] + all.rows[middle..<next] + all.rows[from..<middle] + all.rows[end...]
-        all.from.row = a; all.to.row = max(a, b)
+        all.from.row = a; all.to.row = b
+        // A selection that began in one item and ended in another can turn round.
+        if b < a { Swift.swap(&all.from, &all.to) }
         count(&all, from: from)
         return move(all, over: list, "Move Item", .moving)
     }
@@ -197,6 +199,8 @@ extension TextMoves {
     /// Two stretches of lines change places; what lies between them stays.
     private func swap(_ held: ClosedRange<Int>, _ other: ClosedRange<Int>, _ name: String) -> TextMove? {
         let (upper, lower) = held.lowerBound < other.lowerBound ? (held, other) : (other, held)
+        // Blocks of code that never end reach into each other.
+        guard upper.upperBound < lower.lowerBound else { return nil }
         // The head of a file stays its head.
         if lines[upper.lowerBound].isCode, upper.lowerBound == 0, letters(lines[0]) == [45, 45, 45] { return nil }
         func text(_ range: ClosedRange<Int>) -> Letters { Letters(self.text[lines[range.lowerBound].start..<lines[range.upperBound].end]) }

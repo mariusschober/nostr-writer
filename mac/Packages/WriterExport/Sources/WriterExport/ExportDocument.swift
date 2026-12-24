@@ -62,29 +62,10 @@ public struct ExportDocument: Equatable, Sendable {
     /// Things the reader of the export will not see as the author wrote them.
     public var warnings: [String] = []
 
-    /// cmark-gfm takes a bracket and a "^" for a footnote even when the "^" does
-    /// not come straight from the text, and then reads past the end of its own
-    /// memory. A character that no text uses keeps the two apart. It is taken
-    /// out again wherever the parser's text is read.
-    private static let separator = Unicode.Scalar(0xFDD0 as UInt32)!
-
     public init(source: SourceSnapshot) { self.init(markdown: source.string) }
 
     public init(markdown: String) {
-        cmark_gfm_core_extensions_ensure_registered()
-        guard let parser = cmark_parser_new(CMARK_OPT_FOOTNOTES | CMARK_OPT_UNSAFE) else { return }
-        defer { cmark_parser_free(parser) }
-        for name in ["table", "strikethrough", "tasklist"] {
-            if let found = cmark_find_syntax_extension(name) { cmark_parser_attach_syntax_extension(parser, found) }
-        }
-        var text = markdown.first == "\u{FEFF}" ? String(markdown.dropFirst()) : markdown
-        for opening in ["[^[", "[&", "[\\^"] where text.contains(opening) {
-            text = text.replacingOccurrences(of: opening, with: "[\(Self.separator)" + opening.dropFirst())
-        }
-        text.withUTF8 { bytes in
-            bytes.withMemoryRebound(to: CChar.self) { cmark_parser_feed(parser, $0.baseAddress, $0.count) }
-        }
-        guard let root = cmark_parser_finish(parser) else { return }
+        guard let root = CommonMark.parse(markdown, isExport: true) else { return }
         defer { cmark_node_free(root) }
         var reader = Reader()
         for node in Reader.children(root) {
@@ -138,14 +119,35 @@ public struct ExportDocument: Equatable, Sendable {
         private static func string(_ pointer: UnsafePointer<CChar>?) -> String {
             guard let pointer else { return "" }
             let text = String(cString: pointer)
-            guard text.unicodeScalars.contains(ExportDocument.separator) else { return text }
-            return String(String.UnicodeScalarView(text.unicodeScalars.filter { $0 != ExportDocument.separator }))
+            guard text.unicodeScalars.contains(CommonMark.separator) else { return text }
+            return String(String.UnicodeScalarView(text.unicodeScalars.filter { $0 != CommonMark.separator }))
         }
         private static func typeName(_ node: Node) -> String { string(cmark_node_get_type_string(node)) }
 
+        /// Deeper than this nobody indents and no page has room. What lies below
+        /// keeps its words and stands at this level.
+        private static let deepest = 32
+        private var depth = 0
+
         mutating func blocks(in node: Node) -> [Block] {
+            depth += 1
+            defer { depth -= 1 }
             var result: [Block] = []
-            for child in Self.children(node) { if let block = block(child) { result.append(block) } }
+            guard depth > Self.deepest else {
+                for child in Self.children(node) { if let block = block(child) { result.append(block) } }
+                return result
+            }
+            for leaf in Self.leaves(node, isLeaf: { !Self.holdsBlocks($0) }) { if let block = block(leaf) { result.append(block) } }
+            return result
+        }
+
+        private static func holdsBlocks(_ node: Node) -> Bool {
+            [CMARK_NODE_BLOCK_QUOTE, CMARK_NODE_LIST, CMARK_NODE_ITEM].contains(cmark_node_get_type(node)) || typeName(node) == "tasklist"
+        }
+        /// In the order of the text, without going down level by level.
+        private static func leaves(_ node: Node, isLeaf: (Node) -> Bool) -> [Node] {
+            var pending = Array(children(node).reversed()), result: [Node] = []
+            while let one = pending.popLast() { if isLeaf(one) { result.append(one) } else { pending += children(one).reversed() } }
             return result
         }
 
@@ -236,7 +238,9 @@ public struct ExportDocument: Equatable, Sendable {
             case CMARK_NODE_IMAGE:
                 let address = Self.string(cmark_node_get_url(node))
                 var alternative: [Run] = []
-                for child in Self.children(node) { append(child, style: [], link: nil, to: &alternative) }
+                depth += 1
+                for child in depth > 2 * Self.deepest ? Self.leaves(node, isLeaf: { cmark_node_first_child($0) == nil }) : Self.children(node) { append(child, style: [], link: nil, to: &alternative) }
+                depth -= 1
                 let isRemote = URLComponents(string: address)?.scheme != nil || address.hasPrefix("//")
                 if isRemote { warn("Images on the web aren’t downloaded. Their description is printed instead.") }
                 runs.append(Run(content: .image(Image(path: isRemote ? address : address.removingPercentEncoding ?? address,
@@ -252,8 +256,40 @@ public struct ExportDocument: Equatable, Sendable {
                 if Self.typeName(node) == "strikethrough" { style.insert(.strikethrough) }
                 else if cmark_node_first_child(node) == nil { add(Self.string(cmark_node_get_literal(node)), style); return }
             }
-            for child in Self.children(node) { append(child, style: style, link: link, to: &runs) }
+            depth += 1
+            defer { depth -= 1 }
+            let inside = depth > 2 * Self.deepest ? Self.leaves(node, isLeaf: { cmark_node_first_child($0) == nil }) : Self.children(node)
+            for child in inside { append(child, style: style, link: link, to: &runs) }
         }
+    }
+}
+
+/// The parser, asked the same way everywhere.
+enum CommonMark {
+    /// cmark-gfm takes a bracket and a "^" for a footnote even when the "^" does
+    /// not come straight from the text, and then reads past the end of its own
+    /// memory. A character that no text uses keeps the two apart. It is taken
+    /// out again wherever the parser's text is read.
+    static let separator = Unicode.Scalar(0xFDD0 as UInt32)!
+
+    /// The caller frees what it gets.
+    static func parse(_ markdown: String, isExport: Bool) -> UnsafeMutablePointer<cmark_node>? {
+        cmark_gfm_core_extensions_ensure_registered()
+        guard let parser = cmark_parser_new(isExport ? CMARK_OPT_FOOTNOTES | CMARK_OPT_UNSAFE : CMARK_OPT_DEFAULT) else { return nil }
+        defer { cmark_parser_free(parser) }
+        for name in ["table", "strikethrough", "tasklist"] {
+            if let found = cmark_find_syntax_extension(name) { cmark_parser_attach_syntax_extension(parser, found) }
+        }
+        var text = markdown.first == "\u{FEFF}" ? String(markdown.dropFirst()) : markdown
+        if isExport {
+            for opening in ["[^[", "[&", "[\\^"] where text.contains(opening) {
+                text = text.replacingOccurrences(of: opening, with: "[\(separator)" + opening.dropFirst())
+            }
+        }
+        text.withUTF8 { bytes in
+            bytes.withMemoryRebound(to: CChar.self) { cmark_parser_feed(parser, $0.baseAddress, $0.count) }
+        }
+        return cmark_parser_finish(parser)
     }
 }
 

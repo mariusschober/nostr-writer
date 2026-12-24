@@ -60,8 +60,8 @@ struct PublishRail: View {
 
     private func said(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.ink)).lineSpacing(3)
-            if !text.isEmpty { Text(text).font(.system(size: 13)).foregroundStyle(.quiet).lineSpacing(3) }
+            Text(title).font(.system(size: 15 * Around.scale, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.ink)).lineSpacing(3)
+            if !text.isEmpty { Text(text).font(.system(size: 13 * Around.scale)).foregroundStyle(.quiet).lineSpacing(3) }
         }.fixedSize(horizontal: false, vertical: true)
     }
 
@@ -82,11 +82,11 @@ struct PublishRail: View {
 
     private func group(_ name: String, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(name).font(.system(size: 12.5)).foregroundStyle(.quiet)
+            Text(name).font(.system(size: 12.5 * Around.scale)).foregroundStyle(.quiet)
             content()
         }.accessibilityElement(children: .contain).accessibilityLabel(name)
     }
-    private func value(_ text: String, _ colour: NSColor = WriterColor.ink) -> some View { Text(text).font(.system(size: 14)).foregroundStyle(Color(nsColor: colour)).lineSpacing(3) }
+    private func value(_ text: String, _ colour: NSColor = WriterColor.ink) -> some View { Text(text).font(.system(size: 14 * Around.scale)).foregroundStyle(Color(nsColor: colour)).lineSpacing(3) }
 
     @ViewBuilder private func places(_ published: ArticleNote.Published) -> some View {
         group("Address") { value(published.identifier).textSelection(.enabled) }
@@ -135,7 +135,7 @@ struct PublishRail: View {
                     ForEach(center.relays.publicRelays, id: \.self) { relay in
                         let isOut = model.isLeftOut(relay)
                         Button { model.toggle(relay) } label: {
-                            Text(RelayName.short(relay)).font(.system(size: 14)).strikethrough(isOut).foregroundStyle(Color(nsColor: isOut ? WriterColor.rest : WriterColor.ink)).frame(height: 18).contentShape(.rect)
+                            Text(RelayName.short(relay)).font(.system(size: 14 * Around.scale)).strikethrough(isOut).foregroundStyle(Color(nsColor: isOut ? WriterColor.rest : WriterColor.ink)).frame(height: 18).contentShape(.rect)
                         }
                         .buttonStyle(.plain).help(isOut ? "Click to send it there again" : "Click to leave it out")
                         .accessibilityValue(isOut ? "Left out" : "Goes there")
@@ -152,9 +152,9 @@ struct PublishRail: View {
             }
             VStack(alignment: .leading, spacing: 5) {
                 Toggle(isOn: Binding(get: { outside.isDraft }, set: { _ in outside.toggleDraft() })) {
-                    Text("Also as a draft in other Nostr apps").font(.system(size: 13)).foregroundStyle(Color(nsColor: WriterColor.ink)).fixedSize(horizontal: false, vertical: true)
+                    Text("Also as a draft in other Nostr apps").font(.system(size: 13 * Around.scale)).foregroundStyle(Color(nsColor: WriterColor.ink)).fixedSize(horizontal: false, vertical: true)
                 }.toggleStyle(.switch).controlSize(.mini)
-                Text(WriterDocument.whatADraftShows).font(.system(size: 12.5)).foregroundStyle(.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                Text(WriterDocument.whatADraftShows).font(.system(size: 12.5 * Around.scale)).foregroundStyle(.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -167,7 +167,7 @@ struct PublishRail: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(remarks), id: \.text) { one in
                     Button { one.words.map(outside.showInText) } label: {
-                        Text(one.text).font(.system(size: 13)).lineSpacing(3).foregroundStyle(Color(nsColor: WriterColor.ember)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        Text(one.text).font(.system(size: 13 * Around.scale)).lineSpacing(3).foregroundStyle(Color(nsColor: WriterColor.ember)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     }.buttonStyle(.plain).disabled(one.words == nil).help(one.words == nil ? "" : "Show it in the text")
                 }
                 if model.needsFolder { WordButton("Allow access to the pictures…", isStrong: true) { model.allowPictures() } }
@@ -186,19 +186,19 @@ struct PublishRail: View {
         VStack(alignment: .leading, spacing: 10) {
             Rectangle().fill(Color(nsColor: WriterColor.line)).frame(height: 1).padding(.bottom, 6)
             if case .sending(let words) = model.stage {
-                Text(words).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.ink)).frame(height: 40).accessibilityIdentifier("publish-on-its-way")
+                Text(words).font(.system(size: 14 * Around.scale, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.ink)).frame(height: 40).accessibilityIdentifier("publish-on-its-way")
             } else if model.mode != .sent {
                 let isReady = model.mode == .nameless || model.canPublish
                 Button { model.mode == .nameless ? outside.showNames() : model.publish() } label: {
-                    Text(model.problem != nil && model.canPublish ? "Try again" : title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.paper))
+                    Text(model.problem != nil && model.canPublish ? "Try again" : title).font(.system(size: 14 * Around.scale, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.paper))
                         .frame(width: 224, height: 40).background(Color(nsColor: WriterColor.ink).opacity(isReady ? 1 : 0.35), in: .rect(cornerRadius: 9)).contentShape(.rect)
                 }
                 .buttonStyle(.plain).disabled(!isReady).keyboardShortcut(.return, modifiers: .command).accessibilityIdentifier("publish-button")
             }
             if let problem = model.problem {
-                Text(problem).font(.system(size: 13)).foregroundStyle(Color(nsColor: WriterColor.ember)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("problem")
+                Text(problem).font(.system(size: 13 * Around.scale)).foregroundStyle(Color(nsColor: WriterColor.ember)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("problem")
             } else if model.mode != .sent {
-                Text("You can revise it at any time. Copies that others have made stay as they are.").font(.system(size: 13)).foregroundStyle(.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                Text("You can revise it at any time. Copies that others have made stay as they are.").font(.system(size: 13 * Around.scale)).foregroundStyle(.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             }
             if model.published != nil, model.mode == .revision { WordButton("Publish as a new article instead") { model.isNewOne() } }
             if model.asNew, model.note.article(of: model.author?.hex ?? "") != nil { WordButton("It is a revision after all") { model.isRevisionAfterAll() } }
@@ -225,8 +225,8 @@ struct ArrivalView: View {
         // Asked for as it is now, not as it was when the page opened.
         let item = center.item(item.id) ?? item, said = PublishWords.arrival(item, verb: verb)
         VStack(alignment: .leading, spacing: 6) {
-            Text(said.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(nsColor: said.isWell ? WriterColor.ink : WriterColor.ember)).accessibilityIdentifier("publish-arrival")
-            if !said.text.isEmpty { Text(said.text).font(.system(size: 13)).foregroundStyle(.quiet).lineSpacing(3) }
+            Text(said.title).font(.system(size: 15 * Around.scale, weight: .semibold)).foregroundStyle(Color(nsColor: said.isWell ? WriterColor.ink : WriterColor.ember)).accessibilityIdentifier("publish-arrival")
+            if !said.text.isEmpty { Text(said.text).font(.system(size: 13 * Around.scale)).foregroundStyle(.quiet).lineSpacing(3) }
             HStack(spacing: 14) {
                 if said.isOut, let onCopy { LinkButton(act: onCopy) }
                 if let relay = said.relay { WordButton("Log in as \(center.active?.label ?? "")".trimmingCharacters(in: .whitespaces) + (center.active?.label.isEmpty == false ? "" : " yourself"), isStrong: true) { Task { try? await center.allowLogin(relay: relay, retrying: item.id) } } }
@@ -262,7 +262,7 @@ private struct RailField: View {
     @SwiftUI.FocusState private var hasKeys: Bool
     init(_ prompt: String, text: Binding<String>, onDone: @escaping () -> Void, onLeave: @escaping () -> Void) { self.prompt = prompt; _text = text; self.onDone = onDone; self.onLeave = onLeave }
     var body: some View {
-        TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 13)).focused($hasKeys).padding(.horizontal, 10).frame(height: 26)
+        TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 13 * Around.scale)).focused($hasKeys).padding(.horizontal, 10).frame(height: 26)
             .background(RoundedRectangle(cornerRadius: 13).strokeBorder(Color(nsColor: WriterColor.line)))
             .onSubmit { onDone(); DispatchQueue.main.async { hasKeys = true } }.onExitCommand(perform: onLeave).onAppear { hasKeys = true }
     }
@@ -275,9 +275,9 @@ private struct Chip: View {
     var body: some View {
         HStack(spacing: 5) {
             Text(topic).lineLimit(1)
-            if let onRemove, isNear { Button(action: onRemove) { Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).contentShape(.rect) }.buttonStyle(.plain).foregroundStyle(.quiet).accessibilityLabel("Remove \(topic)") }
+            if let onRemove, isNear { Button(action: onRemove) { Image(systemName: "xmark").font(.system(size: 9 * Around.scale, weight: .semibold)).contentShape(.rect) }.buttonStyle(.plain).foregroundStyle(.quiet).accessibilityLabel("Remove \(topic)") }
         }
-        .font(.system(size: 13)).foregroundStyle(Color(nsColor: WriterColor.ink)).padding(.horizontal, 10).frame(height: 26)
+        .font(.system(size: 13 * Around.scale)).foregroundStyle(Color(nsColor: WriterColor.ink)).padding(.horizontal, 10).frame(height: 26)
         .background(Color(nsColor: WriterColor.mark), in: .capsule)
         .onHover { isNear = $0 }
         .accessibilityElement(children: .ignore).accessibilityLabel(topic).accessibilityActions { if let onRemove { Button("Remove", action: onRemove) } }
@@ -294,12 +294,12 @@ private struct PicturePlace: View {
             if let image = model.coverImage {
                 Image(nsImage: image).resizable().scaledToFill().frame(width: 224, height: 126).clipShape(.rect(cornerRadius: 8))
                     .overlay(alignment: .topTrailing) {
-                        if isNear { Button { model.removeCover() } label: { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(Color(nsColor: WriterColor.paper), Color(nsColor: WriterColor.ink)).font(.system(size: 16)).padding(6) }.buttonStyle(.plain).accessibilityLabel("Remove the picture") }
+                        if isNear { Button { model.removeCover() } label: { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(Color(nsColor: WriterColor.paper), Color(nsColor: WriterColor.ink)).font(.system(size: 16 * Around.scale)).padding(6) }.buttonStyle(.plain).accessibilityLabel("Remove the picture") }
                     }
                     .onHover { isNear = $0 }.accessibilityLabel("Picture of the article")
             } else {
                 Button(action: choose) {
-                    Text("Choose one, or drop it here").font(.system(size: 14)).foregroundStyle(Color(nsColor: isOver ? WriterColor.ink : WriterColor.quiet)).frame(width: 224, height: isOver ? 60 : 22, alignment: .leading).contentShape(.rect)
+                    Text("Choose one, or drop it here").font(.system(size: 14 * Around.scale)).foregroundStyle(Color(nsColor: isOver ? WriterColor.ink : WriterColor.quiet)).frame(width: 224, height: isOver ? 60 : 22, alignment: .leading).contentShape(.rect)
                 }.buttonStyle(.plain).accessibilityIdentifier("publish-picture")
             }
         }
@@ -328,7 +328,7 @@ private struct PersonLine: View {
         VStack(alignment: .leading, spacing: 4) {
             Button { isOpen.toggle(); if isOpen { model.lookUpPeople() } } label: {
                 (Text("@\(mention.name)").foregroundStyle(Color(nsColor: WriterColor.ink)) + Text(mention.person.map { ", \($0.name.flatMap { $0 == mention.name ? nil : $0 } ?? String($0.key.prefix(8)))" } ?? ", who is it?").foregroundStyle(Color(nsColor: WriterColor.quiet)))
-                    .font(.system(size: 14)).contentShape(.rect)
+                    .font(.system(size: 14 * Around.scale)).contentShape(.rect)
             }.buttonStyle(.plain)
             if isOpen {
                 RailField("name, npub or address", text: $typed, onDone: take, onLeave: { isOpen = false })
@@ -336,7 +336,7 @@ private struct PersonLine: View {
                 ForEach(People.matches(typed.isEmpty ? mention.name : typed, in: model.people), id: \.key) { person in
                     row(person.name ?? String(person.key.npub.prefix(12)), person.address ?? "") { settle(.init(key: person.key.hex, relay: person.relay, name: person.name)) }
                 }
-                if isLooking { Text("Looking…").font(.system(size: 12.5)).foregroundStyle(.quiet) }
+                if isLooking { Text("Looking…").font(.system(size: 12.5 * Around.scale)).foregroundStyle(.quiet) }
                 if mention.person != nil { WordButton("Nobody, leave the letters") { model.disconnect(mention.name); isOpen = false } }
             }
         }
@@ -344,7 +344,7 @@ private struct PersonLine: View {
 
     private func row(_ name: String, _ aside: String, act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            HStack(spacing: 6) { Text(name).foregroundStyle(Color(nsColor: WriterColor.ink)); Text(aside).foregroundStyle(.quiet) }.font(.system(size: 13)).lineLimit(1).frame(height: 20).contentShape(.rect)
+            HStack(spacing: 6) { Text(name).foregroundStyle(Color(nsColor: WriterColor.ink)); Text(aside).foregroundStyle(.quiet) }.font(.system(size: 13 * Around.scale)).lineLimit(1).frame(height: 20).contentShape(.rect)
         }.buttonStyle(.plain)
     }
     private func settle(_ person: PublicText.Person) { model.connect(mention.name, to: person); isOpen = false; typed = "" }

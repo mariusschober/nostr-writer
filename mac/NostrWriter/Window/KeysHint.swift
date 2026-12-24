@@ -25,7 +25,7 @@ struct KeysCard: View {
                 }
             }
         }
-        .font(.system(size: 13)).fixedSize()
+        .font(.system(size: 13 * Around.scale)).fixedSize()
     }
 
     static let places = [("⌘1 ⌘2 ⌘3", "Write, Revise, Publish"), ("⌘O", "Open anything, do anything")]

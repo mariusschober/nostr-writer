@@ -42,7 +42,7 @@ final class CompareController {
         editor.column = page.editor.column
         paperPage.firstLine = 118 - 56
         paperPage.loadViewIfNeeded(); paperPage.placeholder.isHidden = true
-        head.font = .systemFont(ofSize: 13); head.textColor = WriterColor.quiet
+        head.font = .systemFont(ofSize: 13 * Around.scale); head.textColor = WriterColor.quiet
         head.lineBreakMode = .byTruncatingTail
         drawing.frame = editor.bounds; drawing.autoresizingMask = [.width, .height]
         editor.addSubview(drawing, positioned: .below, relativeTo: editor.subviews.first)
@@ -179,10 +179,15 @@ final class CompareController {
         let near = editor.nearby, paper = look.paper
         let new = MarksView.Shape(colour: paper.insertion.colour)
         for one in tints where one.overlaps(near) { new.path.add(tint: editor.lines(of: one.clamped(to: near))) }
-        drawing.show([new])
+        // Who can't tell the colours apart gets dots below.
+        let dots = MarksView.Shape(colour: paper.second.colour)
+        if NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor {
+            for one in tints where one.overlaps(near) { dots.path.add(dots: editor.lines(of: one.clamped(to: near))) }
+        }
+        drawing.show([new, dots])
         placeHead()
         guard let diff, let change, places.indices.contains(change), let line = editor.lines(of: places[change].lowerBound..<(places[change].lowerBound + 1)).first else { frame.beside.show([]); return }
-        button.attributedTitle = NSAttributedString(string: diff.items[change].kind == .new ? "Take it out" : "Put it back", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: WriterColor.ink])
+        button.attributedTitle = NSAttributedString(string: diff.items[change].kind == .new ? "Take it out" : "Put it back", attributes: [.font: NSFont.systemFont(ofSize: 13 * Around.scale, weight: .semibold), .foregroundColor: WriterColor.ink])
         frame.beside.show([.init(id: "back", view: button, middle: frame.beside.convert(NSPoint(x: 0, y: line.rect.midY), from: editor).y, isLeft: true)])
     }
 
@@ -288,6 +293,6 @@ private struct Rail: View {
                 .buttonStyle(.plain).accessibilityAddTraits(isChosen ? .isSelected : [])
             }
         }
-        .font(.system(size: 13))
+        .font(.system(size: 13 * Around.scale))
     }
 }

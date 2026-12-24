@@ -155,7 +155,12 @@ final class MarkdownTextView: NSTextView {
         if pendingDelivery == .unknown { delivering(.typed, body) } else { body() }
     }
 
+    /// To what stands around the page, forward or back.
+    var onLeave: ((Bool) -> Void)?
+
     override func keyDown(with event: NSEvent) {
+        // ⇥ belongs to the lists, so ⌃⇥ leaves the page.
+        if event.keyCode == 48, event.modifierFlags.contains(.control), !hasMarkedText(), let onLeave { onLeave(!event.modifierFlags.contains(.shift)); return }
         if !hasMarkedText(), onKey?(event) == true { return }
         super.keyDown(with: event)
     }

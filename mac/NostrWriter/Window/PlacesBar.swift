@@ -22,7 +22,7 @@ final class PlacesBar: NSStackView {
         super.init(frame: .zero)
         orientation = .horizontal; spacing = 26; alignment = .centerY
         for place in WriterPlace.allCases {
-            let button = NSButton(title: place.name, target: self, action: #selector(choose(_:)))
+            let button = PaperButton(title: place.name, target: self, action: #selector(choose(_:)))
             button.isBordered = false; button.setButtonType(.momentaryChange)
             button.imagePosition = .imageLeading; button.imageHugsTitle = true
             button.identifier = NSUserInterfaceItemIdentifier(place.rawValue)
@@ -33,7 +33,7 @@ final class PlacesBar: NSStackView {
             buttons.append(button)
         }
         setViews(buttons, in: .center)
-        setAccessibilityRole(.radioGroup); setAccessibilityLabel("Places")
+        setAccessibilityRole(.radioGroup); setAccessibilityLabel("Place")
         dress()
     }
     required init?(coder: NSCoder) { nil }
@@ -45,7 +45,7 @@ final class PlacesBar: NSStackView {
         for (button, place) in zip(buttons, WriterPlace.allCases) {
             let isChosen = place == chosen
             button.attributedTitle = NSAttributedString(string: place.name, attributes: [
-                .font: NSFont.systemFont(ofSize: 13, weight: isChosen ? .semibold : .medium),
+                .font: NSFont.systemFont(ofSize: 13 * Around.scale, weight: isChosen ? .semibold : .medium),
                 .foregroundColor: isChosen ? WriterColor.ink : WriterColor.quiet
             ])
             button.image = isChosen ? Self.keyhole : nil
