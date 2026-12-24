@@ -258,7 +258,9 @@ struct ReaderNote: View {
     let showsWords: Bool
     let onAnswer: (String) async -> Bool
     let onResize: () -> Void
-    @State private var isAnswering = false, answer = "", saidAt: Date?
+    @State private var isAnswering = false
+    @State private var answer = ""
+    @State private var saidAt: Date?
     @StateObject private var soon = Soon()
 
     init(name: String, word: ReaderWord, showsWords: Bool, onAnswer: @escaping (String) async -> Bool, onResize: @escaping () -> Void) {

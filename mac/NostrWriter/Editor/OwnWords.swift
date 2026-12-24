@@ -44,11 +44,11 @@ extension View {
 /// Keeps a window out of screen sharing and pictures of the screen while a key can be read in it.
 private struct KeyWatcher: NSViewRepresentable {
     final class Watcher: NSView {
-        private weak var hidden: NSWindow?
+        private weak var kept: NSWindow?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            hidden?.sharingType = .readOnly
-            hidden = window
+            kept?.sharingType = .readOnly
+            kept = window
             window?.sharingType = .none
         }
     }

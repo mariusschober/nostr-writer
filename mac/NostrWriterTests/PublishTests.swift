@@ -85,7 +85,7 @@ final class PublishTests: XCTestCase {
         XCTAssertEqual(revised.tags.first { $0[0] == "published_at" }, event.tags.first { $0[0] == "published_at" })
         XCTAssertGreaterThan(revised.createdAt, event.createdAt)
         let services = try await center.services()
-        let there = await services.pool.fetch(.init(authors: [event.author], kinds: [30023]), from: center.relays.publicURLs, identityID: nil).events
+        let there = await services.pool.fetch(.init(authors: [event.author], kinds: [30023], limit: 10), from: center.relays.publicURLs, identityID: nil).events
         XCTAssertEqual(there.map(\.id), [revised.id], "one article, the newest")
     }
 

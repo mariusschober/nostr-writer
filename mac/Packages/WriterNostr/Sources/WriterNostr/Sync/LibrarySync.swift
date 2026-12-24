@@ -39,6 +39,9 @@ public struct SyncStatus: Equatable, Sendable {
         /// Texts this Mac still has to bring there.
         public var missing = 0
         public var id: String { relay.id }
+        public init(relay: SyncRelay, state: State = .resting, kept: Int = 0, checked: Date? = nil, missing: Int = 0) {
+            (self.relay, self.state, self.kept, self.checked, self.missing) = (relay, state, kept, checked, missing)
+        }
     }
     public var relays: [Relay] = []
     public var texts = 0
@@ -55,6 +58,8 @@ public struct SyncStatus: Equatable, Sendable {
     public var lostNames: [String: String] = [:]
     /// In the Trash on every Mac, for thirty days.
     public var trash: [String: String] = [:]
+
+    public init() {}
 }
 
 /// Keeps the library in step with the author's other Macs, through relays that

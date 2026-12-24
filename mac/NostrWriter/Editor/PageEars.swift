@@ -4,21 +4,20 @@ import WriterFoundation
 /// The page for ears: a text, and ways to go through it by headings, by
 /// sentences and, where one reads over it, by what a lens found.
 @MainActor
-final class PageEars: NSObject, NSAccessibilityCustomRotorItemSearchDelegate {
+final class PageEars: NSObject, @preconcurrency NSAccessibilityCustomRotorItemSearchDelegate {
     /// A place in the text with the words that are said for it.
     struct Stop: Equatable { let range: Range<Int>; var words: String? }
 
     private unowned let editor: MarkdownTextView
     private let read: () -> [UInt16]
     var onMarks: (() -> [Stop])? { didSet { list() } }
-    private let headings = NSAccessibilityCustomRotor(rotorType: .heading, itemSearchDelegate: nil)
-    private let sentences = NSAccessibilityCustomRotor(label: "Sentences", itemSearchDelegate: nil)
-    private let marks = NSAccessibilityCustomRotor(label: "Marks", itemSearchDelegate: nil)
+    private lazy var headings = NSAccessibilityCustomRotor(rotorType: .heading, itemSearchDelegate: self)
+    private lazy var sentences = NSAccessibilityCustomRotor(label: "Sentences", itemSearchDelegate: self)
+    private lazy var marks = NSAccessibilityCustomRotor(label: "Marks", itemSearchDelegate: self)
 
     init(editor: MarkdownTextView, read: @escaping () -> [UInt16]) {
         self.editor = editor; self.read = read
         super.init()
-        for one in [headings, sentences, marks] { one.itemSearchDelegate = self }
         list()
     }
 

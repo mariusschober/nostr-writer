@@ -159,7 +159,7 @@ final class SyncAppTests: XCTestCase {
         try Data("Words.\n".utf8).write(to: one.home.appending(path: "Words.md"))
         try await add("one", to: one)
         let number = UUID(), sheet = try one.secondCopy.sheet()
-        await one.versions.keep(Data("An earlier wording.".utf8), of: number, reason: .opened)
+        await one.versions.keep(Data("An earlier wording.".utf8), of: number, reason: .begin)
         await one.secondCopy.finish(); await one.versions.close()
         try versions.forget(); try key.forget()
 

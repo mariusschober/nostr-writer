@@ -46,7 +46,7 @@ public struct PageLight: Equatable, Sendable {
 
 extension Range<Int> {
     /// Where a stretch of the text lies after a change. What is typed at its end is not part of it.
-    func moved(by span: EditSpan) -> Range<Int> {
+    public func moved(by span: EditSpan) -> Range<Int> {
         let delta = span.newEnd - span.oldEnd
         if upperBound <= span.start { return self }
         if lowerBound >= span.oldEnd { return (lowerBound + delta)..<(upperBound + delta) }

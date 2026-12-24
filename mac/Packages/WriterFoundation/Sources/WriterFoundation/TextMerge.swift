@@ -16,6 +16,7 @@ public enum TextMerge {
         public let first: String, second: String
         /// Two versions of the same sentence. Otherwise both sides only added something here.
         public let isChoice: Bool
+        public init(first: String, second: String, isChoice: Bool) { (self.first, self.second, self.isChoice) = (first, second, isChoice) }
         public func isOpen(in text: String) -> Bool { text.contains(first + second) }
     }
 

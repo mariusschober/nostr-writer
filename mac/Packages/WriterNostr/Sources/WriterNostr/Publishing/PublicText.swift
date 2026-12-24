@@ -77,6 +77,8 @@ public struct PublicText: Equatable, Sendable {
     public var links: [String] = []
     public var remarks: [Remark] = []
 
+    public init() {}
+
     /// The scheme that marks a picture without an address. It never goes out.
     public static let standIn = "picture-on-this-mac:"
     public var waitingPictures: [Picture] { pictures.filter { $0.sent == nil } }

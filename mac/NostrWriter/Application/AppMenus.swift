@@ -200,7 +200,11 @@ enum AppMenus {
 /// A key whose command rests during a session says so, instead of only a beep.
 private final class WriterMenu: NSMenu {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if let focus = (NSApp.delegate as? AppDelegate)?.focus, focus.isLocked, let action = Self.action(for: event, in: self), focus.saysWhy(action) { return true }
+        // Keys reach a menu on the main thread only.
+        if let action = Self.action(for: event, in: self), MainActor.assumeIsolated({
+            guard let focus = (NSApp.delegate as? AppDelegate)?.focus, focus.isLocked else { return false }
+            return focus.saysWhy(action)
+        }) { return true }
         return super.performKeyEquivalent(with: event)
     }
 

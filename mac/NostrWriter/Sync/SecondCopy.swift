@@ -44,6 +44,7 @@ final class SecondCopy: ObservableObject {
     }
 
     /// For tests: another network, another Mac.
+    @MainActor
     struct World {
         var transport: any RelayTransport = WebSocketTransport()
         var asking: any RelayAsking = RelayInformation()

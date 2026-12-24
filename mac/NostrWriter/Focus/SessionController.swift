@@ -17,7 +17,7 @@ final class SessionController {
     private var leaving: Task<Void, Never>?, resting: Task<Void, Never>?, pausing: Task<Void, Never>?
     private var isBurningBack = false
     /// What the end will say, kept while the last sentence is finished.
-    private var ending: FocusState?
+    private var ending: WriterFoundation.FocusState?
     private var isLastSentence: Bool { ending != nil && farewell == nil }
     private var mouse: NSPoint?
 
@@ -123,7 +123,7 @@ final class SessionController {
         ending = nil
     }
 
-    func changed(_ state: FocusState) {
+    func changed(_ state: WriterFoundation.FocusState) {
         switch state.phase {
         case .active:
             if isBurningBack { isBurningBack = false; line?.burn(to: state.burnt, over: Motion.writingLine.seconds) }
@@ -229,7 +229,7 @@ final class SessionController {
     }
 
     /// The session is over by the author's own wish.
-    func ended(_ state: FocusState) {
+    func ended(_ state: WriterFoundation.FocusState) {
         closeEdge()
         frame.line = nil; line = nil; isBurningBack = false
         guard ending == nil else { return }

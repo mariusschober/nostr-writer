@@ -342,7 +342,7 @@ final class FocusCenter: ObservableObject {
             wait = part < 0.05 ? part + 1 : part
         case .active:
             let window = controller?.window
-            wait = state.nextStep(width: window?.frame.width ?? 1_240, scale: window?.backingScaleFactor ?? 2)
+            wait = state.nextStep(width: window.map { Double($0.frame.width) } ?? 1_240, scale: window.map { Double($0.backingScaleFactor) } ?? 2)
         default: wait = nil
         }
         // Somebody who comes back wakes it again.

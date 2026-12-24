@@ -9,7 +9,11 @@ struct PublishRail: View {
     @ObservedObject var center: NostrCenter
     @ObservedObject var outside: PublishOutside
     @AppStorage(NostrCenter.pictureServersKey) private var servers = ""
-    @State private var isAdding = false, topic = "", server = "", showsAll = false, asking: String?
+    @State private var isAdding = false
+    @State private var topic = ""
+    @State private var server = ""
+    @State private var showsAll = false
+    @State private var asking: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -287,7 +291,8 @@ private struct Chip: View {
 
 private struct PicturePlace: View {
     @ObservedObject var model: PublishModel
-    @State private var isOver = false, isNear = false
+    @State private var isOver = false
+    @State private var isNear = false
 
     var body: some View {
         Group {
@@ -322,7 +327,9 @@ private struct PersonLine: View {
     @ObservedObject var model: PublishModel
     let mention: PublicText.Mention
     @Binding var isOpen: Bool
-    @State private var typed = "", found: PublicText.Person?, isLooking = false
+    @State private var typed = ""
+    @State private var found: PublicText.Person?
+    @State private var isLooking = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {

@@ -474,7 +474,7 @@ final class PublishModel: ObservableObject {
     /// Relays that are known to have it, at most three.
     private var haveIt: [String] {
         if let item { return Array(item.deliveries.filter { $0.readBack == .returned }.map(\.relay).prefix(3)) }
-        let found = look?.answers.compactMap { if case .found = $0.answer { $0.relay.description } else { nil } } ?? []
+        let found = look?.answers.compactMap { answer -> String? in if case .found = answer.answer { answer.relay.description } else { nil } } ?? []
         return Array((found.isEmpty ? published?.relays ?? [] : found).prefix(3))
     }
 
