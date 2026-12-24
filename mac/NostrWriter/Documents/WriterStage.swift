@@ -2,8 +2,7 @@ import AppKit
 import SwiftUI
 
 /// The writing page: a centred column that fills the window and, at its lower
-/// left, one sentence when something needs the author. During a focus session
-/// one line stands above it.
+/// left, one sentence when something needs the author.
 @MainActor
 final class WritingPage: NSViewController {
     let scroll = PageScroll()
@@ -11,8 +10,6 @@ final class WritingPage: NSViewController {
     private let notice = NSTextField(labelWithString: "")
     let noticeAction = NSButton(title: "", target: nil, action: nil)
     private let editor: MarkdownTextView
-    private var scrollTop: NSLayoutConstraint?
-    private var bar: NSView?
     /// Where the first line begins, if not at 22 % of the window.
     var firstLine: CGFloat?
     private var noticeStart: NSLayoutConstraint?
@@ -38,10 +35,10 @@ final class WritingPage: NSViewController {
         news.spacing = 6; news.isHidden = true
         editor.addSubview(placeholder)
         for item in [scroll, news] { item.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(item) }
-        let scrollTop = scroll.topAnchor.constraint(equalTo: view.topAnchor), noticeStart = news.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 60)
-        (self.scrollTop, self.noticeStart) = (scrollTop, noticeStart)
+        let noticeStart = news.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 60)
+        self.noticeStart = noticeStart
         NSLayoutConstraint.activate([
-            scrollTop, noticeStart,
+            scroll.topAnchor.constraint(equalTo: view.topAnchor), noticeStart,
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             news.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24),
@@ -81,23 +78,6 @@ final class WritingPage: NSViewController {
         noticeAction.attributedTitle = NSAttributedString(string: action ?? "", attributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .semibold), .foregroundColor: WriterColor.ink])
         notice.superview?.isHidden = text.isEmpty; noticeAction.isHidden = action == nil
         if !text.isEmpty { NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue]) }
-    }
-
-    func showBar(_ new: NSView?) {
-        bar?.removeFromSuperview()
-        bar = new
-        scrollTop?.isActive = false
-        if let new {
-            new.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(new)
-            NSLayoutConstraint.activate([
-                new.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), new.heightAnchor.constraint(equalToConstant: 46),
-                new.leadingAnchor.constraint(equalTo: view.leadingAnchor), new.trailingAnchor.constraint(equalTo: view.trailingAnchor)
-            ])
-            scrollTop = scroll.topAnchor.constraint(equalTo: new.bottomAnchor)
-        } else { scrollTop = scroll.topAnchor.constraint(equalTo: view.topAnchor) }
-        scrollTop?.isActive = true
-        view.needsLayout = true
     }
 }
 
@@ -145,6 +125,13 @@ final class QuietChrome {
         guard isQuiet else { return }
         guard let mouse else { mouse = place; return }
         if hypot(place.x - mouse.x, place.y - mouse.y) > 3 { show() }
+    }
+
+    /// Nothing but the page, at once.
+    func hide() {
+        guard !isQuiet, !NSWorkspace.shared.isVoiceOverEnabled else { return }
+        isQuiet = true; mouse = nil
+        fade(to: 0, .barReturns)
     }
 
     func show() {

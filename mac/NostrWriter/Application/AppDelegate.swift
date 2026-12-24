@@ -193,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func showSettings(_ sender: Any?) {
+        guard focus.permits(.settingsChange) else { return }
         if settings == nil { settings = SettingsWindowController(nostr: nostr, sound: focus.sound, keeper: desk.keeper) }
         settings?.showWindow(sender)
     }
@@ -230,11 +231,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Focus and sound
 
     @objc func beginOrEndSession(_ sender: Any?) {
-        if focus.isRunning { focus.requestEnd(); return }
+        // While one runs, this asks how far it is and shows the way out.
+        if focus.isRunning { focus.showWayOut(); return }
         let window = NSApp.mainWindow ?? NSApp.orderedWindows.first { $0.windowController is WriterWindowController }
         (window?.windowController as? WriterWindowController)?.setUpFocusSession(sender)
     }
-    @objc func continueFocusSession(_ sender: Any?) { focus.resume() }
+    @objc func endFocusSession(_ sender: Any?) { focus.requestEnd() }
+    @objc func continueFocusSession(_ sender: Any?) { if focus.state.phase == .exiting { focus.cancelEnd() } else { focus.resume() } }
     @objc func toggleSound(_ sender: Any?) {
         guard let name = (sender as? NSMenuItem)?.representedObject as? String, let sound = Soundscape(rawValue: name) else { return }
         focus.sound.toggle(sound)
@@ -245,9 +248,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if focus.rests(item.action) { return false }
         switch item.action {
         case #selector(beginOrEndSession(_:)):
-            item.title = !focus.isRunning ? "Begin a Session…" : focus.isLocked ? "End Session Early…" : "End Session"
-            return focus.state.phase != .exiting
-        case #selector(continueFocusSession(_:)): return focus.state.phase == .interrupted
+            item.title = focus.state.phase.isRunning ? focus.state.remaining : "Begin a Session…"
+        case #selector(endFocusSession(_:)):
+            item.title = focus.isLocked ? "End Session Early" : "End Session"
+            return focus.isRunning && focus.state.phase != .exiting
+        case #selector(continueFocusSession(_:)):
+            item.title = focus.state.phase == .exiting ? "Keep Writing" : "Go On with the Session"
+            return focus.state.phase == .exiting || focus.state.phase == .interrupted
         case #selector(toggleSound(_:)):
             item.state = (item.representedObject as? String) == focus.sound.playing?.rawValue ? .on : .off
         case #selector(toggleMute(_:)):

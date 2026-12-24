@@ -14,6 +14,10 @@ final class NextLineView: NSObject, NSTextFieldDelegate {
     private var state = NextLine.State.shown
     private var colour = NSColor.secondaryLabelColor
     var onChange: ((NextLine?) -> Void)?
+    /// At the end of a session, where none was left yet.
+    var offers = false { didSet { if offers != oldValue { place() } } }
+    private var isOffering = false
+    static let offer = "Leave yourself a line for tomorrow"
     var isShown: Bool { !label.isHidden && line != nil }
 
     init(editor: MarkdownTextView, page: PageStorage) {
@@ -22,8 +26,12 @@ final class NextLineView: NSObject, NSTextFieldDelegate {
         label.isHidden = true; label.lineBreakMode = .byTruncatingTail; label.maximumNumberOfLines = 3
         label.cell?.wraps = true
         label.setAccessibilityIdentifier("next-line")
+        label.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(clicked(_:))))
         editor.addSubview(label)
     }
+    @objc private func clicked(_ sender: Any?) { _ = takeOffer() }
+    /// ⌥Return or a click writes the line there.
+    func takeOffer() -> Bool { guard isOffering else { return false }; ask(); return true }
 
     func dress(face: WriterFace, colour: NSColor) {
         self.colour = colour
@@ -41,7 +49,7 @@ final class NextLineView: NSObject, NSTextFieldDelegate {
         place()
     }
 
-    private func hide() { label.isHidden = true }
+    private func hide() { label.isHidden = true; isOffering = false }
 
     // MARK: Writing goes on
 
@@ -56,7 +64,7 @@ final class NextLineView: NSObject, NSTextFieldDelegate {
 
     /// The first key hides the line; a finished sentence at its place ends it.
     func textChanged() {
-        guard let line else { return }
+        guard let line else { if offers { place() }; return }
         let last = min(end, page.length)
         if last > line.place { state = NextLine.state(written: page.read(line.place..<last)) } else if editor.selectedRange().location == line.place { state = .shown }
         if state == .over { self.line = nil; onChange?(nil) }
@@ -64,6 +72,12 @@ final class NextLineView: NSObject, NSTextFieldDelegate {
     }
 
     func place() {
+        if offers, line == nil, field == nil, let spot = editor.spot(of: editor.selectedRange().location) {
+            label.stringValue = Self.offer; label.setAccessibilityLabel(Self.offer)
+            label.isHidden = false; isOffering = true
+            return put(label, at: spot, of: editor.selectedRange().location)
+        }
+        isOffering = false
         guard let line, state == .shown, field == nil, line.place <= page.length, let spot = editor.spot(of: line.place) else { return hide() }
         label.stringValue = line.words
         label.setAccessibilityLabel("Line for tomorrow: \(line.words)")

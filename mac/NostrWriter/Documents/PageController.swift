@@ -86,6 +86,7 @@ final class PageController: NSViewController, NSTextViewDelegate {
             writerDocument.assets.insert(pictures, at: place)
         }
         nextLine.onChange = { [weak self] in self?.writerDocument.nextLine = $0 }
+        editor.onLeaveLine = { [weak self] in self?.nextLine.takeOffer() ?? false }
         text.onEdit = { [weak self] in self?.nextLine.edited($0); self?.onEdit?($0) }
         editor.carry = { [weak self] in self?.writerDocument.carry($0) }
         editor.usesFindBar = true
@@ -189,7 +190,7 @@ final class PageController: NSViewController, NSTextViewDelegate {
         let notice = writerDocument.notice, isRunning = focus?.isRunning == true
         // During a session only a problem may speak.
         if let notice, notice.isProblem || !isRunning { page.show(notice.text, action: notice.action) }
-        else { page.show(isRunning ? "" : focus?.notice ?? "", action: nil) }
+        else { page.show(focus?.notice ?? "", action: nil) }
         showPlaceholder()
         onStatus?()
     }

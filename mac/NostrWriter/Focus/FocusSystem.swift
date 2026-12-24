@@ -8,8 +8,11 @@ protocol FocusSystem: AnyObject {
     /// Hides the Dock and menu bar, switches off app switching and covers the
     /// other displays. Throws when the Mac doesn't accept that.
     func protect(_ window: NSWindow) throws
-    /// Gives everything back. Safe to call at any time, any number of times.
+    /// Gives everything back but the size of the window, so that nothing moves
+    /// under a sentence. Safe to call at any time, any number of times.
     func release()
+    /// The window as it was before.
+    func putBack()
     /// Covers a display that was connected during the session.
     func displaysChanged()
     var isProtecting: Bool { get }
@@ -17,7 +20,7 @@ protocol FocusSystem: AnyObject {
 
 enum FocusSystemError: LocalizedError {
     case refused
-    var errorDescription: String? { "This Mac doesn't allow the Dock, menu bar and app switching to be held back right now. The session was not started." }
+    var errorDescription: String? { "This Mac doesn't let go of the Dock and the menu bar right now. Nothing was started." }
 }
 
 @MainActor
@@ -40,16 +43,17 @@ final class MacFocusSystem: FocusSystem {
         added = wanted.subtracting(before)
         NSApp.presentationOptions = before.union(added)
         guard NSApp.presentationOptions.isSuperset(of: added) else {
-            release()
+            release(); putBack()
             throw FocusSystemError.refused
         }
         isProtecting = true
         if !window.styleMask.contains(.fullScreen) {
-            frameBefore = window.frame
+            // After a pause it is that of the first beginning.
+            frameBefore = frameBefore ?? window.frame
             // The visible area grows once the menu bar and Dock are gone.
             DispatchQueue.main.async { [weak self, weak window] in
                 guard let self, self.isProtecting, let window, let screen = window.screen else { return }
-                window.setFrame(screen.visibleFrame, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                window.setFrame(screen.visibleFrame, display: true)
             }
         }
         coverOtherDisplays()
@@ -61,13 +65,17 @@ final class MacFocusSystem: FocusSystem {
         added = []
         shields.forEach { $0.orderOut(nil) }
         shields = []
+        isProtecting = false
+    }
+
+    func putBack() {
+        guard !isProtecting else { return }
         if let window, let frameBefore, !window.styleMask.contains(.fullScreen) {
             let isVisible = NSScreen.screens.contains { $0.visibleFrame.intersects(frameBefore) }
             window.setFrame(frameBefore, display: true)
             if !isVisible { window.center() }
         }
         frameBefore = nil; window = nil
-        isProtecting = false
     }
 
     func displaysChanged() {
@@ -84,21 +92,11 @@ final class MacFocusSystem: FocusSystem {
             shield.isReleasedWhenClosed = false
             shield.level = .floating
             shield.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-            shield.contentView = NSHostingView(rootView: ShieldView())
+            shield.contentView = NSHostingView(rootView: OtherDisplay())
             shield.setFrame(screen.frame, display: true)
             shield.orderFrontRegardless()
             return shield
         }
         window?.makeKeyAndOrderFront(nil)
-    }
-}
-
-private struct ShieldView: View {
-    var body: some View {
-        ZStack {
-            Color(nsColor: .underPageBackgroundColor)
-            Text("Your writing is on the other display.").font(.system(.title3, design: .serif)).foregroundStyle(.quiet)
-        }
-        .ignoresSafeArea()
     }
 }

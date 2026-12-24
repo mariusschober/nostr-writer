@@ -24,6 +24,47 @@ final class WriterFrame: NSViewController {
     var onRoomChange: (() -> Void)?
     private(set) var isNarrow = false
 
+    // MARK: A session
+
+    /// Over everything, before a session.
+    var night: KeyholeView? { didSet { lay(night, for: oldValue) } }
+    /// The way out, where the places are otherwise.
+    var edge: NSView? { didSet { lay(edge, for: oldValue); places.isHidden = edge != nil } }
+    /// At the upper edge, over everything.
+    var line: NSView? { didSet { lay(line, for: oldValue) } }
+    /// On the paper below the words.
+    var farewell: NSView? { didSet { lay(farewell, for: oldValue, fades: true) } }
+    /// The page moved so that its caret stands in the keyhole.
+    var pageShift = CGPoint.zero { didSet { if pageShift != oldValue { page?.view.setFrameOrigin(pageShift) } } }
+
+    private func lay(_ new: NSView?, for old: NSView?, fades: Bool = false) {
+        guard new !== old else { return }
+        if let old {
+            if fades, old.window?.isVisible == true { Motion.barLeaves.run { old.animator().alphaValue = 0 } then: { old.removeFromSuperview() } } else { old.removeFromSuperview() }
+        }
+        guard let new else { return }
+        view.addSubview(new, positioned: .above, relativeTo: nil)
+        if let line, line !== new { view.addSubview(line, positioned: .above, relativeTo: nil) }
+        view.needsLayout = true
+        view.layoutSubtreeIfNeeded()
+        if fades, view.window?.isVisible == true { new.alphaValue = 0; Motion.places.run { new.animator().alphaValue = 1 } }
+    }
+
+    /// To its place, while the keyhole opens.
+    func glidePage() {
+        guard pageShift != .zero, let page else { return }
+        let from = pageShift
+        pageShift = .zero
+        page.view.setFrameOrigin(from)
+        Motion.keyholeOpens.run { page.view.animator().setFrameOrigin(.zero) }
+    }
+    func stopPage() {
+        pageShift = .zero
+        guard let view = page?.view else { return }
+        NSAnimationContext.runAnimationGroup { $0.duration = 0; view.animator().setFrameOrigin(.zero) }
+        view.setFrameOrigin(.zero)
+    }
+
     override func loadView() {
         view = FlippedView()
         footer.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .regular); footer.textColor = WriterColor.quiet; footer.alignment = .right
@@ -106,7 +147,14 @@ final class WriterFrame: NSViewController {
     override func viewDidLayout() {
         super.viewDidLayout()
         let size = view.bounds.size, column = column
-        page?.view.frame = view.bounds
+        page?.view.frame = view.bounds.offsetBy(dx: pageShift.x, dy: pageShift.y)
+        night?.frame = view.bounds
+        line?.frame = NSRect(x: 0, y: 0, width: size.width, height: BurnLine.height)
+        if let edge { let wanted = edge.fittingSize; edge.frame = NSRect(x: ((size.width - wanted.width) / 2).rounded(), y: 16, width: wanted.width, height: PlacesBar.height) }
+        if let farewell {
+            let width = max(320, column.upperBound - column.lowerBound), height = farewell.fittingSize.height
+            farewell.frame = NSRect(x: ((size.width - width) / 2).rounded(.down), y: size.height - height, width: width, height: height)
+        }
         other?.frame = otherRoom
         veil.frame = NSRect(x: 0, y: 0, width: size.width, height: 72)
         let bar = places.fittingSize
@@ -142,9 +190,9 @@ final class WriterFrame: NSViewController {
         placeFooter()
     }
 
-    /// During a session only the text is left, and the line of the session above it.
-    var isBare = false { didSet { for one in [places, veil, footer, name] as [NSView] { one.isHidden = isBare }; if !isBare { name.isHidden = true }; lenses.isHidden = isBare || !showsLenses } }
-    var showsLenses = false { didSet { lenses.isHidden = isBare || !showsLenses } }
+    /// During a session only the text is left, and the line above it. The places come with the mouse.
+    var isBare = false { didSet { footer.isHidden = isBare; name.isHidden = true } }
+    var showsLenses = false { didSet { lenses.isHidden = !showsLenses } }
 
     /// The page steps back behind what lies over it.
     func rest(_ isResting: Bool) { Motion.light.run { page?.view.animator().alphaValue = isResting ? 0.4 : 1 } }

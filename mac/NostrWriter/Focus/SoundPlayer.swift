@@ -15,6 +15,9 @@ final class SoundPlayer: ObservableObject {
         didSet { if playing != nil { fade(to: isMuted ? 0 : level, over: Self.fade) } }
     }
 
+    /// Heard while it is chosen, not yet listened to.
+    var isInBackground = false { didSet { if isInBackground != oldValue, playing != nil, !isMuted { fade(to: level, over: Self.fade) } } }
+
     static let fade = 0.25
     private let defaults: UserDefaults
     // Made only once a sound is wanted; most writing happens in silence.
@@ -32,7 +35,7 @@ final class SoundPlayer: ObservableObject {
     }
 
     /// Ears hear volume roughly as a square, so the middle of the slider sounds like half.
-    private var level: Float { Float(volume * volume) }
+    private var level: Float { Float(volume * volume) * (isInBackground ? 0.35 : 1) }
 
     func play(_ sound: Soundscape) {
         guard playing != sound else { return }
@@ -55,12 +58,13 @@ final class SoundPlayer: ObservableObject {
         }
     }
 
-    func stop() {
+    /// At the goal it goes as slowly as the line does.
+    func stop(over seconds: Double = SoundPlayer.fade) {
         starting?.cancel()
         guard playing != nil else { return }
         playing = nil
         starting = Task { [weak self] in
-            await self?.fadeOut()
+            await self?.fadeOut(over: seconds)
             guard !Task.isCancelled else { return }
             self?.halt()
         }
@@ -94,10 +98,10 @@ final class SoundPlayer: ObservableObject {
         fading = Task { [weak self] in await self?.ramp(to: target, over: seconds) }
     }
 
-    private func fadeOut() async {
+    private func fadeOut(over seconds: Double = SoundPlayer.fade) async {
         fading?.cancel()
         guard isWired else { return }
-        await ramp(to: 0, over: Self.fade)
+        await ramp(to: 0, over: seconds)
         node.stop()
     }
 

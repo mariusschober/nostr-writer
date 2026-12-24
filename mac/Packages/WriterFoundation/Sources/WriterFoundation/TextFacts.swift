@@ -16,6 +16,8 @@ public struct TextFacts: Sendable {
         public var underline = 0
         /// Whether the line has no characters but its end.
         public var isEmpty = true
+        /// The same for the same characters. Names an earlier state of the text without reading all of it.
+        public var hash: UInt64 = 0
         public var isFence: Bool { fence != 0 }
     }
     /// Where a heading begins, in UTF-16 and in bytes. `length` is that of its line, with the end of it.
@@ -71,11 +73,36 @@ public struct TextFacts: Sendable {
         return sum
     }
 
+    /// One number for the whole text as it stands.
+    public var name: UInt64 { paragraphs.reduce(14_695_981_039_346_656_037) { (($0 << 5 | $0 >> 59) ^ $1.hash) &* 1_099_511_628_211 } }
+
+    /// A paragraph to look at: where it lies, in UTF-16, and the byte it begins at.
+    public struct Part: Equatable, Sendable { public let range: Range<Int>, byte: Int }
+    /// The paragraphs outside of code that hold any of the given bytes.
+    /// The byte ranges are sorted and separate.
+    public func parts(holding bytes: [Range<Int>]) -> [Part] {
+        var out: [Part] = [], byte = 0, index = 0
+        guard !bytes.isEmpty else { return out }
+        walk { _, one, start, inCode in
+            defer { byte += one.utf8 }
+            while index < bytes.count, bytes[index].upperBound <= byte { index += 1 }
+            guard index < bytes.count, bytes[index].lowerBound < byte + one.utf8, one.words > 0, !inCode, !one.isFence else { return }
+            out.append(Part(range: start..<(start + one.utf16), byte: byte))
+        }
+        return out
+    }
+    /// The bytes of every word in one paragraph, by the rule that `words` counts with.
+    public static func wordRanges(in line: [UInt16], at byte: Int = 0) -> [Range<Int>] {
+        var out: [Range<Int>] = []
+        _ = count(line[...]) { out.append((byte + $0.lowerBound)..<(byte + $0.upperBound)) }
+        return out
+    }
+
     /// The byte every word begins at, of just the words that `words` counts.
     public static func wordStarts(in text: [UInt16]) -> [Int] {
         var out: [Int] = [], byte = 0
         TextFacts(text).walk { _, one, start, inCode in
-            if !inCode, !one.isFence, one.words > 0 { _ = count(text[start..<(start + one.utf16)]) { out.append(byte + $0) } }
+            if !inCode, !one.isFence, one.words > 0 { _ = count(text[start..<(start + one.utf16)]) { out.append(byte + $0.lowerBound) } }
             byte += one.utf8
         }
         return out
@@ -182,8 +209,12 @@ public struct TextFacts: Sendable {
 
     /// A word is a run of letters and digits, with ’ ' and - inside it. So "#", "-" and "**"
     /// are none, and neither is the address of a link. Scripts without spaces count by sign.
-    private static func count(_ line: ArraySlice<UInt16>, onWord: ((Int) -> Void)? = nil) -> Paragraph {
+    private static func count(_ line: ArraySlice<UInt16>, onWord: ((Range<Int>) -> Void)? = nil) -> Paragraph {
         var out = Paragraph(utf16: line.count)
+        out.hash = line.reduce(14_695_981_039_346_656_037) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
+        // The word being read. It ends with its last letter, before a sign that only might join.
+        var word: Range<Int>?
+        func finish() { if let word { onWord?(word) }; word = nil }
         var inWord = false, joins = false, before: Unicode.Scalar = " ", inAddress = false
         var iterator = line.makeIterator(), decoder = UTF16()
         reading: while true {
@@ -197,12 +228,17 @@ public struct TextFacts: Sendable {
             defer { before = scalar }
             out.utf8 += UTF8.width(scalar)
             if inAddress { inAddress = scalar != ")"; continue }
-            if scalar == "(", before == "]" { inAddress = true; inWord = false; joins = false; continue }
-            if !scalar.isASCII, scalar.properties.isIdeographic || (0x3040...0x30FF).contains(scalar.value) { out.words += 1; onWord?(out.utf8 - UTF8.width(scalar)); inWord = false; joins = false; continue }
-            if isWord(scalar) { if !inWord && !joins { out.words += 1; onWord?(out.utf8 - UTF8.width(scalar)) }; inWord = true; joins = false }
+            let from = out.utf8 - UTF8.width(scalar)
+            if scalar == "(", before == "]" { finish(); inAddress = true; inWord = false; joins = false; continue }
+            if !scalar.isASCII, scalar.properties.isIdeographic || (0x3040...0x30FF).contains(scalar.value) { finish(); out.words += 1; onWord?(from..<out.utf8); inWord = false; joins = false; continue }
+            if isWord(scalar) {
+                if !inWord && !joins { finish(); out.words += 1; word = from..<out.utf8 } else if let begun = word { word = begun.lowerBound..<out.utf8 }
+                inWord = true; joins = false
+            }
             else if inWord, scalar == "'" || scalar == "’" || scalar == "-" { inWord = false; joins = true }
-            else { inWord = false; joins = false }
+            else { finish(); inWord = false; joins = false }
         }
+        finish()
         let start = line.drop { $0 == 32 }
         let hashes = line.prefix { $0 == 35 }.count
         if (1...6).contains(hashes), let next = line.dropFirst(hashes).first, next == 32 || next == 9 { out.level = hashes }

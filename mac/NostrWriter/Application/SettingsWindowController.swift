@@ -50,6 +50,7 @@ private struct SettingsPage: View {
                 NostrSettingsView(center: nostr).id(SettingsWindowController.Part.name)
                 Section {
                     SoundControls(sound: sound)
+                    ClipboardChoice()
                 } header: { Text("Sounds and sessions") } footer: { Text("Made on this Mac, never downloaded. Silence until you choose one.") }
                     .id(SettingsWindowController.Part.sound)
                 EraseSettings().id(SettingsWindowController.Part.erase)

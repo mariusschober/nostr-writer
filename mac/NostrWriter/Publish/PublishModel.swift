@@ -370,6 +370,9 @@ final class PublishModel: ObservableObject {
         }
         rebuild()
     }
+    /// The page is shown during a locked session, but nothing leaves it.
+    private var mayLeave: Bool { (NSApp.delegate as? AppDelegate)?.focus.permits(.publish) ?? true }
+
     func publishMineAnyway() { ignoresNewer = true; objectWillChange.send() }
 
     // MARK: Publishing
@@ -382,7 +385,7 @@ final class PublishModel: ObservableObject {
     }
 
     func publish() {
-        guard canPublish else { return }
+        guard mayLeave, canPublish else { return }
         problem = nil; stage = .sending("On its way")
         sending = Task {
             do { try await send() }
@@ -484,7 +487,7 @@ final class PublishModel: ObservableObject {
     func copyLink(asNostr: Bool) { if let words = asNostr ? naddr.map({ "nostr:" + $0 }) : link { Pasteboard.copy(words) } }
 
     func takeDown() async {
-        guard let published, let identity = center.active, let services = try? await center.services() else { return }
+        guard mayLeave, let published, let identity = center.active, let services = try? await center.services() else { return }
         let relays = RelaySettings.urls(Array(Set(published.relays + center.relays.publicRelays)).sorted())
         do {
             _ = try await services.publisher.takeDown(published, relays: relays, as: identity.id)
@@ -528,7 +531,7 @@ final class PublishModel: ObservableObject {
     func name(of reader: NostrPublicKey) -> String { names[reader] ?? people.first { $0.key == reader }?.name ?? "Somebody" }
 
     func answer(_ word: ReaderWord, with said: String) async -> Bool {
-        guard let published, let identity = center.active, let services = try? await center.services() else { return false }
+        guard mayLeave, let published, let identity = center.active, let services = try? await center.services() else { return false }
         let relay = haveIt.first
         do {
             _ = try await services.publisher.say(PublicText.note(said, people: note.people), tags: Readers.tags(answering: word, in: published, relay: relay), isComment: true, to: center.relays.publicURLs, as: identity.id)

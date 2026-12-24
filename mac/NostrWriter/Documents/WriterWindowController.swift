@@ -33,6 +33,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     private var focusNotice: AnyCancellable?
     private var showsSettings = false
     private var opener: OpenModel?
+    private(set) lazy var session: SessionController? = focus.map { SessionController(window: self, center: $0) }
     /// What stood around the page before a session began.
     private var beforeFocus: Bool?
     private var counting: Task<Void, Never>?
@@ -214,6 +215,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     }
 
     func windowWillClose(_ notification: Notification) {
+        session?.close()
         held.rest(); reader.stop(); endRevise(); counting?.cancel(); resting?.cancel()
         closePreview(); closePublish()
         NotificationCenter.default.removeObserver(self)
@@ -222,7 +224,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// The three buttons stand on one line with the places.
     private func placeLights() {
         guard let window, !window.styleMask.contains(.fullScreen), let close = window.standardWindowButton(.closeButton), let bar = close.superview, let room = bar.superview, let outside = room.superview else { return }
-        let height: CGFloat = frame.isBare ? 28 : 60
+        let height: CGFloat = 60
         room.frame = NSRect(x: 0, y: outside.bounds.height - height, width: outside.bounds.width, height: height)
         for (place, kind) in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].enumerated() {
             guard let button = window.standardWindowButton(kind) else { continue }
@@ -231,7 +233,10 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     }
 
     private func mouseMoved(to place: NSPoint) {
+        guard session?.night == nil else { return }
         chrome?.mouseMoved(to: place)
+        let height = frame.view.bounds.height
+        session?.mouseMoved(to: NSPoint(x: place.x, y: height - place.y))
         // The name comes when the mouse rests beside the lights.
         let here = frame.view.convert(place, from: nil), isThere = !frame.isBare && here.y < 56 && here.x < frame.places.frame.minX - 20
         guard isThere else { resting?.cancel(); resting = nil; frame.name.isHidden = true; return }
@@ -254,6 +259,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     // MARK: - What the page says
 
     private func typed() {
+        session?.typed()
         if asideList != nil, !asideStays { closeAside() }
         chrome?.typing()
         // Over a narrow page, the next key wants the page back.
@@ -328,9 +334,10 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         if frame.isShown(.drawer) { closeDrawer(); return true }
         if ownWords != nil { leaveOwnWords(); return true }
         if revise?.escape() == true { return true }
-        guard let focus, focus.isRunning(in: writerDocument) else { return false }
-        if focus.state.phase == .exiting { focus.cancelEnd() } else if focus.isLocked { focus.explain(.close) } else { focus.requestEnd() }
-        return true
+        guard let session, session.farewell != nil || focus?.isRunning(in: writerDocument) == true else { return false }
+        let selection = page.editor.selectedRange()
+        if selection.length > 0 { page.editor.setSelectedRange(NSRange(location: NSMaxRange(selection), length: 0)); return true }
+        return session.escape()
     }
 
     /// Escape where the page itself doesn't have the keys.
@@ -347,7 +354,8 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     @objc func showPublish(_ sender: Any?) { go(to: .publish) }
 
     func go(to place: WriterPlace) {
-        guard place != .publish || focus?.permits(.openDocument) ?? true, window?.attachedSheet == nil else { return }
+        guard window?.attachedSheet == nil else { return }
+        session?.leaveNight()
         closeCopies(); closePreview(); closeWay()
         guard place != writerDocument.place || place == .publish && publish == nil else { window?.makeFirstResponder(place == .publish ? publish?.view : page.editor); return }
         writerDocument.place = place
@@ -372,6 +380,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// Where the texts are, in front of the page.
     @objc func showCopies(_ sender: Any?) {
         guard copies == nil, focus?.permits(.settingsChange) ?? true, window?.attachedSheet == nil else { return }
+        session?.leaveNight(); session?.endFarewell()
         closeOpener(); closePreview(); page.dictation.stop(); reader.stop()
         if frame.isShown(.drawer) { closeDrawer() }
         showsSettings = false
@@ -498,7 +507,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     /// Your texts, on the left.
     @objc func toggleDrawer(_ sender: Any?) {
-        if frame.isShown(.drawer) { closeDrawer() } else if focus?.permits(.openDocument) ?? true { showDrawer() }
+        if frame.isShown(.drawer) { closeDrawer() } else if focus?.permits(.openDocument) ?? true { session?.leaveNight(); showDrawer() }
     }
 
     private func showDrawer() {
@@ -517,7 +526,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     /// How the page looks, on the right.
     @objc func togglePageSettings(_ sender: Any?) {
-        guard focus?.permits(.settingsChange) ?? true else { return }
+        session?.leaveNight()
         showsSettings.toggle()
         chrome?.show()
         showMargin()
@@ -533,7 +542,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
             return
         }
         if let asideList { shownNotes = []; asideList.isRaised = isRaised; frame.set(.margin, asideList); frame.view.needsLayout = true; return }
-        let notes = copies != nil || preview != nil || publish != nil ? [] : frame.isBare ? [ownWordsNote].compactMap { $0 } : notes
+        let notes = copies != nil || preview != nil || publish != nil ? [] : frame.isBare && writerDocument.place != .revise ? [ownWordsNote].compactMap { $0 } : notes
         guard notes.map(\.id) != shownNotes || frame.isShown(.margin) == notes.isEmpty || wasRaised != isRaised else { return }
         (shownNotes, wasRaised) = (notes.map(\.id), isRaised)
         frame.set(.margin, notes.isEmpty ? nil : NSHostingView.laid(InMargin(isRaised: isRaised) { MarginNotes(notes: notes) }, label: "Notes"))
@@ -563,6 +572,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     @objc func openAnything(_ sender: Any?) {
         guard opener == nil else { closeOpener(); return }
         guard focus?.permits(.openDocument) ?? true, window?.attachedSheet == nil else { return }
+        session?.leaveNight()
         keeper.begin()
         let model = OpenModel(window: self, keeper: keeper)
         opener = model
@@ -588,15 +598,15 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         case .sentence(let number): go(to: writerDocument.place == .publish ? .write : writerDocument.place); page.go(toSentence: number)
         case .size(let size): preferences.size = min(WritePreferences.sizes.upperBound, max(WritePreferences.sizes.lowerBound, Double(size)))
         case .paper(let name): if let paper = PaperChoice(rawValue: name) { preferences.paper = paper }
-        case .words(let count): setUp { $0.isLocked = true; $0.isWordGoal = true; $0.words = count }
-        case .session(let minutes, let isLocked): setUp { $0.isLocked = isLocked && !flags.contains(.option); $0.isWordGoal = false; $0.minutes = minutes }
+        case .words(let count): setUp(isDecided: true) { $0.isLocked = true; $0.isWordGoal = true; $0.words = count }
+        case .session(let minutes, let isLocked): setUp(isDecided: true) { $0.isLocked = isLocked && !flags.contains(.option); $0.isWordGoal = false; $0.minutes = minutes }
         }
     }
 
     // MARK: - Keys that show themselves
 
     private func showKeys() {
-        guard opener == nil, !frame.isBare, window?.attachedSheet == nil, preview == nil, publish == nil, copies == nil else { return }
+        guard opener == nil, !frame.isBare, session?.night == nil, window?.attachedSheet == nil, preview == nil, publish == nil, copies == nil else { return }
         let selection = page.editor.selectedRange(), words = page.editor.textStorage?.mutableString
         let isInList = words.map { words in
             guard selection.location <= words.length else { return false }
@@ -642,31 +652,28 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     // MARK: - Focus sessions
 
-    @objc func setUpFocusSession(_ sender: Any?) { setUp { _ in } }
-
-    private func setUp(_ wish: (inout FocusPlan) -> Void) {
-        guard let focus, !focus.isRunning, let window, window.attachedSheet == nil else { return }
-        closePreview(); closeWay()
-        if writerDocument.place == .publish { go(to: .write) }
-        var plan = focus.plan
-        wish(&plan)
-        let words = WordCount.ranges(in: page.editor.string).count
-        let sheet = NSWindow(contentViewController: NSHostingController(rootView: FocusSetup(currentWords: words, plan: plan, onStart: { [weak self] plan in
-            guard let self else { return nil }
-            if let problem = focus.begin(plan, in: self) { return problem }
-            if let sheet = self.window?.attachedSheet { self.window?.endSheet(sheet) }
-            self.window?.makeFirstResponder(page.editor)
-            return nil
-        }, onCancel: { [weak self] in
-            if let sheet = self?.window?.attachedSheet { self?.window?.endSheet(sheet) }
-        })))
-        sheet.styleMask = [.titled]
-        window.beginSheet(sheet)
+    @objc func setUpFocusSession(_ sender: Any?) {
+        // Pressed again, it is "Not now".
+        if session?.night != nil { session?.leaveNight() } else { setUp { _ in } }
     }
 
-    /// Clears the desk: only the text, and one line above it.
+    private func setUp(isDecided: Bool = false, _ wish: (inout FocusPlan) -> Void) {
+        guard let focus, !focus.isRunning, let window, window.attachedSheet == nil else { return }
+        closeOpener(); closePreview(); closeWay(); closeCopies()
+        if writerDocument.place != .write { go(to: .write) }
+        reader.stop(); page.dictation.stop(); closeAside(); closePast(); frame.set(.keys, nil)
+        if showsSettings { showsSettings = false; showMargin() }
+        var plan = focus.plan
+        wish(&plan)
+        session?.ask(for: plan, title: shownTitle, isDecided: isDecided)
+    }
+
+    func hideChrome() { chrome?.hide() }
+    func showChrome() { chrome?.show() }
+
+    /// Clears the desk: only the text, and the line above it.
     func prepareForFocus() {
-        guard beforeFocus == nil, let focus else { return }
+        guard beforeFocus == nil else { return }
         closeOpener()
         closePreview(); closeWay()
         if writerDocument.place == .publish { go(to: .write) }
@@ -675,36 +682,39 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         beforeFocus = frame.isShown(.drawer)
         showsSettings = false
         frame.set(.drawer, nil); frame.set(.keys, nil); closeAside(); closePast()
-        chrome?.show()
         frame.isBare = true
         showMargin()
-        placeLights()
-        let bar = NSHostingView(rootView: FocusBar(center: focus, sound: focus.sound))
-        bar.sizingOptions = []
-        page.page.showBar(bar)
-        window?.makeFirstResponder(page.editor)
+        session?.began()
+        if session?.night == nil { window?.makeFirstResponder(page.editor) }
+        chrome?.hide()
     }
 
-    func leaveFocus() {
-        applyFocusRules(WriterFoundation.FocusState())
+    /// Everything is as before. `state` is that of a session its author ended, which has a last word.
+    func leaveFocus(_ state: WriterFoundation.FocusState? = nil) {
+        applyFocusRules()
         guard let hadDrawer = beforeFocus else { return }
         beforeFocus = nil
-        page.page.showBar(nil)
         frame.isBare = false
         placeLights()
+        if let state { session?.ended(state) } else { session?.clear() }
+        showMargin()
         if hadDrawer { showDrawer() }
         page.refreshStatus()
-        window?.makeFirstResponder(page.editor)
+        if let night = session?.night, !night.isOpening { window?.makeFirstResponder(night) } else if !hadDrawer { window?.makeFirstResponder(page.editor) }
     }
 
-    func applyFocusRules(_ state: WriterFoundation.FocusState) {
-        page.gateway.inputPolicy = WriteInputPolicy(allowsExternalInsertion: state.allows(.externalInsertion))
-        page.editor.allowsServices = state.allows(.externalInsertion)
-        page.editor.allowsClipboard = state.allows(.copy)
+    func applyFocusRules() {
+        guard let focus else { return }
+        page.gateway.inputPolicy = WriteInputPolicy(allowsExternalInsertion: focus.allows(.externalInsertion))
+        page.editor.allowsServices = focus.allows(.externalInsertion)
+        page.editor.allowsClipboard = focus.allows(.copy)
         guard let window else { return }
         let ways: NSWindow.StyleMask = [.closable, .miniaturizable]
-        let mask = state.isLocked ? window.styleMask.subtracting(ways) : window.styleMask.union(ways)
-        if mask != window.styleMask { window.styleMask = mask; placeLights(); window.makeFirstResponder(page.editor) }
+        let mask = focus.isLocked ? window.styleMask.subtracting(ways) : window.styleMask.union(ways)
+        guard mask != window.styleMask else { return }
+        let keys = window.firstResponder
+        window.styleMask = mask; placeLights()
+        if window.firstResponder !== keys { window.makeFirstResponder(keys) }
     }
 
     // MARK: - Commands

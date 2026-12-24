@@ -191,6 +191,18 @@ iCloud Drive.
 - Pictures don't travel yet. The text does, and says where its pictures are.
 - "Also as a draft in other Nostr apps" is one switch in the menu Publish. Switched off, it asks the relays to delete that draft.
 
+## Sessions
+
+- A session begins with its own app icon: through the keyhole one sees one's page. Asked for in ⌘O (`write 45`) it begins at once, except the very first lock, whose words everybody has read once.
+- A gentle session has a goal too. It holds nothing back and ends at once.
+- The line at the upper edge is all one sees. Who asks (Esc, ⇧⌘F, the mouse at the upper edge) hears how far it is and how to leave. The menu Session says the same.
+- Reading over the text belongs to a session: Write and Revise, earlier wordings, the light and the settings beside the page stay. Publish shows the page and sends nothing. In Revise the lenses and their notes are there, otherwise nothing lies in the margins.
+- Every command is either in the list of those that rest or in the list of those that never do; a test walks through the menus. A key whose command rests says why.
+- Words are counted three times a second at most, also while the hands never rest, so that the goal comes when it is reached and not at the next pause.
+- A paused session holds nothing back, so ending it takes no ten seconds.
+- At the goal the Mac is free at once. The window keeps its size until the last sentence is finished and the end is read.
+- The end says minutes and words once. Nothing is stored, added up or compared.
+
 ## Publishing
 
 - ⌘3 shows the text as readers get it, set from the very words that will be signed. Marks, notes and things set aside are gone there, because they are gone from what is sent.

@@ -4,7 +4,7 @@ import WriterFoundation
 @MainActor
 enum AppMenus {
     static func make() -> NSMenu {
-        let bar = NSMenu()
+        let bar = WriterMenu()
         func menu(_ title: String) -> NSMenu {
             let item = NSMenuItem(); item.title = title
             let submenu = NSMenu(title: title); item.submenu = submenu; bar.addItem(item)
@@ -169,7 +169,8 @@ enum AppMenus {
         item(view, "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
         let session = menu("Session")
         item(session, "Begin a Session…", #selector(AppDelegate.beginOrEndSession(_:)), "f", [.command, .shift])
-        item(session, "Continue Session", #selector(AppDelegate.continueFocusSession(_:)))
+        item(session, "End Session", #selector(AppDelegate.endFocusSession(_:)))
+        item(session, "Go On with the Session", #selector(AppDelegate.continueFocusSession(_:)))
         session.addItem(.separator())
         for sound in Soundscape.allCases {
             item(session, sound.name, #selector(AppDelegate.toggleSound(_:)))
@@ -193,6 +194,23 @@ enum AppMenus {
         item(help, "Nostr Writer Help", #selector(AppDelegate.showWriterHelp(_:)))
         item(help, "Check for Updates…", #selector(AppDelegate.checkForUpdates(_:)))
         return bar
+    }
+}
+
+/// A key whose command rests during a session says so, instead of only a beep.
+private final class WriterMenu: NSMenu {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let focus = (NSApp.delegate as? AppDelegate)?.focus, focus.isLocked, let action = Self.action(for: event, in: self), focus.saysWhy(action) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private static func action(for event: NSEvent, in menu: NSMenu) -> Selector? {
+        let wanted = event.modifierFlags.intersection([.command, .option, .control, .shift]), key = event.charactersIgnoringModifiers?.lowercased()
+        for item in menu.items {
+            if let submenu = item.submenu { if let found = action(for: event, in: submenu) { return found } }
+            else if !item.keyEquivalent.isEmpty, item.keyEquivalent.lowercased() == key, item.keyEquivalentModifierMask == wanted { return item.action }
+        }
+        return nil
     }
 }
 

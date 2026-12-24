@@ -7,7 +7,7 @@ final class FreshWordsTests: XCTestCase {
     private struct Desk {
         var text: String
         var fresh: FreshWords
-        init(_ text: String) { self.text = text; fresh = FreshWords(startingAt: SourceSnapshot.sha256(Data(text.utf8))) }
+        init(_ text: String) { self.text = text; fresh = FreshWords(startingAt: TextFacts(text.utf16).name) }
 
         enum Way { case typed, other, reversal }
         mutating func replace(_ range: Range<Int>, _ new: String, _ way: Way = .typed) {
@@ -15,7 +15,7 @@ final class FreshWordsTests: XCTestCase {
             let deleted = bytes.subdata(in: range)
             bytes.replaceSubrange(range, with: Data(new.utf8))
             text = String(decoding: bytes, as: UTF8.self)
-            fresh.apply(range: range, deleted: deleted, inserted: Data(new.utf8), isTyped: way == .typed, isReversal: way == .reversal, resultingIn: SourceSnapshot.sha256(bytes))
+            fresh.apply(range: range, deleted: deleted, inserted: Data(new.utf8), isTyped: way == .typed, isReversal: way == .reversal, resultingIn: TextFacts(text.utf16).name)
         }
         mutating func type(_ new: String, _ way: Way = .typed) { replace(text.utf8.count..<text.utf8.count, new, way) }
         var count: Int {
@@ -89,5 +89,71 @@ final class FreshWordsTests: XCTestCase {
                 XCTAssertTrue(zip(desk.fresh.ranges, desk.fresh.ranges.dropFirst()).allSatisfy { $0.upperBound < $1.lowerBound })
             }
         }
+    }
+
+    // MARK: Beside the facts of the page
+
+    /// A long way round: every state is named by its whole text and every word of it is read.
+    private struct OldWay {
+        var ranges: [Range<Int>] = [], states: [String: [Range<Int>]] = [:]
+        func count(in text: String) -> Int {
+            FreshWordsTests.words(of: text).filter { word in ranges.contains { $0.lowerBound <= word.lowerBound && $0.upperBound >= word.upperBound } }.count
+        }
+    }
+    private static func words(of text: String) -> [Range<Int>] {
+        var out: [Range<Int>] = [], byte = 0
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            out += TextFacts.wordRanges(in: Array(line.utf16), at: byte); byte += line.utf8.count + 1
+        }
+        return out
+    }
+
+    func testAThousandHistoriesGiveTheSameNumber() {
+        var random = SystemRandomNumberGenerator()
+        let pieces = ["word ", "two words", "é", " ", "\n", "\n\n", "it’s", "書", "x", "[a](b c)", "- ", "e-mail "]
+        for _ in 0..<1_000 {
+            var text = Array("An old line.\nAnother one here.\n".utf16), facts = TextFacts(text)
+            var fresh = FreshWords(startingAt: facts.name), old = OldWay()
+            var before: [[UInt16]] = [], after: [[UInt16]] = []
+            old.states[String(decoding: text, as: UTF16.self)] = []
+            func change(to new: [UInt16], isTyped: Bool, isReversal: Bool) {
+                var head = 0
+                while head < min(text.count, new.count), text[head] == new[head] { head += 1 }
+                var tail = 0
+                while tail < min(text.count, new.count) - head, text[text.count - 1 - tail] == new[new.count - 1 - tail] { tail += 1 }
+                let gone = Array(text[head..<(text.count - tail)]), come = Array(new[head..<(new.count - tail)])
+                let start = String(decoding: text[..<head], as: UTF16.self).utf8.count
+                let deleted = Data(String(decoding: gone, as: UTF16.self).utf8), inserted = Data(String(decoding: come, as: UTF16.self).utf8)
+                facts.edited(head..<(head + come.count), delta: come.count - gone.count) { Array(new[$0]) }
+                text = new
+                XCTAssertEqual(facts.name, TextFacts(new).name)
+                fresh.apply(range: start..<(start + deleted.count), deleted: deleted, inserted: inserted, isTyped: isTyped, isReversal: isReversal, resultingIn: facts.name)
+                let whole = String(decoding: new, as: UTF16.self)
+                if isReversal, let earlier = old.states[whole] { old.ranges = earlier } else { old.ranges = fresh.ranges }
+                old.states[whole] = old.ranges
+                XCTAssertEqual(fresh.ranges, old.ranges)
+            }
+            for _ in 0..<25 {
+                switch Int.random(in: 0..<6, using: &random) {
+                case 0 where !before.isEmpty: after.append(text); change(to: before.removeLast(), isTyped: false, isReversal: true)
+                case 1 where !after.isEmpty: before.append(text); change(to: after.removeLast(), isTyped: false, isReversal: true)
+                default:
+                    let from = Int.random(in: 0...text.count, using: &random), to = min(text.count, from + Int.random(in: 0...3, using: &random))
+                    var new = text; new.replaceSubrange(from..<to, with: Array(pieces.randomElement(using: &random)!.utf16))
+                    guard new != text else { continue }
+                    before.append(text); after = []
+                    change(to: new, isTyped: Bool.random(using: &random), isReversal: false)
+                }
+            }
+            XCTAssertEqual(fresh.count(in: facts) { Array(text[$0]) }, old.count(in: String(decoding: text, as: UTF16.self)))
+        }
+    }
+
+    func testCodeIsNoWriting() {
+        let text = Array("one\n```\ntwo\n```\nthree".utf16), facts = TextFacts(text)
+        var fresh = FreshWords(startingAt: TextFacts([]).name)
+        fresh.apply(range: 0..<0, deleted: Data(), inserted: Data(String(decoding: text, as: UTF16.self).utf8), isTyped: true, isReversal: false, resultingIn: facts.name)
+        XCTAssertEqual(fresh.count(in: facts) { Array(text[$0]) }, 2)
+        XCTAssertEqual(facts.words, 2)
     }
 }
