@@ -68,6 +68,8 @@ final class MarkdownTextView: NSTextView {
     }
 
     private func centreColumn() {
+        // Before the window has laid it out, there is no margin to measure.
+        guard frame.width >= 320 else { return }
         let margin = max(60, ((frame.width - column) / 2).rounded(.down)), gutter = min(96, max(44, margin - 16))
         let inset = NSSize(width: margin - gutter, height: 0)
         if inset != textContainerInset { textContainerInset = inset }

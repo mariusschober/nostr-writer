@@ -99,6 +99,8 @@ final class PageLook: NSObject {
     /// Everything behind a change moves along.
     func edited(_ span: EditSpan) {
         ink.edited(span); light.edited(span); lightBefore?.edited(span)
+        // One place earlier rather than one paragraph missed.
+        if let place = uncoloured, span.start < place { uncoloured = max(span.start, place + span.newEnd - span.oldEnd - 1) }
         if !passages.isEmpty { passages = passages.compactMap { one in span.moves(one.range).map { Passage(range: $0, colour: one.colour, strength: one.strength) } } }
     }
 
@@ -176,18 +178,48 @@ final class PageLook: NSObject {
     private func recolour(_ range: Range<Int>?) {
         guard let layout = editor.textLayoutManager, let content = layout.textContentManager else { return }
         if let range { colour(range, in: layout, content); redraw(range, in: layout, content); return }
+        colourSight()
         // While the light goes over, only what is in sight. In the end, also what has been in sight.
-        if lightBefore == nil {
-            layout.enumerateTextLayoutFragments(from: layout.documentRange.location, options: []) { fragment in
-                if fragment.state == .layoutAvailable { colour(fragment, in: layout) }
-                return true
-            }
-        }
-        guard let sight = layout.textViewportLayoutController.viewportRange else { return }
+        if lightBefore == nil { uncoloured = 0; colourRest() }
+    }
+
+    private func colourSight() {
+        guard let layout = editor.textLayoutManager, let content = layout.textContentManager, let sight = layout.textViewportLayoutController.viewportRange else { return }
         let start = content.offset(from: content.documentRange.location, to: sight.location)
         let range = start..<(start + content.offset(from: sight.location, to: sight.endLocation))
-        if lightBefore != nil { colour(range, in: layout, content) }
-        redraw(range, in: layout, content)
+        colour(range, in: layout, content); redraw(range, in: layout, content)
+    }
+
+    /// From here on, what was laid out earlier still has older colours.
+    private var uncoloured: Int?
+    private var colouring: Task<Void, Never>?
+    var isColouring: Bool { uncoloured != nil }
+
+    /// In a book this takes half a second, so it is done in slices no key has to wait for.
+    private func colourRest() {
+        colouring?.cancel(); colouring = nil
+        guard let start = uncoloured, let layout = editor.textLayoutManager, let content = layout.textContentManager,
+              let place = content.location(content.documentRange.location, offsetBy: min(start, editor.textStorage?.length ?? 0)) else { uncoloured = nil; return }
+        let began = ContinuousClock.now
+        // At least one paragraph each time, however slow the Mac is.
+        var next: Int?, isFirst = true
+        layout.enumerateTextLayoutFragments(from: place, options: []) { fragment in
+            guard isFirst || began.duration(to: .now) < .milliseconds(4) else {
+                next = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+                return false
+            }
+            isFirst = false
+            if fragment.state == .layoutAvailable { colour(fragment, in: layout) }
+            return true
+        }
+        uncoloured = next
+        guard next != nil else { return }
+        colouring = Task { [weak self] in
+            guard (try? await Task.sleep(for: .milliseconds(8))) != nil, let self else { return }
+            colourRest()
+            // Somebody may have gone where the colours were still old.
+            if uncoloured == nil { colourSight() }
+        }
     }
 
     /// Each paragraph has a view of its own inside the text view, and a new colour alone draws none of them again.
@@ -272,7 +304,7 @@ final class PageLook: NSObject {
         if !ink.isDrying, lightBefore == nil { link?.invalidate(); link = nil }
     }
 
-    func stop() { waiting?.cancel(); link?.invalidate(); link = nil; endGlide(); caret.hide() }
+    func stop() { waiting?.cancel(); colouring?.cancel(); uncoloured = nil; link?.invalidate(); link = nil; endGlide(); caret.hide() }
 
     // MARK: Caret
 
@@ -316,6 +348,9 @@ final class PageLook: NSObject {
 
     /// The light stays with its line while the page moves.
     func pageMoved() { if !glow.isHidden { glow.shine(on: glow.convert(lamp, from: editor)) } }
+
+    /// The page itself moved, perhaps to where the colours are still old.
+    func scrolled() { pageMoved(); if isColouring { colourSight() } }
 
     /// Seen through the keyhole, while the keys belong to what stands beside it.
     var showsBehindNight = false

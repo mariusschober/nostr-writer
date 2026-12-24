@@ -127,6 +127,49 @@ final class WindowAppTests: XCTestCase {
         XCTAssertEqual(window.frame.places.chosen, .revise)
     }
 
+    /// A book is dressed as it opens and not again under the first words somebody types.
+    func testATextIsDressedOnceWhenItOpens() async throws {
+        let window = try window(try text("Book", "# One\n\nA line.\n"))
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(window.page.styler.dressings, 1)
+        XCTAssertEqual(window.editor.gutter, 96)
+        // A narrow window has less room beside the words, which takes a second time.
+        window.window?.setContentSize(NSSize(width: 760, height: 520))
+        window.window?.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertLessThan(window.editor.gutter, 96)
+        XCTAssertEqual(window.page.styler.dressings, 2)
+    }
+
+    /// New colours for a whole book are in sight at once and everywhere soon, and no key waits for them.
+    func testABookGetsNewColoursWithoutAPause() async throws {
+        let line = "The *slow* river carried **every** letter past the [old mill](https://example.com) and `nobody` asked it to hurry. "
+        let window = try window(try text("Book", String(repeating: "## A chapter\n\n" + String(repeating: line, count: 5) + "\n\n", count: 700)))
+        let layout = try XCTUnwrap(window.editor.textLayoutManager), look = window.page.look, end = layout.documentRange.endLocation
+        layout.ensureLayout(for: layout.documentRange)
+        layout.textViewportLayoutController.layoutViewport()
+        func colour(before place: any NSTextLocation, _ steps: Int) throws -> NSColor {
+            let place = try XCTUnwrap(layout.location(place, offsetBy: -steps))
+            var found: NSColor?
+            layout.enumerateRenderingAttributes(from: place, reverse: false) { _, attributes, _ in found = attributes[.foregroundColor] as? NSColor; return false }
+            return try XCTUnwrap(found)
+        }
+        func wear(_ name: Paper.Name) { look.use(Paper(name), light: .off, ink: false, keepsLine: false, size: 20) }
+        wear(.day)
+        for _ in 0..<400 where look.isColouring { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertFalse(look.isColouring)
+        let day = try colour(before: end, 40), first = try colour(before: layout.documentRange.location, -20)
+        let time = ContinuousClock().measure { wear(.night) }
+        XCTAssertLessThan(time, Duration.milliseconds(60))
+        XCTAssertTrue(look.isColouring)
+        XCTAssertNotEqual(try colour(before: layout.documentRange.location, -20), first, "in sight at once")
+        // Typing meanwhile moves everything that still waits.
+        window.editor.insertText("Words. ", replacementRange: NSRange(location: 0, length: 0))
+        for _ in 0..<400 where look.isColouring { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertFalse(look.isColouring)
+        XCTAssertNotEqual(try colour(before: layout.documentRange.endLocation, 40), day, "and at the end soon")
+    }
+
     /// In the smallest window, with large letters too, no word around the page lies on another.
     func testNothingAroundThePageOverlapsInASmallWindow() async throws {
         let document = try text("Small", "One line.\n"), window = try window(document), frame = window.frame

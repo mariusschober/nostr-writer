@@ -80,7 +80,11 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
         place < storage.length && storage.attribute(insideFence, at: place, effectiveRange: nil) as? Bool == true
     }
 
+    /// How often a whole text was dressed. In a book, once is half a second.
+    private(set) var dressings = 0
+
     func restyle(_ storage: NSTextStorage) {
+        dressings += 1
         unfinished = []; changed = nil
         dress(storage) {
             // Undressed first: then every stretch is added at the end of the list of stretches,

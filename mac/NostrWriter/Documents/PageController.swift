@@ -11,7 +11,7 @@ final class PageController: NSViewController, NSTextViewDelegate {
     let editor = MarkdownTextView(usingTextLayoutManager: true)
     let gateway: EditorMutationGateway
     let page: WritingPage
-    private let styler = MarkdownStyler()
+    let styler = MarkdownStyler()
     /// Words, headings and places of the text on the page.
     let text = PageStorage()
     private let preferences = WritePreferences.shared
@@ -133,7 +133,7 @@ final class PageController: NSViewController, NSTextViewDelegate {
         pageChanged()
     }
 
-    @objc private func pageMoved(_ notification: Notification) { look.pageMoved(); onPageMoved?() }
+    @objc private func pageMoved(_ notification: Notification) { look.scrolled(); onPageMoved?() }
 
     func undoManager(for view: NSTextView) -> UndoManager? { writerDocument.undoManager }
 

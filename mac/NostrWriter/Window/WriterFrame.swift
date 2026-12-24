@@ -285,7 +285,7 @@ final class NameLine: NSView, NSDraggingSource {
 
     init() {
         super.init(frame: .zero)
-        icon.frame = NSRect(x: 0, y: 6, width: 16, height: 16); icon.unregisterDraggedTypes(); icon.setAccessibilityElement(false)
+        icon.frame = NSRect(x: 0, y: 6, width: 16, height: 16); icon.unregisterDraggedTypes(); icon.setAccessibilityElement(false); icon.cell?.setAccessibilityElement(false)
         button.isBordered = false; button.target = self; button.action = #selector(rename); button.alignment = .left
         button.lineBreakMode = .byTruncatingMiddle; button.toolTip = "Rename"
         addSubview(icon); addSubview(button)
