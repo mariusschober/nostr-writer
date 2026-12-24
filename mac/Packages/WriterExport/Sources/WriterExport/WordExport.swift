@@ -24,7 +24,7 @@ public enum WordExport {
             <w:settings \(namespaces)><w:zoom w:percent="100"/><w:defaultTabStop w:val="720"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>
             """)),
             ("word/fontTable.xml", xml("""
-            <w:fonts \(namespaces)><w:font w:name="Georgia"><w:altName w:val="Times New Roman"/><w:family w:val="roman"/><w:pitch w:val="variable"/></w:font><w:font w:name="Helvetica"><w:altName w:val="Arial"/><w:family w:val="swiss"/><w:pitch w:val="variable"/></w:font><w:font w:name="Menlo"><w:altName w:val="Consolas"/><w:family w:val="modern"/><w:pitch w:val="fixed"/></w:font></w:fonts>
+            <w:fonts \(namespaces)><w:font w:name="Georgia"><w:altName w:val="Times New Roman"/><w:family w:val="roman"/><w:pitch w:val="variable"/></w:font><w:font w:name="Courier New"><w:altName w:val="Courier"/><w:family w:val="modern"/><w:pitch w:val="fixed"/></w:font></w:fonts>
             """)),
             ("word/footnotes.xml", writer.footnotes()),
             ("word/footer1.xml", xml("<w:ftr \(namespaces)><w:p><w:pPr><w:pStyle w:val=\"Footer\"/></w:pPr>\(field("PAGE", "1"))</w:p></w:ftr>")),
@@ -88,7 +88,8 @@ private struct WordWriter {
     /// One entry per list, because Word counts per numbering instance.
     private var lists: [(abstract: Int, level: Int, start: Int?)] = []
     private var isEditorial: Bool { job.options.template == .editorial }
-    private var margin: Double { isEditorial ? 62.36 : 70.87 }
+    private var margin: Double { isEditorial ? (job.options.paper.size.width - 360) / 2 : 72 }
+    private var edge: Double { isEditorial ? 92 : 72 }
     private var textWidth: Double { job.options.paper.size.width - 2 * margin }
     private static let unit = 360.0
 
@@ -106,8 +107,8 @@ private struct WordWriter {
         // Word needs a paragraph after a table at the end of a section.
         if case .table = job.document.blocks.last { body += "<w:p/>" }
         if body.isEmpty { body = "<w:p/>" }
-        let size = job.options.paper.size, edge = twips(margin)
-        body += "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rId7\"/><w:footerReference w:type=\"default\" r:id=\"rId6\"/><w:footerReference w:type=\"first\" r:id=\"rId6\"/><w:pgSz w:w=\"\(twips(size.width))\" w:h=\"\(twips(size.height))\"/><w:pgMar w:top=\"\(edge)\" w:right=\"\(edge)\" w:bottom=\"\(edge)\" w:left=\"\(edge)\" w:header=\"620\" w:footer=\"620\" w:gutter=\"0\"/><w:titlePg/></w:sectPr>"
+        let size = job.options.paper.size, side = twips(margin), edge = twips(self.edge)
+        body += "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rId7\"/><w:footerReference w:type=\"default\" r:id=\"rId6\"/><w:footerReference w:type=\"first\" r:id=\"rId6\"/><w:pgSz w:w=\"\(twips(size.width))\" w:h=\"\(twips(size.height))\"/><w:pgMar w:top=\"\(edge)\" w:right=\"\(side)\" w:bottom=\"\(edge)\" w:left=\"\(side)\" w:header=\"620\" w:footer=\"620\" w:gutter=\"0\"/><w:titlePg/></w:sectPr>"
         return WordExport.xml("<w:document \(WordExport.namespaces)><w:body>\(body)</w:body></w:document>")
     }
 
@@ -159,38 +160,40 @@ private struct WordWriter {
     }
 
     func styles() -> Data {
-        let body = isEditorial ? "Georgia" : "Menlo", heading = isEditorial ? "Helvetica" : "Menlo"
+        let body = isEditorial ? "Georgia" : "Courier New"
         func fonts(_ name: String) -> String { "<w:rFonts w:ascii=\"\(name)\" w:hAnsi=\"\(name)\" w:cs=\"\(name)\"/>" }
         func size(_ points: Double) -> String { "<w:sz w:val=\"\(Int(points * 2))\"/><w:szCs w:val=\"\(Int(points * 2))\"/>" }
         func style(_ id: String, _ name: String, based: String? = "Normal", next: String? = nil, _ paragraph: String, _ run: String = "") -> String {
             "<w:style w:type=\"paragraph\" w:styleId=\"\(id)\"><w:name w:val=\"\(name)\"/>\(based.map { "<w:basedOn w:val=\"\($0)\"/>" } ?? "")\(next.map { "<w:next w:val=\"\($0)\"/>" } ?? "")<w:qFormat/><w:pPr>\(paragraph)</w:pPr><w:rPr>\(run)</w:rPr></w:style>"
         }
-        let line = isEditorial ? 310 : 360, after = isEditorial ? 100 : 120
-        var result = "<w:docDefaults><w:rPrDefault><w:rPr>\(fonts(body))<w:color w:val=\"1D1C1A\"/>\(size(11))</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:widowControl/><w:spacing w:after=\"\(after)\" w:line=\"\(line)\" w:lineRule=\"atLeast\"/></w:pPr></w:pPrDefault></w:docDefaults>"
+        let line = isEditorial ? 340 : 480, after = isEditorial ? 170 : 0, plain = isEditorial ? 11.0 : 12
+        var result = "<w:docDefaults><w:rPrDefault><w:rPr>\(fonts(body))<w:color w:val=\"1E1A29\"/>\(size(plain))</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:widowControl/><w:spacing w:after=\"\(after)\" w:line=\"\(line)\" w:lineRule=\"atLeast\"/></w:pPr></w:pPrDefault></w:docDefaults>"
         result += "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>"
-        result += style("Title", "Title", next: "Normal", "<w:keepNext/><w:spacing w:before=\"0\" w:after=\"120\"/>", fonts(heading) + "<w:b/><w:bCs/>" + size(isEditorial ? 30 : 18))
-        result += style("Subtitle", "Subtitle", next: "Normal", "<w:spacing w:after=\"480\"/>", "<w:color w:val=\"6D6A64\"/>" + size(12))
+        result += style("BodyText", "Body Text", isEditorial ? "" : "<w:ind w:firstLine=\"720\"/>")
+        result += style("Title", "Title", next: "BodyText", "<w:keepNext/><w:spacing w:before=\"0\" w:after=\"\(isEditorial ? 140 : 0)\" w:line=\"240\" w:lineRule=\"\(isEditorial ? "auto" : "atLeast")\"/>", isEditorial ? size(28) : "<w:b/><w:bCs/>")
+        result += style("Subtitle", "Subtitle", next: "BodyText", "<w:spacing w:after=\"\(isEditorial ? 600 : 480)\"/>", isEditorial ? "<w:i/><w:iCs/><w:color w:val=\"5F596B\"/>" + size(12) : "")
+        let tight = isEditorial ? " w:line=\"264\" w:lineRule=\"auto\"" : ""
         for level in 1...6 {
-            let points = isEditorial ? [24, 18, 14, 12, 12, 12][level - 1] : [16, 14, 12, 11, 11, 11][level - 1]
-            let before = [480, 400, 320, 260, 240, 240][level - 1]
-            result += style("Heading\(level)", "heading \(level)", next: "Normal", "<w:keepNext/><w:keepLines/><w:spacing w:before=\"\(before)\" w:after=\"100\" w:line=\"240\" w:lineRule=\"auto\"/><w:outlineLvl w:val=\"\(level - 1)\"/>",
-                            fonts(heading) + (level < 6 ? "<w:b/><w:bCs/>" : "<w:i/><w:iCs/>") + size(Double(points)))
+            let points = isEditorial ? [28, 16, 12.5, 12.5, 12.5, 12.5][level - 1] : 12, before = isEditorial ? [680, 360, 280, 280, 280, 280][level - 1] : 480
+            let after = isEditorial ? (level == 1 ? 320 : 120) : 0, isBold = !isEditorial || level > 1
+            result += style("Heading\(level)", "heading \(level)", next: "BodyText", "<w:keepNext/><w:keepLines/><w:spacing w:before=\"\(before)\" w:after=\"\(after)\"\(tight)/><w:outlineLvl w:val=\"\(level - 1)\"/>",
+                            (isBold ? "<w:b/><w:bCs/>" : "") + (level == 6 ? "<w:i/><w:iCs/>" : "") + size(points))
         }
-        result += style("Quote", "Quote", "<w:pBdr><w:left w:val=\"single\" w:sz=\"12\" w:space=\"10\" w:color=\"C9C4B8\"/></w:pBdr>", "<w:color w:val=\"4A4843\"/>")
-        result += style("Code", "Code", "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"F3F1EC\"/><w:spacing w:before=\"60\" w:after=\"160\" w:line=\"240\" w:lineRule=\"atLeast\"/>", fonts("Menlo") + size(isEditorial ? 9 : 10))
-        result += style("Caption", "caption", "<w:spacing w:before=\"60\" w:after=\"240\"/>", "<w:color w:val=\"6D6A64\"/>" + size(9))
+        result += style("Quote", "Quote", "<w:pBdr><w:left w:val=\"single\" w:sz=\"12\" w:space=\"10\" w:color=\"D3CDDD\"/></w:pBdr>", "")
+        result += style("Code", "Code", "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"F6F4F9\"/><w:spacing w:before=\"60\" w:after=\"160\" w:line=\"240\" w:lineRule=\"atLeast\"/>", fonts("Courier New") + size(isEditorial ? 9.5 : 10))
+        result += style("Caption", "caption", "<w:spacing w:before=\"60\" w:after=\"240\" w:line=\"270\" w:lineRule=\"atLeast\"/>", "<w:i/><w:iCs/><w:color w:val=\"5F596B\"/>" + size(9))
         result += style("Figure", "Figure", next: "Caption", "<w:keepNext/><w:spacing w:before=\"160\" w:after=\"60\"/>")
         result += style("ListParagraph", "List Paragraph", "<w:spacing w:after=\"60\"/>")
-        result += style("TableText", "Table Text", "<w:spacing w:before=\"40\" w:after=\"40\" w:line=\"260\" w:lineRule=\"atLeast\"/>", size(9.5))
-        result += style("TableHeader", "Table Header", based: "TableText", "<w:keepNext/>", (isEditorial ? fonts(heading) : "") + "<w:b/><w:bCs/>")
-        result += style("FootnoteText", "footnote text", "<w:spacing w:after=\"40\" w:line=\"240\" w:lineRule=\"atLeast\"/>", size(9))
-        result += style("Header", "header", "<w:spacing w:after=\"0\"/><w:jc w:val=\"center\"/>", "<w:color w:val=\"6D6A64\"/>" + size(9))
-        result += style("Footer", "footer", "<w:spacing w:after=\"0\"/><w:jc w:val=\"center\"/>", "<w:color w:val=\"6D6A64\"/>" + size(9))
-        result += "<w:style w:type=\"character\" w:styleId=\"Hyperlink\"><w:name w:val=\"Hyperlink\"/><w:rPr>\(isEditorial ? "<w:color w:val=\"2F6F62\"/>" : "")<w:u w:val=\"single\"/></w:rPr></w:style>"
+        result += style("TableText", "Table Text", "<w:spacing w:before=\"40\" w:after=\"40\" w:line=\"270\" w:lineRule=\"atLeast\"/>", size(isEditorial ? 9.5 : 10))
+        result += style("TableHeader", "Table Header", based: "TableText", "<w:keepNext/>", "<w:b/><w:bCs/>")
+        result += style("FootnoteText", "footnote text", "<w:spacing w:after=\"40\" w:line=\"260\" w:lineRule=\"atLeast\"/>", size(isEditorial ? 9 : 10))
+        result += style("Header", "header", "<w:spacing w:after=\"0\"/><w:jc w:val=\"center\"/>", "<w:color w:val=\"5F596B\"/>" + size(9))
+        result += style("Footer", "footer", "<w:spacing w:after=\"0\"/><w:jc w:val=\"center\"/>", "<w:color w:val=\"5F596B\"/>" + size(9))
+        result += "<w:style w:type=\"character\" w:styleId=\"Hyperlink\"><w:name w:val=\"Hyperlink\"/><w:rPr><w:u w:val=\"single\"/></w:rPr></w:style>"
         result += "<w:style w:type=\"character\" w:styleId=\"FootnoteReference\"><w:name w:val=\"footnote reference\"/><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr></w:style>"
-        result += "<w:style w:type=\"character\" w:styleId=\"CodeCharacter\"><w:name w:val=\"Code Character\"/><w:rPr>\(fonts("Menlo"))\(size(isEditorial ? 9.5 : 11))</w:rPr></w:style>"
+        result += "<w:style w:type=\"character\" w:styleId=\"CodeCharacter\"><w:name w:val=\"Code Character\"/><w:rPr>\(fonts("Courier New"))\(size(isEditorial ? 10 : 12))</w:rPr></w:style>"
         result += "<w:style w:type=\"table\" w:default=\"1\" w:styleId=\"TableNormal\"><w:name w:val=\"Normal Table\"/><w:tblPr><w:tblInd w:w=\"0\" w:type=\"dxa\"/><w:tblCellMar><w:top w:w=\"0\" w:type=\"dxa\"/><w:left w:w=\"108\" w:type=\"dxa\"/><w:bottom w:w=\"0\" w:type=\"dxa\"/><w:right w:w=\"108\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr></w:style>"
-        result += "<w:style w:type=\"table\" w:styleId=\"TableGrid\"><w:name w:val=\"Table Grid\"/><w:basedOn w:val=\"TableNormal\"/><w:tblPr><w:tblBorders><w:top w:val=\"single\" w:sz=\"8\" w:space=\"0\" w:color=\"8C8577\"/><w:bottom w:val=\"single\" w:sz=\"8\" w:space=\"0\" w:color=\"8C8577\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"DEDAD2\"/></w:tblBorders></w:tblPr></w:style>"
+        result += "<w:style w:type=\"table\" w:styleId=\"TableGrid\"><w:name w:val=\"Table Grid\"/><w:basedOn w:val=\"TableNormal\"/><w:tblPr><w:tblBorders><w:top w:val=\"single\" w:sz=\"8\" w:space=\"0\" w:color=\"8A8497\"/><w:bottom w:val=\"single\" w:sz=\"8\" w:space=\"0\" w:color=\"8A8497\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"E5E2EA\"/></w:tblBorders></w:tblPr></w:style>"
         return WordExport.xml("<w:styles \(WordExport.namespaces)>\(result)</w:styles>")
     }
 
@@ -222,10 +225,10 @@ private struct WordWriter {
     private mutating func block(_ block: Block, indent: Int, quote: Int, listLevel: Int = 0) -> String {
         switch block {
         case .heading(let level, let runs): return paragraph(runs, style: "Heading\(min(max(level, 1), 6))", indent: indent, quote: 0)
-        case .paragraph(let runs): return paragraph(runs, style: quote > 0 ? "Quote" : nil, indent: indent, quote: quote)
+        case .paragraph(let runs): return paragraph(runs, style: quote > 0 ? "Quote" : indent == 0 && !isInNotes ? "BodyText" : nil, indent: indent, quote: quote)
         case .quote(let blocks): return blocks.map { self.block($0, indent: indent, quote: quote + 1, listLevel: listLevel) }.joined()
         case .code(let code): return paragraph([Run(content: .text(code))], style: "Code", indent: indent, quote: quote, isCode: true)
-        case .rule: return "<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"C9C4B8\"/></w:pBdr><w:spacing w:before=\"120\" w:after=\"240\"/></w:pPr></w:p>"
+        case .rule: return "<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"D3CDDD\"/></w:pBdr><w:spacing w:before=\"120\" w:after=\"240\"/></w:pPr></w:p>"
         case .image(let image):
             let hasCaption = !image.caption.isEmpty
             return paragraph([Run(content: .image(image))], style: hasCaption ? "Figure" : nil, indent: indent, quote: 0)
@@ -285,7 +288,7 @@ private struct WordWriter {
         let isRightToLeft = !isCode && Direction.isRightToLeft(ExportDocument.plainText(runs))
         var properties = style.map { "<w:pStyle w:val=\"\($0)\"/>" } ?? ""
         properties += numbering
-        if quote > 0, style != "Quote" { properties += "<w:pBdr><w:left w:val=\"single\" w:sz=\"12\" w:space=\"10\" w:color=\"C9C4B8\"/></w:pBdr>" }
+        if quote > 0, style != "Quote" { properties += "<w:pBdr><w:left w:val=\"single\" w:sz=\"12\" w:space=\"10\" w:color=\"D3CDDD\"/></w:pBdr>" }
         if isRightToLeft { properties += "<w:bidi/>" }
         let left = Double(indent) * Self.unit + Double(quote) * Self.unit
         // "left" is the side the text starts on, also for right-to-left text.
@@ -345,7 +348,7 @@ private struct WordWriter {
             imageRelationships[image.path] = media.count
         }
         drawings += 1
-        let size = info.fitted(width: textWidth, height: job.options.paper.size.height - 2 * margin - 60)
+        let size = info.fitted(width: textWidth, height: job.options.paper.size.height - 2 * edge - 60)
         let extent = "cx=\"\(Int(size.width * 12_700))\" cy=\"\(Int(size.height * 12_700))\""
         let name = "name=\"Image \(drawings)\" descr=\"\(WordExport.escape(image.alternativeText))\""
         return "<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent \(extent)/><wp:docPr id=\"\(drawings)\" \(name)/><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"\(drawings)\" \(name)/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"rImage\(imageRelationships[image.path]!)\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext \(extent)/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"
