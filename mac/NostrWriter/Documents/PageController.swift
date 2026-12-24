@@ -26,6 +26,8 @@ final class PageController: NSViewController, NSTextViewDelegate {
 
     // MARK: What the window wants to know
 
+    /// Ways through the text for VoiceOver.
+    private(set) var ears: PageEars?
     /// A key changed the text.
     var onTyping: (() -> Void)?
     /// The text is another one now, by hand or not.
@@ -86,11 +88,13 @@ final class PageController: NSViewController, NSTextViewDelegate {
             writerDocument.assets.insert(pictures, at: place)
         }
         nextLine.onChange = { [weak self] in self?.writerDocument.nextLine = $0 }
+        editor.onLeaveLine = { [weak self] in self?.nextLine.takeOffer() ?? false }
         text.onEdit = { [weak self] in self?.nextLine.edited($0); self?.onEdit?($0) }
         editor.carry = { [weak self] in self?.writerDocument.carry($0) }
         editor.usesFindBar = true
         page.scroll.findBarPosition = .belowContent
-        editor.setAccessibilityLabel("Markdown editor")
+        editor.setAccessibilityLabel("Text")
+        ears = PageEars(editor: editor) { [weak self] in self.map { $0.text.read(0..<$0.text.length) } ?? [] }
         editor.setAccessibilityIdentifier("markdown-editor")
         // Bytes were validated on import. The decoding initializer preserves an
         // initial U+FEFF rather than treating the UTF-8 BOM as a removable marker.
@@ -189,7 +193,7 @@ final class PageController: NSViewController, NSTextViewDelegate {
         let notice = writerDocument.notice, isRunning = focus?.isRunning == true
         // During a session only a problem may speak.
         if let notice, notice.isProblem || !isRunning { page.show(notice.text, action: notice.action) }
-        else { page.show(isRunning ? "" : focus?.notice ?? "", action: nil) }
+        else { page.show(focus?.notice ?? "", action: nil) }
         showPlaceholder()
         onStatus?()
     }
@@ -268,12 +272,15 @@ final class PageController: NSViewController, NSTextViewDelegate {
         let places = PageChange.apply(text, to: editor, gateway: gateway, undo: writerDocument.undoManager, named: name) { places in
             guard let storage = editor.textStorage else { return }
             styler.dressChanges(in: storage)
+            // Words from another Mac have a bar beside them.
+            if writerDocument.isFromOtherMac { return }
             for place in places where place.length > 0 && NSMaxRange(place) <= storage.length {
                 storage.addAttribute(.backgroundColor, value: WriterColor.mark, range: place)
             }
         }
         isTakingIn = false
         look.textChanged(byHand: false)
+        if writerDocument.isFromOtherMac { return places }
         clearingMarks?.cancel()
         clearingMarks = Task { [weak self] in
             guard (try? await Task.sleep(for: .seconds(600))) != nil, let storage = self?.editor.textStorage else { return }

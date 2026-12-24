@@ -46,6 +46,8 @@ public struct TextVersion: Sendable, Equatable, Identifiable {
 /// its key is gone, the texts open as always.
 public actor VersionStore {
     public static let wholeEvery = 50
+    /// The key to the versions, closed with the key of the library.
+    public static let sealedKey = "key"
     private let database: SQLiteConnection
     private let key: SymmetricKey
     /// The newest version of each text that is being written.
@@ -71,6 +73,8 @@ public actor VersionStore {
         var putAside: URL?
         if FileManager.default.fileExists(atPath: file.path) {
             if let kept, let store = try open(file, SymmetricKey(data: kept)) { return Opening(store: store, putAside: nil) }
+            // The recovery sheet still opens the key, so nothing is put aside and no other one is made.
+            if kept == nil, FileManager.default.fileExists(atPath: folder.appending(path: sealedKey).path) { throw RecoveryKeyError.missing }
             putAside = try setAside(folder, in: parent, today: today)
         }
         let bytes: Data
@@ -109,6 +113,8 @@ public actor VersionStore {
                     _ = try insert.step()
                 }
             }
+            try database.execute("CREATE TABLE IF NOT EXISTS shared (version INTEGER PRIMARY KEY, text_id TEXT NOT NULL, made_at REAL NOT NULL, nonce BLOB NOT NULL, sealed BLOB NOT NULL)")
+            try database.execute("CREATE INDEX IF NOT EXISTS shared_text ON shared(text_id, version)")
             let check = try database.prepare("SELECT check_value FROM lock WHERE id = 1")
             guard try check.step(), try check.requiredBlob(0) == RecoveryCipher.keyCheckValue(for: key) else { database.close(); return nil }
             // Nobody else holds this connection; from here on it is the actor's.
@@ -158,6 +164,54 @@ public actor VersionStore {
 
     /// A closed text no longer needs its newest version at hand.
     public func letGo(_ number: UUID) { newest[number] = nil }
+
+    // MARK: - What several Macs share
+
+    /// Versions that were sent or taken in, for ninety days: where two Macs wrote,
+    /// the words both began with tell what each of them did. They stand in a row of
+    /// their own and never among the author's versions.
+    public static let sharedDays = 90.0
+
+    /// The same text's number in that row.
+    static func shadow(of number: UUID) -> UUID {
+        var bytes = StorageEncoding.uuid(number)
+        for place in bytes.indices { bytes[place] ^= 0x5A }
+        return UUID(uuidString: Self.name(bytes)) ?? number
+    }
+    private static func name(_ bytes: Data) -> String {
+        let hex = bytes.map { String(format: "%02X", $0) }.joined()
+        return [0..<8, 8..<12, 12..<16, 16..<20, 20..<32].map { String(Array(hex)[$0]) }.joined(separator: "-")
+    }
+
+    /// - Parameter about: everything that isn't the text, in the caller's own words
+    public func keepShared(_ text: Data, about: Data, of number: UUID, at now: Double = Date().timeIntervalSince1970) throws {
+        let shadow = Self.shadow(of: number), before = try newestID(of: shadow)
+        let last = try? newest(of: shadow)
+        // The same words under another clock are an entry of their own.
+        let entry = Entry(text, after: last.flatMap { $0.id == before && $0.sinceWhole < Self.wholeEvery - 1 ? $0.text : nil })
+        let nonce = Data(AES.GCM.Nonce()), sealed = try RecoveryCipher.seal(about, key: key, nonce: nonce, aad: Data("NWSHARED1".utf8) + StorageEncoding.uuid(number))
+        let id = try database.withTransaction {
+            let id = try insert(entry, of: shadow, reason: .elsewhere, madeAt: now, size: text.count)
+            let row = try database.prepare("INSERT INTO shared (version, text_id, made_at, nonce, sealed) VALUES (?, ?, ?, ?, ?)")
+            try row.bindInt64(1, id); try row.bindText(2, number.uuidString); try row.bindDouble(3, now); try row.bindBlob(4, nonce); try row.bindBlob(5, sealed)
+            _ = try row.step()
+            return id
+        }
+        newest[shadow] = Newest(id: id, text: text, reason: .elsewhere, sinceWhole: entry.isWhole ? 0 : (last?.sinceWhole ?? 0) + 1)
+    }
+
+    /// The newest first, without their words.
+    public func shared(of number: UUID) throws -> [(id: TextVersion.ID, about: Data)] {
+        try ensureOpen()
+        let rows = try database.prepare("SELECT version, nonce, sealed FROM shared WHERE text_id = ? ORDER BY version DESC")
+        try rows.bindText(1, number.uuidString)
+        var found: [(id: TextVersion.ID, about: Data)] = []
+        while try rows.step() {
+            if let about = try? RecoveryCipher.open(try rows.requiredBlob(2), key: key, nonce: try rows.requiredBlob(1), aad: Data("NWSHARED1".utf8) + StorageEncoding.uuid(number)) { found.append((rows.columnInt64(0), about)) }
+        }
+        return found
+    }
+    public func sharedText(_ id: TextVersion.ID, of number: UUID) throws -> Data? { try text(of: id, in: Self.shadow(of: number)) }
 
     // MARK: - Looking back
 
@@ -226,8 +280,10 @@ public actor VersionStore {
     @discardableResult
     public func thin(now: Double = Date().timeIntervalSince1970, calendar: Calendar = .current) throws -> Int {
         var gone = 0
+        let shared = Set(try sharedRows())
         for number in try texts() {
-            let all = try entries(of: number), staying = Self.staying(all, now: now, calendar: calendar)
+            let all = try entries(of: number), isShared = all.contains { shared.contains($0.id) }
+            let staying = isShared ? Set(all.filter { now - $0.madeAt < Self.sharedDays * 86_400 || $0.id == all.last?.id }.map(\.id)) : Self.staying(all, now: now, calendar: calendar)
             guard staying.count < all.count else { continue }
             // What can't be read stays, and nothing is told by it.
             let closed = Set(all.map(\.id)).subtracting(try versions(of: number).map(\.id))
@@ -251,14 +307,27 @@ public actor VersionStore {
             }
             newest[number] = nil; unreadable[number] = nil
         }
+        try database.execute("DELETE FROM shared WHERE version NOT IN (SELECT id FROM versions)")
         return gone
+    }
+
+    private func sharedRows() throws -> [TextVersion.ID] {
+        let rows = try database.prepare("SELECT version FROM shared")
+        var found: [TextVersion.ID] = []
+        while try rows.step() { found.append(rows.columnInt64(0)) }
+        return found
     }
 
     public func forget(_ number: UUID) throws {
         try ensureOpen()
-        newest[number] = nil; unreadable[number] = nil
         try database.withTransaction {
-            let remove = try database.prepare("DELETE FROM versions WHERE text_id = ?")
+            for one in [number, Self.shadow(of: number)] {
+                newest[one] = nil; unreadable[one] = nil
+                let remove = try database.prepare("DELETE FROM versions WHERE text_id = ?")
+                try remove.bindText(1, one.uuidString)
+                _ = try remove.step()
+            }
+            let remove = try database.prepare("DELETE FROM shared WHERE text_id = ?")
             try remove.bindText(1, number.uuidString)
             _ = try remove.step()
         }
@@ -267,7 +336,7 @@ public actor VersionStore {
     public func forgetAll() throws {
         try ensureOpen()
         newest = [:]; unreadable = [:]
-        try database.withTransaction { try database.execute("DELETE FROM versions") }
+        try database.withTransaction { try database.execute("DELETE FROM versions"); try database.execute("DELETE FROM shared") }
         try database.execute("VACUUM")
     }
 
@@ -396,7 +465,7 @@ public actor VersionStore {
         let id = select.columnInt64(0), since = Int(select.columnInt64(1))
         var found: Newest?
         try read(number, upTo: id) { version, text in if version.id == id { found = Newest(id: id, text: text, reason: version.reason, sinceWhole: since) } }
-        guard let found else { throw StorageError.tamperDetected("The newest version doesn't open.") }
+        guard let found else { throw StorageError.tamperDetected("The newest version doesn’t open.") }
         newest[number] = found
         return found
     }

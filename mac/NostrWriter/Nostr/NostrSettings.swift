@@ -17,6 +17,8 @@ struct NostrSettingsView: View {
     @State private var problem: String?
     @State private var proposal: (write: [RelayURL], private: [RelayURL])?
     @State private var isSearching = false
+    @AppStorage(PublishWords.patternKey) private var pattern = ""
+    @AppStorage(NostrCenter.pictureServersKey) private var pictureServers = ""
     @AppStorage("quickPostInMenuBar") private var quickPostInMenuBar = false
 
     var body: some View {
@@ -52,7 +54,7 @@ struct NostrSettingsView: View {
                 Button("Remove", role: .destructive) { run { try await center.remove(identity.id) } }
             } message: { identity in
                 Text(identity.canSign
-                     ? "Its private key is deleted from your Keychain. Without a backup you can't publish as this identity again or read its encrypted drafts. What you published stays public."
+                     ? "Its private key is deleted from your Keychain. Without a backup you can’t publish as this identity again or read its encrypted drafts. What you published stays public."
                      : "What it published stays public.")
             }
             if center.active != nil {
@@ -64,6 +66,10 @@ struct NostrSettingsView: View {
                 } header: { Text("Private drafts") } footer: {
                     Text("Drafts are encrypted on your Mac before they leave it, and only for documents where you turn this on. Relays still see when and how much you save.")
                 }
+                Section {
+                    TextField("Links open at", text: $pattern, prompt: Text(PublishWords.pattern))
+                    TextField("Pictures go to", text: $pictureServers, prompt: Text("pictures.example.com"))
+                } footer: { Text("Links: write {naddr} or {d} where the address belongs, for example on a site of your own. Pictures: used where your name has no public list of picture servers. A picture leaves this Mac only when you publish.") }
                 Section {
                     LabeledContent("Relays from your other Nostr apps") {
                         if isSearching { ProgressView().controlSize(.small) } else { Button("Find…", action: find) }

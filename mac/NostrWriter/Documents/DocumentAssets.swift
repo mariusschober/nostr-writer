@@ -98,6 +98,25 @@ final class DocumentAssets {
         controller.editor.setSelectedRange(NSRange(location: target.location + 2, length: 0))
     }
 
+    /// Puts a picture beside the text without writing it into the text.
+    func keepBeside(_ picture: Hands.Picture) async throws -> String {
+        guard let document, await document.saveNow(evenEmpty: true), let sourceURL = document.fileURL, !document.isLifecycleTransitionActive else { throw SourceAccessError.unavailable }
+        let folder = try await folderGrant(for: sourceURL.deletingLastPathComponent(), explicit: nil)
+        defer { if folder.started { bookmarks.stop(folder.url) } }
+        let name = sourceURL.lastPathComponent, asset: ManagedAsset
+        switch picture {
+        case .file(let url):
+            let isOpen = bookmarks.start(url)
+            defer { if isOpen { bookmarks.stop(url) } }
+            asset = try await files.importImage(url, documentName: name, into: folder.url, existing: records)
+        case .data(let data): asset = try await files.importImage(data, named: nil, documentName: name, into: folder.url, existing: records)
+        }
+        let bookmark = try await keep(folder.url)
+        records.append(asset); folderBookmark = bookmark
+        document.keepNote()
+        return asset.relativePath
+    }
+
     func prepareDestination(_ url: URL, source: SourceSnapshot, additionalSources: [SourceSnapshot] = [], grantedFolder: URL? = nil) async throws -> PreparedSave {
         guard !records.isEmpty else { return PreparedSave(records: [], folderBookmark: nil) }
         let referenced = try await Task.detached {
@@ -131,8 +150,11 @@ final class DocumentAssets {
     /// Reads the images the text refers to, and only inside the folder that the
     /// author has already allowed. Never asks for anything.
     func exportImages(for source: SourceSnapshot) async -> ExportImages {
+        await read(await Task.detached { (try? MarkdownAssetReferences.relativeImagePaths(in: source)) ?? [] }.value)
+    }
+
+    func read(_ paths: Set<String>) async -> ExportImages {
         var result = ExportImages()
-        let paths = await Task.detached { (try? MarkdownAssetReferences.relativeImagePaths(in: source)) ?? [] }.value
         guard !paths.isEmpty else { return result }
         guard let fileURL = document?.fileURL else { result.missing = paths.count; return result }
         guard let grant = try? folderOfPictures() else {
@@ -206,7 +228,7 @@ final class DocumentAssets {
         else {
             let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
             panel.directoryURL = expected; panel.title = "Allow Access to Document Folder"
-            panel.message = "Select this document's folder so Nostr Writer can store its managed images beside it."
+            panel.message = "Select this document’s folder so Nostr Writer can store its managed images beside it."
             selected = try await withCheckedThrowingContinuation { continuation in
                 panel.begin { response in
                     if response == .OK, let url = panel.url { continuation.resume(returning: url) }

@@ -16,7 +16,7 @@ extension SourceSnapshotError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidUTF8(let byteOffset):
-            return "Source bytes are not valid UTF-8 (first invalid byte at offset \(byteOffset))."
+            return "This isn’t UTF-8 text (the first strange byte is at offset \(byteOffset))."
         }
     }
 }

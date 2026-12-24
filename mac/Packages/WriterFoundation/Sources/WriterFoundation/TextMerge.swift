@@ -207,3 +207,8 @@ extension TextMerge {
         return Double(before.intersection(words(text)).count) / Double(before.count)
     }
 }
+
+extension TextMerge {
+    /// The bytes of each sentence, one after the other the whole text.
+    public static func sentenceBytes(_ text: String) -> [[UInt8]] { sentences(text).map { Array($0.bytes) } }
+}

@@ -6,14 +6,15 @@ import Foundation
 // invents ancestry. A focus session is a motivation measure only, never HWP.
 //
 // Safety invariants encoded here:
-//   * Normal Focus is presentation only: no lock, no restrictions, immediate exit.
+//   * A gentle session (`normal`) counts towards its goal like a locked one, but
+//     holds nothing back and ends at once.
 //   * A session is not active until its persisted intent is acknowledged, and an
 //     interruption can never bypass that acknowledgement.
 //   * Interruption restores the full prior presentation state, so nothing that
 //     restricts process switching is left active.
 //   * Cancelling an exit returns to the phase the countdown came from, so a
 //     paused session is never silently re-protected.
-//   * Only uninterrupted foreground time is credited, and only while locked.
+//   * Only uninterrupted foreground time is credited, and only towards a goal.
 
 public struct FocusSessionID: Hashable, Sendable {
     public let rawValue: UUID
@@ -21,8 +22,8 @@ public struct FocusSessionID: Hashable, Sendable {
     public init() { self.rawValue = UUID() }
 }
 
-/// Normal Focus is presentation only; a Locked Session adds a goal, command
-/// restrictions and the deliberate exit countdown.
+/// A Locked Session adds command restrictions and the deliberate exit countdown;
+/// a goal belongs to both.
 public enum FocusMode: String, Hashable, Sendable {
     case normal, locked
 }
@@ -40,7 +41,7 @@ public enum FocusGoal: Hashable, Sendable {
     }
 }
 
-public enum ClipboardPolicy: String, Hashable, Sendable {
+public enum ClipboardPolicy: String, Hashable, Codable, Sendable {
     case off, blockExternalInsertion, blockCopyCutAndPaste
 }
 
@@ -127,7 +128,6 @@ public enum FocusError: Error, Equatable, Sendable {
     case invalidWordInput(currentWordCount: Int, eligibleNewWordCount: Int)
     /// Carries no value: a NaN payload would make `Equatable` unsound.
     case invalidClockReading
-    case goalNotAllowedInNormalMode
     case missingLockedGoal
     case sessionAlreadyActive(FocusPhase)
     case unresolvedFileConflict
@@ -174,6 +174,10 @@ public struct FocusState: Hashable, Sendable {
     public var presentation: FocusPresentation?
     public var baselineWordCount: Int?
     public var wordProgress = 0
+    /// Words typed since the beginning that are still there, whatever the goal.
+    public var typedWords = 0
+    /// Time of the same session before "Ten more minutes".
+    public var secondsBefore: Double = 0
     public var accumulatedActiveSeconds: Double = 0
     public var lastTickMonotonic: Double?
     public var wasForegroundAwake = false
@@ -195,6 +199,10 @@ public struct FocusState: Hashable, Sendable {
             && !isUnlockedContinuation && phase.isRunning
     }
 
+    /// Whether time and words count towards a goal, locked or not.
+    public var isCounting: Bool { goal != nil && intentPersisted && !isUnlockedContinuation && phase.isRunning }
+    public var allSeconds: Double { secondsBefore + accumulatedActiveSeconds }
+
     public var isGoalMet: Bool {
         guard let goal else { return false }
         switch goal {
@@ -205,10 +213,10 @@ public struct FocusState: Hashable, Sendable {
 
     public var isTimerGoal: Bool { goal?.isTimer ?? false }
 
-    /// Completion is only possible while genuinely locked and active, so a
+    /// Completion is only possible while a goal counts and the session is active, so a
     /// finished session never re-completes and an unlocked continuation never
     /// announces a goal again.
-    public var shouldComplete: Bool { phase == .active && isLocked && isGoalMet }
+    public var shouldComplete: Bool { phase == .active && isCounting && isGoalMet }
 
     public var allowsRelock: Bool { phase == .active && isLocked && !isGoalMet }
 
@@ -305,28 +313,20 @@ public struct FocusReducer: Sendable {
         guard !state.phase.isRunning else {
             return [.rejected(.sessionAlreadyActive(state.phase))]
         }
-        switch mode {
-        case .normal:
-            // Presentation only: no goal, and restrictions are never enforced.
-            guard goal == nil else { return [.rejected(.goalNotAllowedInNormalMode)] }
-        case .locked:
-            guard let goal else { return [.rejected(.missingLockedGoal)] }
+        if let goal {
             switch goal {
-            case .time(let minutes) where !FocusGoal.timeRange.contains(minutes):
-                return [.rejected(.invalidTimeGoal(minutes))]
-            case .words(let target) where !FocusGoal.wordRange.contains(target):
-                return [.rejected(.invalidWordGoal(target))]
-            default:
-                break
+            case .time(let minutes) where !FocusGoal.timeRange.contains(minutes): return [.rejected(.invalidTimeGoal(minutes))]
+            case .words(let target) where !FocusGoal.wordRange.contains(target): return [.rejected(.invalidWordGoal(target))]
+            default: break
             }
+        } else if mode == .locked { return [.rejected(.missingLockedGoal)] }
+        if mode == .locked {
             if preflight.hasUnresolvedFileConflict { return [.rejected(.unresolvedFileConflict)] }
             if preflight.hasUnsavedDiskFailure { return [.rejected(.unsavedDiskFailure)] }
-            if case .words = goal {
-                guard let baselineWordCount else { return [.rejected(.missingWordBaseline)] }
-                guard baselineWordCount >= 0 else {
-                    return [.rejected(.invalidBaseline(baselineWordCount))]
-                }
-            }
+        }
+        if case .words = goal {
+            guard let baselineWordCount else { return [.rejected(.missingWordBaseline)] }
+            guard baselineWordCount >= 0 else { return [.rejected(.invalidBaseline(baselineWordCount))] }
         }
 
         state = FocusState()
@@ -385,8 +385,8 @@ public struct FocusReducer: Sendable {
         switch state.phase {
         case .active:
             // Only a goal in force accrues progress: an unlocked continuation
-            // (and a goal-less Normal session) tracks nothing.
-            guard state.isLocked else { return [] }
+            // (and a session without a goal) tracks nothing.
+            guard state.isCounting else { return [] }
             state.accumulatedActiveSeconds += delta
             return state.shouldComplete ? completeByReachingGoal() : []
         case .exiting:
@@ -447,7 +447,11 @@ public struct FocusReducer: Sendable {
             return [.rejected(.invalidWordInput(currentWordCount: currentWordCount,
                                                 eligibleNewWordCount: eligibleNewWordCount))]
         }
-        guard state.isLocked, let goal = state.goal,
+        // The sentence finished after the goal still belongs to the sitting.
+        if state.phase == .completed { state.typedWords = eligibleNewWordCount }
+        guard state.isCounting else { return [] }
+        state.typedWords = eligibleNewWordCount
+        guard let goal = state.goal,
               case .words(let target) = goal else {
             return []
         }
@@ -526,6 +530,7 @@ public struct FocusReducer: Sendable {
             state.sessionID = newSessionID
             state.goal = .time(minutes: Self.addedMinutes)
             state.intentPersisted = false
+            state.secondsBefore += state.accumulatedActiveSeconds
             state.accumulatedActiveSeconds = 0
             state.wordProgress = 0
             state.lastTickMonotonic = nil

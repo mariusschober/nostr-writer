@@ -96,22 +96,33 @@ extension WriterDocument {
         }
     }
 
+    static let whatADraftShows = "Others can see that you are drafting an article, when, and roughly how long it is. Not one word."
+
+    /// One switch: a draft other Nostr apps of the author can go on with, or none.
     @objc func toggleEncryptedDraft(_ sender: Any?) {
         guard let nostr, let snapshot = sessionSnapshot else { return }
         let id = snapshot.documentID.rawValue, location = nostrLocation
-        if let identityID = nostrStatus.draftIdentity {
-            Task {
-                do { try await nostr.services().drafts.disable(documentID: id, identityID: identityID); refreshNostr() }
-                catch { presentError(error) }
-            }
-            return
-        }
         Task {
             do {
                 let services = try await nostr.services()
+                if let identityID = nostrStatus.draftIdentity {
+                    // Off means gone: the relays are asked to forget it too.
+                    if !nostr.relays.draftRelays.isEmpty, let identifier = await services.drafts.identifier(documentID: id, identityID: identityID) {
+                        try await services.drafts.removeRemoteDraft(identifier: identifier, identityID: identityID)
+                    } else { try await services.drafts.disable(documentID: id, identityID: identityID) }
+                    nostrStatus.draftIdentity = nil
+                    refreshNostr()
+                    return
+                }
                 guard let identity = nostr.active, identity.canSign, !nostr.relays.draftRelays.isEmpty else { offerDraftSetup(); return }
-                guard confirmDrafts(on: nostr.relays.draftRelays) else { return }
+                guard sender == nil || confirmDrafts() else { return }
                 try await services.drafts.enable(documentID: id, location: location, identityID: identity.id)
+                // Other apps look here for the relays that have the drafts.
+                let key = "draftRelaysTold \(identity.id)", relays = nostr.relays.draftRelays.sorted().joined(separator: " ")
+                if !nostr.relays.publicURLs.isEmpty, ApplicationEnvironment.defaults.string(forKey: key) != relays {
+                    try await services.drafts.publishRelayList(identityID: identity.id, writeRelays: nostr.relays.publicURLs)
+                    ApplicationEnvironment.defaults.set(relays, forKey: key)
+                }
                 nostrStatus.draftIdentity = identity.id
                 if let current = sessionSnapshot { sendEncryptedDraftIfEnabled(current) }
                 refreshNostr()
@@ -121,37 +132,19 @@ extension WriterDocument {
 
     private func offerDraftSetup() {
         let alert = NSAlert()
-        alert.messageText = "Choose where private drafts go"
-        alert.informativeText = "Encrypted drafts need your Nostr identity and at least one relay you trust to keep them."
+        alert.messageText = "Choose where drafts go"
+        alert.informativeText = "This needs your name on Nostr and at least one relay for private drafts."
         alert.addButton(withTitle: "Open Settings"); alert.addButton(withTitle: "Cancel")
         if alert.runModal() == .alertFirstButtonReturn { (NSApp.delegate as? AppDelegate)?.showNostrSettings() }
     }
 
-    private func confirmDrafts(on relays: [String]) -> Bool {
+    /// From the menu, where nothing else says what it means.
+    private func confirmDrafts() -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Keep an encrypted copy of this document on relays?"
-        alert.informativeText = "Only your key can read it. \(relays.map(RelayName.short).formatted()) will see your public key, the size, and when you save. Copies expire after 90 days without changes."
-        if (sessionSnapshot?.byteCount ?? 0) > 60_000 { alert.informativeText += "\n\nThis document is long. Some other Nostr apps can't open encrypted drafts of this size." }
-        alert.addButton(withTitle: "Keep Encrypted Copy"); alert.addButton(withTitle: "Cancel")
+        alert.messageText = "Also as a draft in other Nostr apps?"
+        alert.informativeText = Self.whatADraftShows
+        alert.addButton(withTitle: "Turn On"); alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn
-    }
-
-    @objc func removeEncryptedDraft(_ sender: Any?) {
-        guard let nostr, let identityID = nostrStatus.draftIdentity, let id = sessionSnapshot?.documentID.rawValue else { return }
-        let alert = NSAlert()
-        alert.messageText = "Remove the encrypted copy from relays?"
-        alert.informativeText = "Relays are asked to delete it, but they may keep old copies. The document on your Mac stays."
-        alert.addButton(withTitle: "Remove"); alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        Task {
-            do {
-                let drafts = try await nostr.services().drafts
-                if let identifier = await drafts.identifier(documentID: id, identityID: identityID) {
-                    try await drafts.removeRemoteDraft(identifier: identifier, identityID: identityID)
-                }
-                refreshNostr()
-            } catch { presentError(error) }
-        }
     }
 
     /// Asks the private relays whether another device went on writing. At most
@@ -198,123 +191,4 @@ extension WriterDocument {
     static func open(_ draft: RemoteDraft) throws -> WriterDocument {
         try open(Data(draft.content.utf8), name: draft.metadata.title.isEmpty ? nil : draft.metadata.title)
     }
-}
-
-/// Shows publishing in a document's window.
-@MainActor
-final class NostrPresenter {
-    private let center: NostrCenter
-    private weak var window: NSWindow?
-    private var sheet: NSWindow?
-
-    init(center: NostrCenter, window: NSWindow) { self.center = center; self.window = window }
-
-    func publish(_ document: WriterDocument) {
-        guard let record = document.nostrStatus.article, record.publishesDirectly, let identity = center.active,
-              identity.id == record.identityID, identity.canSign, Set(record.relays).isSubset(of: center.relays.publicRelays),
-              let source = document.sessionSnapshot else { review(document); return }
-        let model = PublishModel(center: center, source: source, location: document.nostrLocation, suggestedTitle: document.articleTitle)
-        present(model)
-        Task { await model.publishDirectly(record) }
-    }
-
-    func review(_ document: WriterDocument) {
-        guard let source = document.sessionSnapshot else { return }
-        present(PublishModel(center: center, source: source, location: document.nostrLocation, suggestedTitle: document.articleTitle))
-    }
-
-    private func present(_ model: PublishModel) {
-        guard let window, window.attachedSheet == nil else { return }
-        let host = NSHostingController(rootView: PublishSheet(model: model, center: center))
-        host.sizingOptions = [.preferredContentSize]
-        let sheet = NSWindow(contentViewController: host)
-        model.close = { [weak self, weak window] in
-            guard let self, let sheet = self.sheet else { return }
-            window?.endSheet(sheet); self.sheet = nil
-        }
-        self.sheet = sheet
-        window.beginSheet(sheet)
-    }
-}
-
-// MARK: - Drafts from other devices
-
-struct RemoteDraftsView: View {
-    @ObservedObject var center: NostrCenter
-    @State private var listing: RemoteDraftListing?
-    @State private var problem: String?
-    @State private var isLoading = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if let listing, !listing.drafts.isEmpty {
-                List(listing.drafts) { draft in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(draft.metadata.title.isEmpty ? "Untitled" : draft.metadata.title).lineLimit(1)
-                            Text("\(Date(timeIntervalSince1970: Double(draft.createdAt)).formatted(date: .abbreviated, time: .shortened)) · \(draft.content.prefix(80))")
-                                .font(.caption).foregroundStyle(.quiet).lineLimit(1)
-                        }
-                        Spacer()
-                        Button("Open") { open(draft) }
-                    }.padding(.vertical, 4)
-                }
-            } else if isLoading {
-                ProgressView("Reading your encrypted drafts…").frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ContentUnavailableView("No drafts on your relays", systemImage: "lock.doc",
-                                       description: Text(problem ?? "Turn on “Keep Encrypted Draft on Relays” in a document to continue it on another Mac."))
-            }
-            if let notice { Text(notice).font(.caption).foregroundStyle(.quiet).padding(10) }
-        }
-        .frame(minWidth: 460, minHeight: 300)
-        .toolbar { Button { load() } label: { Label("Refresh", systemImage: "arrow.clockwise") }.disabled(isLoading) }
-        .onAppear(perform: load)
-    }
-
-    private var notice: String? {
-        guard let listing else { return nil }
-        var parts: [String] = []
-        if listing.unreadable > 0 { parts.append("\(listing.unreadable) \(listing.unreadable == 1 ? "draft" : "drafts") couldn't be read.") }
-        if !listing.problems.isEmpty { parts.append("Couldn't reach \(listing.problems.keys.sorted().map(RelayName.short).formatted()).") }
-        return parts.isEmpty ? nil : parts.joined(separator: " ")
-    }
-
-    private func load() {
-        guard !isLoading else { return }
-        isLoading = true; problem = nil
-        Task {
-            defer { isLoading = false }
-            do {
-                let services = try await center.services()
-                guard let identity = center.active else { problem = "Set up your Nostr identity in Settings first."; return }
-                listing = try await services.drafts.fetch(identityID: identity.id)
-            } catch { problem = error.localizedDescription }
-        }
-    }
-
-    private func open(_ draft: RemoteDraft) {
-        guard let identity = center.active else { return }
-        Task {
-            do {
-                let document = try WriterDocument.open(draft)
-                guard let id = document.sessionSnapshot?.documentID.rawValue else { return }
-                try await center.services().drafts.adopt(draft, documentID: id, identityID: identity.id)
-                document.refreshNostr()
-            } catch { problem = error.localizedDescription }
-        }
-    }
-}
-
-@MainActor
-final class RemoteDraftsWindowController: NSWindowController {
-    init(center: NostrCenter) {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: RemoteDraftsView(center: center)))
-        window.title = "Drafts on Relays"
-        window.styleMask = [.titled, .closable, .resizable]
-        window.setContentSize(NSSize(width: 520, height: 380))
-        super.init(window: window)
-        window.center()
-    }
-    required init?(coder: NSCoder) { nil }
 }

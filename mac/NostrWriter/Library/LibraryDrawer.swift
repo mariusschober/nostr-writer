@@ -30,9 +30,9 @@ struct LibraryDrawer: View {
                 }
                 .onChange(of: chosen) { _, new in if let new { reader.scrollTo(new) } }
             }
-            if let notice = keeper.notice { Text(notice).font(.system(size: 12.5)).foregroundStyle(.quiet).padding(10).fixedSize(horizontal: false, vertical: true) }
+            if let notice = keeper.notice { Text(notice).font(.system(size: 12.5 * Around.scale)).foregroundStyle(.quiet).padding(10).fixedSize(horizontal: false, vertical: true) }
             Button(action: onNew) {
-                HStack { Text("New text"); Spacer(); Text("⌘N").foregroundStyle(.quiet) }.font(.system(size: 13)).padding(.horizontal, 10).padding(.top, 14).contentShape(.rect)
+                HStack { Text("New text"); Spacer(); Text("⌘N").foregroundStyle(.quiet) }.font(.system(size: 13 * Around.scale)).padding(.horizontal, 10).padding(.top, 14).contentShape(.rect)
             }
             .buttonStyle(.plain).foregroundStyle(Color(nsColor: WriterColor.ink)).accessibilityIdentifier("drawer-new")
         }
@@ -54,8 +54,8 @@ struct LibraryDrawer: View {
             Button("Show in Finder") { NSWorkspace.shared.open(URL(filePath: keeper.folder ?? keeper.desk.home.path, directoryHint: .isDirectory)) }
         } label: {
             HStack(spacing: 7) {
-                Text(keeper.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.ink)).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.quiet)
+                Text(keeper.title).font(.system(size: 15 * Around.scale, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.ink)).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 9 * Around.scale, weight: .semibold)).foregroundStyle(.quiet)
             }
             .frame(height: 22).contentShape(.rect)
         }
@@ -67,13 +67,13 @@ struct LibraryDrawer: View {
         let isOpen = text.path == open
         return VStack(alignment: .leading, spacing: 0) {
             if renaming == text.path {
-                TextField("Name", text: $name).textFieldStyle(.plain).font(.system(size: 13.5, weight: .medium)).focused($isNaming)
+                TextField("Name", text: $name).textFieldStyle(.plain).font(.system(size: 13.5 * Around.scale, weight: .medium)).focused($isNaming)
                     .onSubmit { keeper.rename(text, to: name); renaming = nil; hasKeys = true }
                     .onExitCommand { renaming = nil; hasKeys = true }
             } else {
-                Text(text.title).font(.system(size: 13.5, weight: isOpen ? .semibold : .medium)).foregroundStyle(Color(nsColor: WriterColor.ink)).lineLimit(1).frame(height: 19)
+                Text(text.title).font(.system(size: 13.5 * Around.scale, weight: isOpen ? .semibold : .medium)).foregroundStyle(Color(nsColor: WriterColor.ink)).lineLimit(1).frame(height: 19)
             }
-            Text(text.isHere ? text.when() : "in iCloud").font(.system(size: 12.5)).foregroundStyle(.quiet).lineLimit(1).frame(height: 18)
+            Text(text.isHere ? text.when() : "in iCloud").font(.system(size: 12.5 * Around.scale)).foregroundStyle(.quiet).lineLimit(1).frame(height: 18)
         }
         .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 50, maxHeight: 50, alignment: .leading)
         .background(isOpen ? Color(nsColor: WriterColor.mark) : .clear, in: .rect(cornerRadius: 8))

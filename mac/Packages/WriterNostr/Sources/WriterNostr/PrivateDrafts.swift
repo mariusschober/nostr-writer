@@ -38,8 +38,8 @@ public enum PrivateDraftError: Error, Equatable, Sendable, LocalizedError {
         switch self {
         case .notEnabled: "Encrypted relay drafts are off for this document."
         case .noPrivateRelays: "Choose at least one relay for private drafts first."
-        case .noAnswer: "Your relays don't answer. Your text is safe on this Mac and goes out as soon as they do."
-        case .unreadableVersion: "Your relays hold a version this app can't read, so nothing was sent over it."
+        case .noAnswer: "Your relays don’t answer. Your text is safe on this Mac and goes out as soon as they do."
+        case .unreadableVersion: "Your relays hold a version this app can’t read, so nothing was sent over it."
         case .needsLogin(let relay): "\(relay.host) gives drafts back only to people it knows."
         }
     }
@@ -272,7 +272,7 @@ public actor PrivateDrafts {
             // The text stays local and pending; the next change or flush tries again.
             waitingSince[id] = nil
             if case PrivateDraftError.needsLogin(let relay) = error { loginNeeded[id] = relay } else { loginNeeded[id] = nil }
-            problems[id] = (error as? LocalizedError)?.errorDescription ?? "The draft couldn't be saved to relays."
+            problems[id] = (error as? LocalizedError)?.errorDescription ?? "The draft couldn’t be saved to relays."
             // A few more tries, further and further apart, then it rests until something changes.
             if case PrivateDraftError.noAnswer = error, unanswered[id, default: 0] < 5, timers[id] == nil {
                 schedule(id, at: .now + timing.betweenVersions * (1 << unanswered[id, default: 0]))
@@ -373,7 +373,7 @@ public actor PrivateDrafts {
             let kept = accepted.count { $0.readBack != .needsLogin && $0.readBack != .absent }
             if kept > 0 { return .accepted(kept, total: max(item.deliveries.count, relays.count)) }
             if let relay = accepted.first(where: { $0.readBack == .needsLogin }).flatMap({ RelaySettings.urls([$0.relay]).first }) { return .needsLogin(relay) }
-            return .failed("The relay accepted the draft and doesn't have it.")
+            return .failed("The relay accepted the draft and doesn’t have it.")
         case .waitingForKey(let reason): return .failed(reason)
         case .failed: return .failed(item.deliveries.first { !$0.message.isEmpty }?.message ?? "No relay accepted the draft.")
         case .sending, .cancelled: return .waiting

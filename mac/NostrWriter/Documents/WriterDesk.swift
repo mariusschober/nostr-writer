@@ -9,14 +9,14 @@ import WriterStorage
 /// No text needs any of it to be opened, written or saved.
 @MainActor
 final class WriterDesk: ObservableObject {
-    static var current: WriterDesk = isTesting ? .forTests(ApplicationEnvironment.testSuite == nil ? nil : PrivateData.current.folder) : .init(folder: PrivateData.current.folder, ownHome: .documentsDirectory, shelf: KeychainShelf())
+    static var current: WriterDesk = isTesting ? .forTests(ApplicationEnvironment.testSuite == nil ? nil : PrivateData.current.folder) : .init(folder: PrivateData.current.folder, ownHome: .documentsDirectory, shelf: KeychainShelf(), libraryShelf: KeychainShelf(account: "library"))
 
     /// Tests never see the author's texts, folders or Keychain.
     private static var isTesting: Bool { ApplicationEnvironment.testSuite != nil || NSClassFromString("XCTestCase") != nil }
 
-    static func forTests(_ folder: URL? = nil, shelf: any VersionKeyShelf = MemoryShelf()) -> WriterDesk {
+    static func forTests(_ folder: URL? = nil, shelf: any VersionKeyShelf = MemoryShelf(), libraryShelf: any LibraryKeyShelf = MemoryShelf()) -> WriterDesk {
         let folder = folder ?? .temporaryDirectory.appending(path: "desk-\(UUID())", directoryHint: .isDirectory)
-        return WriterDesk(folder: folder, ownHome: folder.appending(path: "Documents", directoryHint: .isDirectory), shelf: shelf)
+        return WriterDesk(folder: folder, ownHome: folder.appending(path: "Documents", directoryHint: .isDirectory), shelf: shelf, libraryShelf: libraryShelf)
     }
 
     let folder: URL
@@ -36,12 +36,12 @@ final class WriterDesk: ObservableObject {
     /// Set while the app quits: windows that close now shall come back.
     var isQuitting = false
 
-    init(folder: URL, ownHome: URL, shelf: any VersionKeyShelf, history: HistoryKeeper? = nil) {
+    init(folder: URL, ownHome: URL, shelf: any VersionKeyShelf, libraryShelf: any LibraryKeyShelf = MemoryShelf(), history: HistoryKeeper? = nil) {
         self.folder = folder; self.ownHome = ownHome
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try? FileManager.default.createDirectory(at: ownHome, withIntermediateDirectories: true)
         memory = try? WriterMemory(folder)
-        versions = VersionKeeper(folder: folder, shelf: shelf)
+        versions = VersionKeeper(folder: folder, shelf: shelf, libraryShelf: libraryShelf); self.libraryShelf = libraryShelf
         self.history = history ?? HistoryKeeper(folder: folder, shelf: shelf)
         library = memory?.library() ?? .init()
     }
@@ -54,6 +54,10 @@ final class WriterDesk: ObservableObject {
         return keeper
     }
     private var knownKeeper: LibraryKeeper?
+
+    /// The same texts on relays and on the author's other Macs, if that is wanted.
+    private(set) lazy var secondCopy = SecondCopy(desk: self, shelf: libraryShelf)
+    private let libraryShelf: any LibraryKeyShelf
 
     func closeKeeper() async { await knownKeeper?.close() }
 
@@ -331,51 +335,69 @@ final class WriterDesk: ObservableObject {
 
 /// The key to earlier versions in the Keychain: the protected one where this
 /// build may use it, else the login one.
-struct KeychainShelf: VersionKeyShelf {
-    private static let account = "versions"
-    private let store = KeychainKeyStore(service: PrivateData.current.versionsService, label: "Nostr Writer versions")
+struct KeychainShelf: LibraryKeyShelf {
+    var account = "versions"
+    private var store: KeychainKeyStore { KeychainKeyStore(service: PrivateData.current.versionsService, label: "Nostr Writer \(account)") }
 
     func read() throws -> Data? {
-        do { return Data(try store.read(account: Self.account)) }
+        do { return Data(try store.read(account: account)) }
         catch NostrKeyAccessError.missing { return nil }
         catch { throw RecoveryKeyError.unavailable(error.localizedDescription) }
     }
 
     func keep(_ key: Data) throws {
-        do { try store.save(Array(key), account: Self.account) } catch { throw RecoveryKeyError.unavailable(error.localizedDescription) }
+        do { try store.save(Array(key), account: account) } catch { throw RecoveryKeyError.unavailable(error.localizedDescription) }
     }
 }
 
+extension KeychainShelf {
+    func forget() throws { do { try store.remove(account: account) } catch NostrKeyAccessError.missing {} catch { throw RecoveryKeyError.unavailable(error.localizedDescription) } }
+    var older: any LibraryKeyShelf { KeychainShelf(account: account + " before") }
+}
+
+/// Where the key of the library lies, and the one before it for a while.
+protocol LibraryKeyShelf: VersionKeyShelf {
+    func forget() throws
+    var older: any LibraryKeyShelf { get }
+}
+
 /// For tests, which must never touch anybody's Keychain.
-final class MemoryShelf: VersionKeyShelf, @unchecked Sendable {
+final class MemoryShelf: LibraryKeyShelf, @unchecked Sendable {
     private let lock = NSLock()
     private var key: Data?
     private let refuses: Bool
     init(_ key: Data? = nil, refuses: Bool = false) { self.key = key; self.refuses = refuses }
     func read() throws -> Data? { try lock.withLock { if refuses { throw RecoveryKeyError.denied("No key for anybody.") }; return key } }
     func keep(_ key: Data) throws { try lock.withLock { if refuses { throw RecoveryKeyError.denied("No key for anybody.") }; self.key = key } }
+    func forget() throws { lock.withLock { key = nil } }
+    private var before: MemoryShelf?
+    var older: any LibraryKeyShelf { lock.withLock { if let before { return before }; let new = MemoryShelf(); before = new; return new } }
 }
 
 /// Opens the versions when they are first needed. If that fails, only they
 /// pause, and are tried again ten minutes later.
 actor VersionKeeper {
     private let folder: URL
-    private let shelf: any VersionKeyShelf
+    private let shelf: any VersionKeyShelf, libraryShelf: any LibraryKeyShelf
     private var store: VersionStore?
     private var nextTry = ContinuousClock.Instant.now
     /// Versions whose key is gone, put aside at this launch.
     private(set) var putAside: URL?
     private(set) var problem: String?
 
-    init(folder: URL, shelf: any VersionKeyShelf) { self.folder = folder; self.shelf = shelf }
+    init(folder: URL, shelf: any VersionKeyShelf, libraryShelf: any LibraryKeyShelf = MemoryShelf()) { self.folder = folder; self.shelf = shelf; self.libraryShelf = libraryShelf }
 
     private func open() -> VersionStore? {
         if let store { return store }
         guard .now >= nextTry else { return nil }
         do {
-            let opening = try VersionStore.open(in: folder, shelf: shelf)
-            store = opening.store; putAside = opening.putAside ?? putAside; problem = nil
+            let opening: VersionStore.Opening
+            do { opening = try VersionStore.open(in: folder, shelf: shelf) }
+            // The key of the library, from the Keychain or the recovery sheet, opens this one.
+            catch RecoveryKeyError.missing where unseal() { opening = try VersionStore.open(in: folder, shelf: shelf) }
+            store = opening.store; putAside = opening.putAside ?? putAside; problem = nil; isKeyMissing = false
         } catch {
+            isKeyMissing = (error as? RecoveryKeyError) == .missing
             problem = error.localizedDescription; nextTry = .now + .seconds(600)
         }
         return store
@@ -384,6 +406,28 @@ actor VersionKeeper {
     func keep(_ text: Data, of number: UUID, reason: TextVersion.Reason, at now: Double = Date().timeIntervalSince1970) async {
         do { _ = try await open()?.keep(text, of: number, reason: reason, at: now) } catch { problem = error.localizedDescription }
     }
+    /// The versions are there, and only the recovery sheet can open them.
+    private(set) var isKeyMissing = false
+    private var sealed: URL { folder.appending(path: "Versions/\(VersionStore.sealedKey)", directoryHint: .notDirectory) }
+
+    private func unseal() -> Bool {
+        guard let library = try? libraryShelf.read(), let key = try? LibraryKey(bytes: Array(library)), let closed = try? String(contentsOf: sealed, encoding: .utf8),
+              let bytes = try? key.open(closed), bytes.count == 32 else { return false }
+        return (try? shelf.keep(Data(bytes))) != nil
+    }
+
+    /// Closes the key to the versions with the key of the library, so that one sheet of paper opens both.
+    func seal(with library: LibraryKey) {
+        guard open() != nil, let key = try? shelf.read(), let closed = try? library.seal(Array(key)) else { return }
+        try? Data(closed.utf8).write(to: sealed, options: .atomic)
+    }
+    /// There is another key of the library now. Whatever waited for it is tried at once.
+    func tryAgain() { nextTry = .now; _ = open() }
+
+    func share(_ text: Data, about: Data, of number: UUID) async { try? await open()?.keepShared(text, about: about, of: number) }
+    func shared(of number: UUID) async -> [(id: TextVersion.ID, about: Data)] { (try? await open()?.shared(of: number)) ?? [] }
+    func sharedText(_ id: TextVersion.ID, of number: UUID) async -> Data? { try? await open()?.sharedText(id, of: number) }
+
     func versions(of number: UUID) async -> [TextVersion] { (try? await open()?.versions(of: number)) ?? [] }
     func text(of version: TextVersion.ID, in number: UUID) async -> Data? { try? await open()?.text(of: version, in: number) }
     func lastText(of number: UUID) async -> Data? { try? await open()?.lastText(of: number) }

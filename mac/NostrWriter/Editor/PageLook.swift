@@ -291,7 +291,7 @@ final class PageLook: NSObject {
 
     func showCaret(_ move: CaretView.Move = .stepped) {
         lastCaret = editor.selectedRange().location
-        guard !hidesCaret, let window = editor.window, window.isKeyWindow || alwaysShowsCaret, window.firstResponder === editor, editor.selectedRange().length == 0 || editor.hasMarkedText(),
+        guard !hidesCaret, let window = editor.window, window.isKeyWindow || alwaysShowsCaret, window.firstResponder === editor || showsBehindNight, editor.selectedRange().length == 0 || editor.hasMarkedText(),
               let place = caretPlace else { caret.hide(); shineOnLine(); return }
         caret.isComposing = editor.hasMarkedText()
         caret.show(at: place.caret, move)
@@ -301,6 +301,11 @@ final class PageLook: NSObject {
 
     /// The light stays with its line while the page moves.
     func pageMoved() { if !glow.isHidden { glow.shine(on: glow.convert(lamp, from: editor)) } }
+
+    /// Seen through the keyhole, while the keys belong to what stands beside it.
+    var showsBehindNight = false
+    /// The caret, in the view of the text.
+    var caretOnPage: CGRect? { caretPlace?.caret }
 
     /// For pictures of a window that isn't in front.
     var alwaysShowsCaret = false

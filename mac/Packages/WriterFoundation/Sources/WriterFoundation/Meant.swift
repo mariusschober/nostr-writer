@@ -12,6 +12,8 @@ public struct Meant: Codable, Equatable, Hashable, Sendable {
     public let sentence: Data
     public let word: String?
 
+    public init(lens: String, fingerprint: Data, word: String?) { self.lens = lens; sentence = fingerprint; self.word = word }
+
     public init(lens: String, sentence: some BidirectionalCollection<UInt16>, word: String? = nil) {
         self.lens = lens; self.word = word
         let words = sentence.drop(while: TextUnit.isBlank)

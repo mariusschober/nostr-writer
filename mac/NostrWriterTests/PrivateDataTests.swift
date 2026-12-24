@@ -36,12 +36,16 @@ final class PrivateDataTests: XCTestCase {
     }
 
     func testHelpIsCompleteAndSearchable() {
-        for topic in HelpTopic.allCases {
-            XCTAssertFalse(topic.text.isEmpty)
-            XCTAssertNotNil(NSImage(systemSymbolName: topic.symbol, accessibilityDescription: nil), topic.symbol)
+        XCTAssertEqual(HelpPage.all.count, 13)
+        XCTAssertEqual(Set(HelpPage.all.map(\.title)).count, HelpPage.all.count)
+        func pages(_ asked: String) -> [String] { HelpPage.all.filter { $0.matches(asked) }.map(\.title) }
+        for page in HelpPage.all {
+            XCTAssertFalse(page.title.contains("#"), page.title)
+            XCTAssertGreaterThan(page.paragraphs.count, 2, page.title)
+            for paragraph in page.paragraphs { XCTAssertNoThrow(try AttributedString(markdown: paragraph), paragraph) }
         }
-        XCTAssertTrue(HelpTopic.identity.matches("nsec"))
-        XCTAssertTrue(HelpTopic.focus.matches("force quit"))
-        XCTAssertFalse(HelpTopic.sound.matches("nsec"))
+        XCTAssertEqual(pages("force quit"), ["Sessions"])
+        XCTAssertTrue(pages("nsec").contains("Your name on Nostr"))
+        XCTAssertEqual(pages("zebra"), [])
     }
 }

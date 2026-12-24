@@ -155,7 +155,12 @@ final class MarkdownTextView: NSTextView {
         if pendingDelivery == .unknown { delivering(.typed, body) } else { body() }
     }
 
+    /// To what stands around the page, forward or back.
+    var onLeave: ((Bool) -> Void)?
+
     override func keyDown(with event: NSEvent) {
+        // ⇥ belongs to the lists, so ⌃⇥ leaves the page.
+        if event.keyCode == 48, event.modifierFlags.contains(.control), !hasMarkedText(), let onLeave { onLeave(!event.modifierFlags.contains(.shift)); return }
         if !hasMarkedText(), onKey?(event) == true { return }
         super.keyDown(with: event)
     }
@@ -215,7 +220,9 @@ final class MarkdownTextView: NSTextView {
         guard let hands, !hasMarkedText() else { return typing { super.insertLineBreak(sender) } }
         hands.perform { $0.newLine() }
     }
-    override func insertNewlineIgnoringFieldEditor(_ sender: Any?) { insertNewline(sender) }
+    /// ⌥Return, where a line for tomorrow is offered.
+    var onLeaveLine: (() -> Bool)?
+    override func insertNewlineIgnoringFieldEditor(_ sender: Any?) { if onLeaveLine?() != true { insertNewline(sender) } }
     /// A tab at the beginning of a line would turn a paragraph into code.
     override func insertTab(_ sender: Any?) {
         guard let hands, !hasMarkedText() else { return typing { super.insertTab(sender) } }

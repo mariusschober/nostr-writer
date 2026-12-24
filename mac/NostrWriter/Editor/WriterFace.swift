@@ -81,13 +81,19 @@ enum WriterFace: String, CaseIterable, Sendable {
         return NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.italic)), size: font.pointSize) ?? font
     }
 
-    private static func variable(_ name: String, _ size: CGFloat, _ axes: [String: CGFloat]) -> NSFont? {
+    static func variable(_ name: String, _ size: CGFloat, _ axes: [String: CGFloat]) -> NSFont? {
         // Without the file the system would silently hand out another face.
         guard NSFont(name: name, size: size) != nil else { return nil }
         let variation = Dictionary(uniqueKeysWithValues: axes.map { axis, value in
             (NSNumber(value: axis.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }), NSNumber(value: Double(value)))
         })
         return NSFont(descriptor: NSFontDescriptor(fontAttributes: [.name: name, .variation: variation]), size: size)
+    }
+
+    /// The face readers get, cut for its size.
+    static func reader(_ size: CGFloat, weight: CGFloat = 400, isItalic: Bool = false) -> NSFont {
+        variable(isItalic ? "Newsreader16pt-Italic" : "Newsreader16pt-Regular", size, ["wght": weight, "opsz": min(72, max(6, size))])
+            ?? NSFont(name: isItalic ? "Georgia-Italic" : weight > 500 ? "Georgia-Bold" : "Georgia", size: size) ?? .systemFont(ofSize: size)
     }
 
     /// The height a line of this font takes by itself.

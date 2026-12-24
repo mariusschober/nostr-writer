@@ -68,7 +68,7 @@ final class WriterDocument: NSDocument {
     private var lifecycleBusy = false
     private var lifecycleWaiters: [CheckedContinuation<Void, Never>] = []
     var isLifecycleTransitionActive: Bool { lifecycleBusy }
-    var nostr: NostrCenter? { (NSApp.delegate as? AppDelegate)?.nostr }
+    lazy var nostr: NostrCenter? = (NSApp.delegate as? AppDelegate)?.nostr
     lazy var focus: FocusCenter? = (NSApp.delegate as? AppDelegate)?.focus
     var isFocusLocked: Bool { focus.map { $0.isLocked && $0.isRunning(in: self) } ?? false }
     /// Every accepted edit, for the word goal of a focus session.
@@ -451,6 +451,7 @@ final class WriterDocument: NSDocument {
         }
         keepNote()
         desk.noteSession(savedAt: Date().timeIntervalSince1970)
+        desk.secondCopy.changed(documentID.rawValue)
     }
 
     /// The file on disk has another date than the one AppKit remembers.
@@ -681,14 +682,35 @@ final class WriterDocument: NSDocument {
         caretMovedAt = nil
         guard session?.snapshot.byteCount ?? 0 > 0, let place = pageController?.placeOnPage, savedFile != nil else { return }
         let before = note
-        (note.selection, note.firstVisible) = place
+        moveCaret(to: place)
         if note != before { desk.keep(note, for: documentID.rawValue) }
     }
 
+    /// Of two Macs, the one where the caret moved last knows where one goes on.
+    private func moveCaret(to place: (WriterMemory.Selection, Int)) {
+        if note.selection != nil, note.selection != place.0 { note.selectedAt = Date().timeIntervalSince1970 }
+        (note.selection, note.firstVisible) = place
+    }
+
+    /// Words, notes and the line for tomorrow came from another Mac.
+    func takeIn(_ words: Data, note new: WriterMemory.Note, fromOtherMac: Bool) {
+        if fromOtherMac { puttingBack { isFromOtherMac = true; lastPlaces = takeIn(words, named: "Changes from Another Mac"); isFromOtherMac = false } }
+        note = new
+        guard let page = pageController else { return }
+        if shownIn == nil { page.goBack(to: new) } else {
+            page.nextLine.use(new.nextLine)
+            (note.selection, note.firstVisible) = page.placeOnPage
+        }
+    }
+    private(set) var isFromOtherMac = false
+    private(set) var lastPlaces: [NSRange] = []
+    /// What came last, until it was seen.
+    var arrival: Arrival?
+
     /// The side file goes with the text.
     func keepNote() {
-        if let line = pageController?.nextLine.line { note.nextLine = line }
-        if let place = pageController?.placeOnPage { (note.selection, note.firstVisible) = place }
+        if let line = pageController?.nextLine.line, line != note.nextLine { note.nextLine = line; note.nextAt = Date().timeIntervalSince1970 }
+        if let place = pageController?.placeOnPage { moveCaret(to: place) }
         caretMovedAt = nil
         if note.sources != nil, let source = session?.snapshot { note.sources?.digest = source.digest }
         desk.keep(note, for: documentID.rawValue)
@@ -697,7 +719,7 @@ final class WriterDocument: NSDocument {
     /// What the author left for the next time. It stays in the side file.
     var nextLine: NextLine? {
         get { note.nextLine }
-        set { note.nextLine = newValue; if savedFile != nil { keepNote() } }
+        set { note.nextLine = newValue; note.nextAt = Date().timeIntervalSince1970; if savedFile != nil { keepNote(); desk.secondCopy.changed(documentID.rawValue) } }
     }
 
     var folderOfText: URL? { (savedFile?.url ?? fileURL)?.deletingLastPathComponent() ?? wantedFolder }
@@ -879,8 +901,9 @@ final class WriterDocument: NSDocument {
     /// Where it lies there, so that it can be taken back.
     private(set) var placeInTrash: URL?
 
+    /// - Parameter byOtherMac: the author threw it away there, so nobody has to be told
     @discardableResult
-    func moveToTrash() async -> Bool {
+    func moveToTrash(byOtherMac: Bool = false) async -> Bool {
         guard await saveNow(), let url = fileURL, let saved = savedFile else { return false }
         keepVersion(.closed)
         isMovingFile = true
@@ -896,6 +919,7 @@ final class WriterDocument: NSDocument {
             return false
         }
         desk.forgetPlace(of: documentID.rawValue)
+        if !byOtherMac { desk.secondCopy.threwAway(documentID.rawValue, words: saved.source.string) }
         abandoned = saved.source.utf8; savedFile = nil; fileURL = nil
         updateChangeCount(.changeCleared)
         // The window goes on with another text.
@@ -918,7 +942,6 @@ final class WriterDocument: NSDocument {
             return session != nil
         }
         if [#selector(exportArchive(_:)), #selector(exportPrivateHistory(_:)), #selector(exportWritingRecord(_:))].contains(item.action) { return session != nil }
-        if item.action == #selector(removeEncryptedDraft(_:)) { return nostrStatus.draftIdentity != nil }
         if item.action == #selector(duplicateWriting(_:)) { return session != nil && !lifecycleBusy }
         return super.validateUserInterfaceItem(item)
     }

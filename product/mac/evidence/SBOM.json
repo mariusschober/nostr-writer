@@ -102,36 +102,6 @@
     },
     {
       "type": "library",
-      "name": "swift-markdown",
-      "version": "0.7.3",
-      "bom-ref": "swift-markdown@7d9a5ce307528578dfa777d505496bd5f544ad94",
-      "purl": "pkg:swift/github.com/swiftlang/swift-markdown@0.7.3",
-      "licenses": [
-        {
-          "license": {
-            "name": "Apache-2.0 with Swift exception"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/swiftlang/swift-markdown.git"
-        }
-      ],
-      "properties": [
-        {
-          "name": "git:revision",
-          "value": "7d9a5ce307528578dfa777d505496bd5f544ad94"
-        },
-        {
-          "name": "purpose",
-          "value": "CommonMark parsing"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "name": "swift-cmark",
       "version": "0.8.0",
       "bom-ref": "swift-cmark@924936d0427cb25a61169739a7660230bffa6ea6",
@@ -156,7 +126,7 @@
         },
         {
           "name": "purpose",
-          "value": "Markdown C parser"
+          "value": "CommonMark parsing"
         }
       ]
     },

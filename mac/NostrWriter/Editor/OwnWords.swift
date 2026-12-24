@@ -40,3 +40,22 @@ extension View {
     /// For every window with a field that takes the author's words.
     func leavesWordsToTheAuthor() -> some View { background(FieldWatcher().accessibilityHidden(true)) }
 }
+
+/// Keeps a window out of screen sharing and pictures of the screen while a key can be read in it.
+private struct KeyWatcher: NSViewRepresentable {
+    final class Watcher: NSView {
+        private weak var hidden: NSWindow?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            hidden?.sharingType = .readOnly
+            hidden = window
+            window?.sharingType = .none
+        }
+    }
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_ view: Watcher, context: Context) {}
+}
+
+extension View {
+    func keepsKeyFromScreenSharing() -> some View { background(KeyWatcher().accessibilityHidden(true)) }
+}

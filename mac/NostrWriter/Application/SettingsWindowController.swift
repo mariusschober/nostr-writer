@@ -6,7 +6,7 @@ import WriterFoundation
 /// How the text looks is set beside the text.
 @MainActor
 final class SettingsWindowController: NSWindowController {
-    enum Part: String { case folder, versions, record, name, sound, erase }
+    enum Part: String { case folder, versions, copies, record, name, sound, erase }
 
     private let wish = SettingsWish()
 
@@ -45,10 +45,12 @@ private struct SettingsPage: View {
             Form {
                 FolderSettings(keeper: keeper).id(SettingsWindowController.Part.folder)
                 VersionSettings().id(SettingsWindowController.Part.versions)
+                CopySettings(copy: keeper.desk.secondCopy, keeper: keeper).id(SettingsWindowController.Part.copies)
                 RecordSettings().id(SettingsWindowController.Part.record)
                 NostrSettingsView(center: nostr).id(SettingsWindowController.Part.name)
                 Section {
                     SoundControls(sound: sound)
+                    ClipboardChoice()
                 } header: { Text("Sounds and sessions") } footer: { Text("Made on this Mac, never downloaded. Silence until you choose one.") }
                     .id(SettingsWindowController.Part.sound)
                 EraseSettings().id(SettingsWindowController.Part.erase)
@@ -112,6 +114,34 @@ private struct VersionSettings: View {
     }
 }
 
+/// Whether the texts are on relays too. Everything about it is on the page Copies.
+private struct CopySettings: View {
+    @ObservedObject var copy: SecondCopy
+    @ObservedObject var keeper: LibraryKeeper
+
+    var body: some View {
+        Section {
+            if copy.settings.relays.isEmpty {
+                LabeledContent("Your texts are on this Mac, and nowhere else.") { Button("Show Me") { show() } }
+            } else {
+                Toggle("Keep a second copy on your relays, encrypted", isOn: Binding(get: { copy.isOn }, set: { isOn in Task { if isOn { await copy.switchOn() } else { await copy.switchOff() } } }))
+                if copy.isOn {
+                    ForEach(keeper.folders.dropFirst(), id: \.path) { folder in
+                        Toggle("“\(folder.lastPathComponent)” also on your relays", isOn: Binding(get: { copy.settings.folders.contains(folder.standardizedFileURL.path) }, set: { copy.alsoTake(folder, $0) }))
+                    }
+                }
+                Button("Copies…") { show() }
+            }
+        } header: { Text("Second copy") } footer: { Text("Switching it off stops it here and touches nothing, neither on this Mac nor on the relays.") }
+    }
+
+    private func show() {
+        guard let window = NSApp.orderedWindows.lazy.compactMap({ $0.windowController as? WriterWindowController }).first else { return }
+        window.window?.makeKeyAndOrderFront(nil)
+        window.showCopies(nil)
+    }
+}
+
 private struct RecordSettings: View {
     @AppStorage("recordingChoice") private var recording = RecordingChoice.off.rawValue
 
@@ -129,7 +159,7 @@ private struct RecordSettings: View {
                 }))
             Text("History may include deleted text and timing. It never leaves this Mac unless you export a writing record.")
                 .font(.callout).foregroundStyle(.quiet)
-            Text("Recording starts from the moment you turn it on. Deleting a document's history leaves the document alone and can't recall a writing record you already exported.")
+            Text("Recording starts from the moment you turn it on. Deleting a document’s history leaves the document alone and can’t recall a writing record you already exported.")
                 .font(.callout).foregroundStyle(.quiet)
             if let document = Self.front {
                 Button("Delete the History of “\(document.displayName ?? "Untitled")”…") { isDeleting = true }

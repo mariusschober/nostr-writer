@@ -130,14 +130,47 @@ final class FocusStateTests: XCTestCase {
         XCTAssertFalse(effects.contains(.beginExitCountdown(seconds: 10)))
     }
 
-    func testNormalModeRejectsAGoal() {
-        var reducer = FocusReducer()
-        XCTAssertEqual(
-            begin(&reducer, sessionID: sessionA, mode: .normal, goal: .time(minutes: 25),
-                  acknowledge: false),
-            [.rejected(.goalNotAllowedInNormalMode)]
-        )
-        XCTAssertEqual(reducer.state.phase, .idle)
+    func testAGentleSessionReachesItsGoalAndHoldsNothing() {
+        var time = FocusReducer()
+        begin(&time, sessionID: sessionA, mode: .normal, goal: .time(minutes: 25))
+        XCTAssertFalse(time.state.isLocked)
+        for command in FocusCommand.allCases { XCTAssertTrue(time.state.allows(command)) }
+        _ = time.send(.tick(monotonic: 0, isForegroundAwake: true))
+        _ = time.send(.tick(monotonic: 1_499, isForegroundAwake: true))
+        XCTAssertEqual(time.state.phase, .active)
+        let effects = time.send(.tick(monotonic: 1_500, isForegroundAwake: true))
+        XCTAssertEqual(time.state.phase, .completed)
+        XCTAssertTrue(effects.contains(.finalizeRecovery(.goalReached)))
+
+        var words = FocusReducer()
+        begin(&words, sessionID: sessionA, mode: .normal, goal: .words(target: 50), baselineWordCount: 10)
+        _ = words.send(.updateWordProgress(currentWordCount: 60, eligibleNewWordCount: 50))
+        XCTAssertEqual(words.state.phase, .completed)
+
+        var left = FocusReducer()
+        begin(&left, sessionID: sessionA, mode: .normal, goal: .time(minutes: 25))
+        XCTAssertFalse(left.send(.requestEnd).contains(.beginExitCountdown(seconds: 10)))
+        XCTAssertEqual(left.state.phase, .ended)
+        XCTAssertEqual(FocusReducer().state.typedWords, 0)
+    }
+
+    func testTheGoalGivesEverythingBackFirst() {
+        var reducer = locked(.time(minutes: 1))
+        _ = reducer.send(.tick(monotonic: 0, isForegroundAwake: true))
+        let effects = reducer.send(.tick(monotonic: 60, isForegroundAwake: true))
+        guard case .restorePresentation = effects.first else { return XCTFail("\(effects)") }
+        XCTAssertFalse(reducer.state.isLocked)
+    }
+
+    func testTenMoreMinutesBelongToTheSameSitting() {
+        var reducer = locked(.time(minutes: 1))
+        _ = reducer.send(.updateWordProgress(currentWordCount: 30, eligibleNewWordCount: 30))
+        XCTAssertEqual(reducer.state.typedWords, 30)
+        _ = reducer.send(.tick(monotonic: 0, isForegroundAwake: true))
+        _ = reducer.send(.tick(monotonic: 60, isForegroundAwake: true))
+        _ = reducer.send(.completeAfterGoal(.addTenMinutes, newSessionID: FocusSessionID()))
+        XCTAssertEqual(reducer.state.allSeconds, 60)
+        XCTAssertEqual(reducer.state.typedWords, 30)
     }
 
     func testBeginRejectedWhileASessionIsRunning() {

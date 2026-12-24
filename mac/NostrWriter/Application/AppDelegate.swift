@@ -11,9 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let desk = WriterDesk.current
     let nostr = NostrCenter()
     lazy var focus = FocusCenter()
-    lazy var quickPost = QuickPostController(center: nostr, desk: desk)
-    private var outbox: OutboxWindowController?
-    private var remoteDrafts: NSWindowController?
+    lazy var quickPost = SayController(center: nostr, desk: desk)
+    lazy var doors = Doors(desk: desk, focus: focus)
     private var settings: SettingsWindowController?
     private var help: HelpWindowController?
     private var textImporter: TextImportController?
@@ -47,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         #endif
         nostr.resumeAtLaunch()
         quickPost.start()
+        NSApp.servicesProvider = doors
         NSApp.activate(ignoringOtherApps: true)
         comeBack()
         focus.recoverAtLaunch()
@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             await OldStore.bringOver(to: desk)
             // Once there is nothing else to do, so that the first drawer has something to show.
             try? await Task.sleep(for: .seconds(4))
-            if !desk.isQuitting { desk.keeper.begin() }
+            if !desk.isQuitting { desk.keeper.begin(); lendName(); desk.secondCopy.begin() }
         }
     }
 
@@ -145,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// The last versions and edits reach the disk before the app ends. Three
     /// seconds are plenty for that, and a stuck disk must not keep the Mac on.
     static func finish(_ desk: WriterDesk) async {
+        await desk.secondCopy.finish()
         try? await Deadline.run(seconds: 3) {
             await desk.settle()
             await desk.closeKeeper()
@@ -169,14 +170,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         textImporter?.chooseSource()
     }
 
-    func applicationWillResignActive(_ notification: Notification) { stepBack() }
+    func applicationWillResignActive(_ notification: Notification) { stepBack(); desk.secondCopy.stepBack() }
+    func applicationDidBecomeActive(_ notification: Notification) { desk.secondCopy.stepForward() }
 
     @objc private func workspaceWillSleep(_ notification: Notification) {
         stepBack()
         Task { await nostr.suspend() }
     }
 
-    @objc private func workspaceDidWake(_ notification: Notification) { nostr.resumeAtLaunch() }
+    @objc private func workspaceDidWake(_ notification: Notification) { nostr.resumeAtLaunch(); desk.secondCopy.wokeUp() }
+
+    /// A relay may ask whose texts these are. Asked only where the author agreed.
+    private func lendName() {
+        desk.secondCopy.name = { [weak nostr] relay, challenge in
+            guard let nostr, await nostr.isInUse, let services = try? await nostr.services(), let active = await services.vault.active, active.canSign else { return nil }
+            return try? await services.vault.login(to: relay, challenge: challenge, as: active.id)
+        }
+        desk.secondCopy.nameLabel = { [weak nostr] in nostr?.active.flatMap { $0.canSign ? ($0.label.isEmpty ? "your Nostr name" : $0.label) : nil } }
+    }
 
     private func stepBack() {
         for document in NSDocumentController.shared.documents.compactMap({ $0 as? WriterDocument }) { document.stepBack() }
@@ -184,6 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func showSettings(_ sender: Any?) {
+        guard focus.permits(.settingsChange) else { return }
         if settings == nil { settings = SettingsWindowController(nostr: nostr, sound: focus.sound, keeper: desk.keeper) }
         settings?.showWindow(sender)
     }
@@ -221,11 +233,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Focus and sound
 
     @objc func beginOrEndSession(_ sender: Any?) {
-        if focus.isRunning { focus.requestEnd(); return }
+        // While one runs, this asks how far it is and shows the way out.
+        if focus.isRunning { focus.showWayOut(); return }
         let window = NSApp.mainWindow ?? NSApp.orderedWindows.first { $0.windowController is WriterWindowController }
         (window?.windowController as? WriterWindowController)?.setUpFocusSession(sender)
     }
-    @objc func continueFocusSession(_ sender: Any?) { focus.resume() }
+    @objc func endFocusSession(_ sender: Any?) { focus.requestEnd() }
+    @objc func continueFocusSession(_ sender: Any?) { if focus.state.phase == .exiting { focus.cancelEnd() } else { focus.resume() } }
     @objc func toggleSound(_ sender: Any?) {
         guard let name = (sender as? NSMenuItem)?.representedObject as? String, let sound = Soundscape(rawValue: name) else { return }
         focus.sound.toggle(sound)
@@ -236,9 +250,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if focus.rests(item.action) { return false }
         switch item.action {
         case #selector(beginOrEndSession(_:)):
-            item.title = !focus.isRunning ? "Begin a Session…" : focus.isLocked ? "End Session Early…" : "End Session"
-            return focus.state.phase != .exiting
-        case #selector(continueFocusSession(_:)): return focus.state.phase == .interrupted
+            item.title = focus.state.phase.isRunning ? focus.state.remaining : "Begin a Session…"
+        case #selector(endFocusSession(_:)):
+            item.title = focus.isLocked ? "End Session Early" : "End Session"
+            return focus.isRunning && focus.state.phase != .exiting
+        case #selector(continueFocusSession(_:)):
+            item.title = focus.state.phase == .exiting ? "Keep Writing" : "Go On with the Session"
+            return focus.state.phase == .exiting || focus.state.phase == .interrupted
         case #selector(toggleSound(_:)):
             item.state = (item.representedObject as? String) == focus.sound.playing?.rawValue ? .on : .off
         case #selector(toggleMute(_:)):
@@ -250,16 +268,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func showQuickPost(_ sender: Any?) { quickPost.show() }
-
-    @objc func showOutbox(_ sender: Any?) {
-        if outbox == nil { outbox = OutboxWindowController(center: nostr) }
-        outbox?.showWindow(sender)
-    }
-
-    @objc func showRemoteDrafts(_ sender: Any?) {
-        if remoteDrafts == nil { remoteDrafts = RemoteDraftsWindowController(center: nostr) }
-        remoteDrafts?.showWindow(sender)
-    }
 
     /// Shows the shared native Spelling and Grammar panel for the writing view.
     @objc func showSpellingAndGrammar(_ sender: Any?) {
@@ -274,8 +282,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func showWriterHelp(_ sender: Any?) { showHelp(nil) }
 
-    func showHelp(_ topic: HelpTopic?) {
+    func showHelp(_ page: HelpPage?) {
         if help == nil { help = HelpWindowController() }
-        help?.show(topic)
+        help?.show(page)
     }
 }

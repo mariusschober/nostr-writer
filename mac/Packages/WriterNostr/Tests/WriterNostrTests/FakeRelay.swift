@@ -14,6 +14,8 @@ actor FakeRelay {
     var requiresLoginToRead = false
     /// An addressable event replaces the older one, as real relays do.
     var replaces = false
+    /// Says yes and has nothing.
+    var forgets = false
     /// How many connections it allows before it refuses. nil means no limit.
     var connectionLimit: (burst: Int, refill: Int, every: Duration)?
     private var bucket = 0
@@ -67,7 +69,7 @@ actor FakeRelay {
             if requiresLogin, !loggedIn.contains(id) { return socket.deliver("[\"OK\",\"\(event.id.hex)\",false,\"auth-required: log in\"]") }
             let answer = answers.isEmpty ? fallback : answers.removeFirst()
             switch answer {
-            case .accept: keep(event); socket.deliver("[\"OK\",\"\(event.id.hex)\",true,\"\"]")
+            case .accept: if !forgets { keep(event) }; socket.deliver("[\"OK\",\"\(event.id.hex)\",true,\"\"]")
             case .reject(let reason): socket.deliver("[\"OK\",\"\(event.id.hex)\",false,\(CanonicalJSON.string(reason))]")
             case .silence: stored[event.id] = event
             case .drop: stored[event.id] = event; socket.close()

@@ -14,7 +14,7 @@ extension WriterDocument {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.zip]; panel.nameFieldStringValue = "\(exportName).zip"
             panel.message = found.missing == 0 ? "The archive holds your text and its images. Your writing history and keys stay on this Mac."
-                : "\(found.missing == 1 ? "One image" : "\(found.missing) images") can't be read and won't be in the archive. Your writing history and keys stay on this Mac."
+                : "\(found.missing == 1 ? "One image" : "\(found.missing) images") can’t be read and won’t be in the archive. Your writing history and keys stay on this Mac."
             guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
             do {
                 let archive = DocumentArchive(title: exportName, source: source.utf8, images: found.images)
@@ -81,7 +81,7 @@ private struct PrivateExportSheet: View {
                 }
             }
         }
-        .fixedSize(horizontal: false, vertical: true).padding(24).frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true).padding(24).frame(width: 480).keepsKeyFromScreenSharing()
     }
 
     private func save() async {

@@ -15,8 +15,13 @@ final class BesideView: NSView {
     private var pieces: [Piece] = []
     var column: ClosedRange<CGFloat> = 280...960
     var isNarrow = false
+    /// Notes begin below this.
+    var floor: CGFloat = 0
     /// Stands at its place and doesn't move with the text.
     var rail: NSView? { didSet { if oldValue !== rail { oldValue?.removeFromSuperview(); if let rail { addSubview(rail) } }; needsLayout = true } }
+
+    /// From top to bottom, for the keyboard.
+    var inOrder: [NSView] { pieces.filter { !$0.view.isHidden }.sorted { $0.middle < $1.middle }.map(\.view) + (rail.map { [$0] } ?? []) }
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { let found = super.hitTest(point); return found === self ? nil : found }
@@ -35,7 +40,7 @@ final class BesideView: NSView {
             let size = rail.fittingSize
             rail.frame = NSRect(x: isNarrow ? bounds.width - size.width - 16 : column.upperBound + 32, y: isNarrow ? 64 : 128, width: size.width, height: min(size.height, bounds.height - 168))
         }
-        var end = -CGFloat.infinity
+        var end = floor > 0 ? floor : -CGFloat.infinity
         for one in pieces.sorted(by: { $0.middle < $1.middle }) {
             let size = one.view.fittingSize
             if one.isLeft {
@@ -77,8 +82,9 @@ struct LensNote: View {
                 }.padding(.top, 3)
             }
         }
-        .font(.system(size: 13)).frame(width: 224, alignment: .leading)
+        .font(.system(size: 13 * Around.scale)).frame(width: 224, alignment: .leading)
         .contentShape(.rect).onTapGesture { onChoose() }
-        .accessibilityElement(children: .contain)
+        .accessibilityElement(children: .contain).accessibilityLabel("Note").accessibilityAddTraits(isChosen ? .isSelected : [])
+        .accessibilityAction { onChoose() }
     }
 }

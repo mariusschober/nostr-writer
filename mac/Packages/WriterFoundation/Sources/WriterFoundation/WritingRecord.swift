@@ -330,9 +330,9 @@ extension WritingRecord {
     /// What a careful reader should know about the limits of this particular record.
     public var notes: [String] {
         var notes: [String] = []
-        if (composition[.beforeRecording] ?? 0) > 0 { notes.append("Part of the text was already there when recording began. Its origin isn't known.") }
-        if (composition[.unknown] ?? 0) > 0 { notes.append("Some changes reached the document in a way the app couldn't identify.") }
-        if !isContinuous, edits > 0 { notes.append("Older recorded edits don't connect to this version without a gap, so they are left out.") }
+        if (composition[.beforeRecording] ?? 0) > 0 { notes.append("Part of the text was already there when recording began. Its origin isn’t known.") }
+        if (composition[.unknown] ?? 0) > 0 { notes.append("Some changes reached the document in a way the app couldn’t identify.") }
+        if !isContinuous, edits > 0 { notes.append("Older recorded edits don’t connect to this version without a gap, so they are left out.") }
         if interruptions > 0 { notes.append("Recording was interrupted \(interruptions == 1 ? "once" : "\(interruptions) times").") }
         return notes
     }

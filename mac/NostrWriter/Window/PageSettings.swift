@@ -18,7 +18,7 @@ struct PageSettings: View {
             choice("Light", PageLight.Mode.allCases, { $0.name }, \.light)
             choice("Writing line stays in place", [true, false], { $0 ? "On" : "Off" }, \.keepsWritingLine)
             choice("Quotes", [true, false], { $0 ? "By language" : "As typed" }, \.setsQuotes)
-            Button("Folder, versions, keys and relays", action: onMore).buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(Color(nsColor: WriterColor.ink))
+            Button("Folder, versions, keys and relays", action: onMore).buttonStyle(.plain).font(.system(size: 13 * Around.scale)).foregroundStyle(Color(nsColor: WriterColor.ink))
                 .underline(color: Color(nsColor: WriterColor.line)).padding(.top, 4).accessibilityIdentifier("settings-more")
         }
         .frame(width: 224, alignment: .leading)
@@ -27,7 +27,7 @@ struct PageSettings: View {
 
     private func choice<Value: Hashable>(_ label: String, _ values: [Value], _ name: @escaping (Value) -> String, _ path: ReferenceWritableKeyPath<WritePreferences, Value>) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.system(size: 12.5)).foregroundStyle(.quiet).frame(height: 18)
+            Text(label).font(.system(size: 12.5 * Around.scale)).foregroundStyle(.quiet).frame(height: 18)
             FlowRow(spacing: 13, lines: 2) {
                 ForEach(values, id: \.self) { value in
                     ChosenWord(title: name(value), isChosen: preferences[keyPath: path] == value) { preferences[keyPath: path] = value }
@@ -40,7 +40,7 @@ struct PageSettings: View {
     private func slider(_ label: String, _ value: String, _ place: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack { Text(label).foregroundStyle(.quiet); Spacer(); Text(value).fontWeight(.semibold).foregroundStyle(Color(nsColor: WriterColor.ink)).monospacedDigit() }
-                .font(.system(size: 12.5)).frame(height: 18).accessibilityHidden(true)
+                .font(.system(size: 12.5 * Around.scale)).frame(height: 18).accessibilityHidden(true)
             PaperSlider(value: place, range: range).accessibilityElement().accessibilityLabel(label).accessibilityValue(value)
                 .accessibilityAdjustableAction { direction in
                     place.wrappedValue = min(range.upperBound, max(range.lowerBound, place.wrappedValue + (direction == .increment ? 1 : -1)))
@@ -57,7 +57,7 @@ struct ChosenWord: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: size, weight: isChosen ? .semibold : .regular))
+            Text(title).font(.system(size: size * Around.scale, weight: isChosen ? .semibold : .regular))
                 .foregroundStyle(Color(nsColor: isChosen ? WriterColor.ink : WriterColor.quiet)).frame(height: 24)
                 .overlay(alignment: .bottom) { Rectangle().fill(isChosen ? Color(nsColor: WriterColor.caret) : .clear).frame(height: 1.5).offset(y: 1.5) }
                 .contentShape(.rect)

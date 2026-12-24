@@ -62,6 +62,43 @@ final class VersionStoreTests: XCTestCase {
         }
     }
 
+    func testWhatMacsShareStandsApartAndGoesAfterNinetyDays() async throws {
+        let workspace = try TempWorkspace(); defer { workspace.remove() }
+        let shelf = PretendShelf(), number = UUID(), day = 86_400.0
+        var store = try VersionStore.open(in: workspace.root, shelf: shelf).store
+        try await store.keep(Data("My own.".utf8), of: number, reason: .rest, at: 0)
+        for round in 0..<120 { try await store.keepShared(Data("Sentence \(round / 2). And the rest of it.".utf8), about: Data("SECRETCLOCK \(round)".utf8), of: number, at: Double(round) * day) }
+        await store.close(); store = try VersionStore.open(in: workspace.root, shelf: shelf).store
+        let own = try await store.versions(of: number)
+        XCTAssertEqual(own.count, 1)
+        var all = try await store.shared(of: number)
+        XCTAssertEqual(all.map(\.about), (0..<120).reversed().map { Data("SECRETCLOCK \($0)".utf8) })
+        for (place, round) in (0..<120).reversed().enumerated() where round % 7 == 0 { let text = try await store.sharedText(all[place].id, of: number); XCTAssertEqual(text, Data("Sentence \(round / 2). And the rest of it.".utf8)) }
+        try await store.thin(now: 120 * day)
+        all = try await store.shared(of: number)
+        XCTAssertEqual(all.count, 89)
+        let oldest = try await store.sharedText(all[88].id, of: number)
+        XCTAssertEqual(oldest, Data("Sentence 15. And the rest of it.".utf8))
+        await store.close()
+        let disk = try Data(contentsOf: workspace.root.appending(path: "Versions/versions.sqlite"))
+        XCTAssertNil(disk.range(of: Data("SECRETCLOCK".utf8))); XCTAssertNil(disk.range(of: Data("Sentence".utf8)))
+    }
+
+    func testNoOtherKeyIsMadeWhileTheSheetCanOpenTheOldOne() async throws {
+        let workspace = try TempWorkspace(); defer { workspace.remove() }
+        let shelf = PretendShelf(), number = UUID()
+        let store = try VersionStore.open(in: workspace.root, shelf: shelf).store
+        try await store.keep(Data("One.".utf8), of: number, reason: .rest); await store.close()
+        let key = try shelf.read()
+        try Data("sealed".utf8).write(to: workspace.root.appending(path: "Versions/\(VersionStore.sealedKey)"))
+        shelf.set(nil)
+        XCTAssertThrowsError(try VersionStore.open(in: workspace.root, shelf: shelf)) { XCTAssertEqual($0 as? RecoveryKeyError, .missing) }
+        XCTAssertNil(try shelf.read())
+        shelf.set(key)
+        let text = try await VersionStore.open(in: workspace.root, shelf: shelf).store.lastText(of: number)
+        XCTAssertEqual(text, Data("One.".utf8))
+    }
+
     func testTheSameTextIsKeptOnceUnlessItWentOut() async throws {
         let workspace = try TempWorkspace(); defer { workspace.remove() }
         let store = try VersionStore.open(in: workspace.root, shelf: PretendShelf()).store, number = UUID(), text = Data("One.".utf8)

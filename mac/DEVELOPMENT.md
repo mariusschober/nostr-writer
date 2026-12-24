@@ -41,34 +41,14 @@ the ordinary app under `mac/DerivedData`. Inspect and launch the ordinary produc
 manual acceptance. Test instrumentation is not a distribution artifact. Tests use
 synthetic text and development/test identifiers, not user documents or real keys.
 
-## Owner-signed development build
+## Signing
 
-Use an existing Apple Development identity and an owner-selected Apple Developer team.
-Configure these in Xcode's account/signing settings before running the helper. Keep
-private keys, certificate passwords, recovery keys and account passwords out of prompts
-and Git. The owner reviews license agreements and controls provisioning/account changes.
-
-Run `mac/scripts/build_signed_development.sh` with `WRITER_DEVELOPMENT_TEAM` set to the
-owner-selected team identifier. The helper refuses a missing/malformed team or a missing
-existing Apple Development identity. Xcode selects an existing matching identity; the
-resulting signature must report the supplied team. Finish unavailable provisioning in
-Xcode before retrying; owner-specific settings are not committed.
-
-The helper builds Debug into `mac/.build/SignedDevelopment`. Its development identifier
-and private-store services remain separate from release. It requests one Keychain group
-matching the application identifier through Xcode's resolved `AppIdentifierPrefix`;
-that prefix is not assumed to equal the current team identifier. See
-[Apple's Keychain configuration guidance](https://developer.apple.com/documentation/xcode/configuring-keychain-sharing)
-and [the access-group attribute](https://developer.apple.com/documentation/security/ksecattraccessgroup).
-The ordinary ad-hoc build uses its own entitlement file and does not claim encrypted
-recovery Keychain access; ordinary editing and saving remain available if recovery cannot open.
-
-The helper inspects the actual signature/team, resolved application identity, single
-matching Keychain group, sandbox, hardened runtime, allowed entitlements, both CPU
-architectures and minimum macOS version. This does not establish live Keychain/provider
-behavior, HWP authority, Developer ID distribution or notarization. Use the
-[Stage 02](../product/mac/evidence/STAGE-02.md) and
-[Stage 03](../product/mac/evidence/STAGE-03.md) reports for recorded observations.
+The app needs no provisioning profile, no registered application identifier and no
+Keychain group. Any certificate will do, also none ("sign to run locally"); the keys lie
+in the login Keychain and belong to the certificate that signed the app. To try the
+optimized app as people get it, except for Apple's check, run
+`WRITER_DEVELOPMENT_TEAM=<team> mac/scripts/release.sh --rehearse`. It signs with an
+existing Apple Development certificate, inspects the result and sends nothing anywhere.
 
 ## CI and release
 
@@ -88,7 +68,10 @@ to the owner-controlled Stage 08 process.
 owner's Mac. It needs a Developer ID Application certificate in the Keychain, a
 notarytool profile made with `xcrun notarytool store-credentials`, and two variables:
 `WRITER_DEVELOPMENT_TEAM` (the team identifier) and `WRITER_NOTARY_PROFILE` (the
-profile's name).
+profile's name). The build number is the number of commits.
+
+`scripts/words.py` reads every sentence the app can say and fails on straight quotes,
+exclamation marks and words of machines. `--list` prints them all for reading.
 
 The manual distribution workflow runs the same script and stops with an explanation when
 the two variables are missing. It names the `macos-release` environment; the owner must configure required reviewers and

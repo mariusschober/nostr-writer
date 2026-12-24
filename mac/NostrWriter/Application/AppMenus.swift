@@ -4,7 +4,7 @@ import WriterFoundation
 @MainActor
 enum AppMenus {
     static func make() -> NSMenu {
-        let bar = NSMenu()
+        let bar = WriterMenu()
         func menu(_ title: String) -> NSMenu {
             let item = NSMenuItem(); item.title = title
             let submenu = NSMenu(title: title); item.submenu = submenu; bar.addItem(item)
@@ -57,6 +57,8 @@ enum AppMenus {
         item(file, "Earlier Versions…", #selector(WriterWindowController.showChanges(_:)))
         item(file, "Go Back to the Version Before Today", #selector(WriterDocument.goBackToYesterday(_:)))
         file.addItem(.separator())
+        item(file, "Copies", #selector(WriterWindowController.showCopies(_:)))
+        item(file, "I Have a Recovery Sheet…", #selector(WriterWindowController.useRecoverySheet(_:)))
         let incoming = submenu(file, "Import")
         item(incoming, "Text Copy…", #selector(AppDelegate.importTextCopy(_:)))
         item(incoming, "Document Archive…", #selector(AppDelegate.openArchive(_:)))
@@ -69,6 +71,7 @@ enum AppMenus {
         item(export, "Document Archive…", #selector(WriterDocument.exportArchive(_:)))
         item(export, "Writing Record…", #selector(WriterDocument.exportWritingRecord(_:)))
         item(export, "Private Writing History…", #selector(WriterDocument.exportPrivateHistory(_:)))
+        item(file, "Show the Pages", #selector(WriterWindowController.showPages(_:)), "p", [.command, .option])
         item(file, "Print…", #selector(WriterWindowController.printPages(_:)), "p")
         let edit = menu("Edit")
         item(edit, "Undo", Selector(("undo:")), "z")
@@ -166,7 +169,8 @@ enum AppMenus {
         item(view, "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
         let session = menu("Session")
         item(session, "Begin a Session…", #selector(AppDelegate.beginOrEndSession(_:)), "f", [.command, .shift])
-        item(session, "Continue Session", #selector(AppDelegate.continueFocusSession(_:)))
+        item(session, "End Session", #selector(AppDelegate.endFocusSession(_:)))
+        item(session, "Go On with the Session", #selector(AppDelegate.continueFocusSession(_:)))
         session.addItem(.separator())
         for sound in Soundscape.allCases {
             item(session, sound.name, #selector(AppDelegate.toggleSound(_:)))
@@ -174,13 +178,14 @@ enum AppMenus {
         }
         item(session, "Mute", #selector(AppDelegate.toggleMute(_:)), "m", [.command, .control])
         let publish = menu("Publish")
-        item(publish, "Publish…", #selector(WriterWindowController.reviewAndPublish(_:)))
+        item(publish, "Publish…", #selector(WriterWindowController.showPublish(_:)), "p", [.command, .shift])
         item(publish, "Say One Sentence…", #selector(AppDelegate.showQuickPost(_:)), "n", [.command, .shift])
-        item(publish, "Outbox", #selector(AppDelegate.showOutbox(_:)))
+        item(publish, "What Is Still on Its Way", #selector(WriterWindowController.showOnItsWay(_:)))
         publish.addItem(.separator())
-        item(publish, "Keep Encrypted Draft on Relays", #selector(WriterDocument.toggleEncryptedDraft(_:)))
-        item(publish, "Open Draft from Relays…", #selector(AppDelegate.showRemoteDrafts(_:)))
-        item(publish, "Remove Encrypted Draft from Relays…", #selector(WriterDocument.removeEncryptedDraft(_:)))
+        item(publish, "Also as a Draft in Other Nostr Apps", #selector(WriterDocument.toggleEncryptedDraft(_:)))
+        publish.addItem(.separator())
+        item(publish, "Copy Link", #selector(WriterWindowController.copyArticleLink(_:)))
+        item(publish, "Take It Down…", #selector(WriterWindowController.takeArticleDown(_:)))
         let window = menu("Window"); NSApp.windowsMenu = window
         item(window, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
         item(window, "Zoom", #selector(NSWindow.performZoom(_:)))
@@ -189,6 +194,23 @@ enum AppMenus {
         item(help, "Nostr Writer Help", #selector(AppDelegate.showWriterHelp(_:)))
         item(help, "Check for Updates…", #selector(AppDelegate.checkForUpdates(_:)))
         return bar
+    }
+}
+
+/// A key whose command rests during a session says so, instead of only a beep.
+private final class WriterMenu: NSMenu {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let focus = (NSApp.delegate as? AppDelegate)?.focus, focus.isLocked, let action = Self.action(for: event, in: self), focus.saysWhy(action) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private static func action(for event: NSEvent, in menu: NSMenu) -> Selector? {
+        let wanted = event.modifierFlags.intersection([.command, .option, .control, .shift]), key = event.charactersIgnoringModifiers?.lowercased()
+        for item in menu.items {
+            if let submenu = item.submenu { if let found = action(for: event, in: submenu) { return found } }
+            else if !item.keyEquivalent.isEmpty, item.keyEquivalent.lowercased() == key, item.keyEquivalentModifierMask == wanted { return item.action }
+        }
+        return nil
     }
 }
 

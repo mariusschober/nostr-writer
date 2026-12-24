@@ -21,51 +21,133 @@ public enum PDFExport {
         let pages = try Paginator(height: composer.metrics.textHeight, pieces: pieces, notes: notes, continued: composer.continuedLabel()).pages()
         let data = try Painter(job: job, metrics: composer.metrics).paint(pages)
         var warnings = job.document.warnings + composer.warnings
-        if composer.metrics.isEditorial, CTFontCopyFamilyName(composer.metrics.bodyFont(11)) as String != "Georgia" {
-            warnings.append("The Georgia font isn't installed, so another font is used.")
-        }
+        if let missing = composer.metrics.faces.missing { warnings.append("The typeface \(missing) couldn’t be opened, so another one is used.") }
         return Result(data: data, pageCount: pages.count, warnings: warnings)
     }
 }
 
 // MARK: - Measures
 
+/// The faces of the printed page, each built once. A page needs them thousands of times.
+private final class Faces {
+    enum Kind: Hashable { case text(Double), code }
+    private struct Key: Hashable { let kind: Kind, size: Double, isBold: Bool, isItalic: Bool }
+    private let isEditorial: Bool
+    private var made: [Key: CTFont] = [:]
+    /// The name of a face whose file isn't there.
+    private(set) var missing: String?
+
+    init(isEditorial: Bool) { self.isEditorial = isEditorial; _ = font(.text(400), 11.5) }
+
+    func font(_ kind: Kind, _ size: Double, isBold: Bool = false, isItalic: Bool = false) -> CTFont {
+        let key = Key(kind: kind, size: size, isBold: isBold, isItalic: isItalic)
+        if let known = made[key] { return known }
+        let font = make(key)
+        made[key] = font
+        return font
+    }
+
+    private func make(_ key: Key) -> CTFont {
+        let size = key.size
+        guard isEditorial else {
+            let cut = key.isBold ? (key.isItalic ? "BoldItalic" : "Bold") : key.isItalic ? "Italic" : "Regular"
+            return Self.named("CourierPrime-\(cut)", size) ?? replaced("Courier Prime", by: "Courier New", key)
+        }
+        switch key.kind {
+        case .text(let weight):
+            return Self.variable(key.isItalic ? "Newsreader16pt-Italic" : "Newsreader16pt-Regular", size,
+                                 ["wght": key.isBold ? max(weight, 650) : weight, "opsz": min(72, max(6, size))]) ?? replaced("Newsreader", by: "Georgia", key)
+        case .code:
+            return Self.variable("Recursive-SansLinearLight", size, ["MONO": 1, "CASL": 0, "wght": key.isBold ? 680 : 400, "slnt": key.isItalic ? -15 : 0, "CRSV": key.isItalic ? 1 : 0.5])
+                ?? replaced("Recursive", by: "Menlo", key)
+        }
+    }
+
+    private func replaced(_ name: String, by other: String, _ key: Key) -> CTFont {
+        if missing == nil { missing = name }
+        var traits: CTFontSymbolicTraits = key.isItalic ? [.traitItalic] : []
+        if key.isBold { traits.insert(.traitBold) }
+        if case .text(let weight) = key.kind, weight >= 600 { traits.insert(.traitBold) }
+        let font = CTFontCreateWithName(other as CFString, key.size, nil)
+        return traits.isEmpty ? font : CTFontCreateCopyWithSymbolicTraits(font, 0, nil, traits, traits) ?? font
+    }
+
+    /// Nothing if the system would hand out another face in its place.
+    private static func named(_ name: String, _ size: Double) -> CTFont? {
+        let font = CTFontCreateWithName(name as CFString, size, nil)
+        return CTFontCopyPostScriptName(font) as String == name ? font : nil
+    }
+
+    private static func variable(_ name: String, _ size: Double, _ axes: [String: Double]) -> CTFont? {
+        guard named(name, size) != nil else { return nil }
+        let variation = Dictionary(uniqueKeysWithValues: axes.map { axis, value in (NSNumber(value: axis.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }), NSNumber(value: value)) })
+        let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontNameAttribute: name, kCTFontVariationAttribute: variation] as CFDictionary)
+        return CTFontCreateWithFontDescriptor(descriptor, size, nil)
+    }
+}
+
+/// Editorial is a page to read: a column of 65 letters in the readers' face. A manuscript
+/// is a page to work on: typewriter letters and room between the lines for a pencil.
 private struct Metrics {
     let isEditorial: Bool
+    let faces: Faces
     let page: CGSize
-    let margin: Double
-    let bodySize = 11.0
+    /// Beside the text, and above and below it.
+    let side: Double, edge: Double
+    let bodySize: Double
     let lineHeight: Double
     let paragraphSpace: Double
-    let ink = CGColor(red: 0.11, green: 0.11, blue: 0.10, alpha: 1)
-    let soft = CGColor(red: 0.43, green: 0.42, blue: 0.39, alpha: 1)
-    let line = CGColor(red: 0.79, green: 0.77, blue: 0.72, alpha: 1)
-    let codeBackground = CGColor(red: 0.953, green: 0.945, blue: 0.925, alpha: 1)
-    var link: CGColor { isEditorial ? CGColor(red: 0.18, green: 0.44, blue: 0.38, alpha: 1) : ink }
+    /// How far the first line of a paragraph stands in.
+    let firstLine: Double
+    let ink = CGColor(red: 0x1E / 255, green: 0x1A / 255, blue: 0x29 / 255, alpha: 1)
+    let soft = CGColor(red: 0x5F / 255, green: 0x59 / 255, blue: 0x6B / 255, alpha: 1)
+    let line = CGColor(red: 0xD3 / 255, green: 0xCD / 255, blue: 0xDD / 255, alpha: 1)
+    let codeBackground = CGColor(red: 0xF6 / 255, green: 0xF4 / 255, blue: 0xF9 / 255, alpha: 1)
 
     init(_ options: ExportJob.Options) {
         isEditorial = options.template == .editorial
+        faces = Faces(isEditorial: isEditorial)
         page = options.paper.size
-        margin = isEditorial ? 62.36 : 70.87
-        lineHeight = isEditorial ? 15.5 : 18
-        paragraphSpace = isEditorial ? 5 : 6
+        side = isEditorial ? (options.paper.size.width - 360) / 2 : 72
+        edge = isEditorial ? 92 : 72
+        bodySize = isEditorial ? 11.5 : 12
+        lineHeight = isEditorial ? 17 : 24
+        paragraphSpace = isEditorial ? 8.5 : 0
+        firstLine = isEditorial ? 0 : 36
     }
 
-    var textWidth: Double { page.width - 2 * margin }
-    var textHeight: Double { page.height - 2 * margin }
+    var textWidth: Double { page.width - 2 * side }
+    var textHeight: Double { page.height - 2 * edge }
     let step = 20.0
 
-    func bodyFont(_ size: Double) -> CTFont { isEditorial ? named("Georgia", size) : mono(size) }
-    func mono(_ size: Double) -> CTFont { named("Menlo", size) }
-    func headingFont(_ size: Double) -> CTFont {
-        isEditorial ? CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil) ?? named("Helvetica-Bold", size) : styled(mono(size), [.traitBold])
+    var body: Look { Look(face: .text(400), color: ink, lineHeight: lineHeight, size: bodySize) }
+    var title: Look { isEditorial ? Look(face: .text(480), color: ink, lineHeight: 33, size: 30) : Look(isBold: true, color: ink, lineHeight: 24, size: 12) }
+    var author: Look { isEditorial ? Look(isItalic: true, color: soft, lineHeight: 17, size: 12) : body }
+    var note: Look { isEditorial ? Look(color: ink, lineHeight: 13.5, size: 9.5) : Look(color: ink, lineHeight: 14, size: 10) }
+    var caption: Look { Look(isItalic: true, color: soft, lineHeight: 14, size: 10) }
+    var code: Look { isEditorial ? Look(face: .code, color: ink, lineHeight: 15, size: 9.5) : Look(face: .code, color: ink, lineHeight: 14, size: 10) }
+    func cell(isHeader: Bool) -> Look { Look(face: .text(isHeader ? 600 : 400), isBold: isHeader && !isEditorial, color: ink, lineHeight: 14, size: 10) }
+
+    /// The first heading of a text is its title. Below the second level the size stays, so that a page never shouts.
+    func heading(_ level: Int) -> (look: Look, before: Double, after: Double) {
+        guard isEditorial else { return (Look(isBold: true, isItalic: level == 6, color: ink, lineHeight: 24, size: 12), 24, 0) }
+        switch level {
+        case ...1: return (title, 34, 16)
+        case 2: return (Look(face: .text(600), color: ink, lineHeight: 22, size: 17), 18, 0)
+        default: return (Look(face: .text(600), isItalic: level == 6, color: ink, lineHeight: 18, size: 13), 14, 0)
+        }
     }
-    func smallFont(_ size: Double) -> CTFont { isEditorial ? CTFontCreateUIFontForLanguage(.system, size, nil) ?? named("Helvetica", size) : mono(size) }
-    private func named(_ name: String, _ size: Double) -> CTFont { CTFontCreateWithName(name as CFString, size, nil) }
-    func styled(_ font: CTFont, _ traits: CTFontSymbolicTraits) -> CTFont {
-        traits.isEmpty ? font : CTFontCreateCopyWithSymbolicTraits(font, 0, nil, traits, traits) ?? font
-    }
-    func headingSize(_ level: Int) -> Double { (isEditorial ? [24, 18, 14, 12, 12, 12] : [16, 14, 12, 11, 11, 11])[min(max(level, 1), 6) - 1] }
+
+    func font(_ look: Look) -> CTFont { faces.font(look.face, look.size, isBold: look.isBold, isItalic: look.isItalic) }
+}
+
+/// How a piece of text is set.
+private struct Look {
+    var face = Faces.Kind.text(400)
+    var isBold = false, isItalic = false
+    var color: CGColor
+    var lineHeight: Double, size: Double
+    var alignment = ExportDocument.Alignment.natural
 }
 
 /// The smallest unit that never breaks across pages: a line, an image, a line of a table row.
@@ -102,6 +184,7 @@ private extension NSAttributedString.Key {
     static let writerPicture = NSAttributedString.Key("writer.picture")
     static let ctFont = NSAttributedString.Key(kCTFontAttributeName as String)
     static let ctColor = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
+    static let ctKern = NSAttributedString.Key(kCTKernAttributeName as String)
     static let ctBaseline = NSAttributedString.Key(kCTBaselineOffsetAttributeName as String)
     static let ctParagraph = NSAttributedString.Key(kCTParagraphStyleAttributeName as String)
     static let ctDelegate = NSAttributedString.Key(kCTRunDelegateAttributeName as String)
@@ -124,24 +207,21 @@ private struct Composer {
         var label: Label?
     }
     private struct Label { let text: String }
-    private struct Look { var font: CTFont, color: CGColor, lineHeight: Double, size: Double, alignment = ExportDocument.Alignment.natural }
 
     init(job: ExportJob) { self.job = job; metrics = Metrics(job.options) }
 
-    private var body: Look { Look(font: metrics.bodyFont(metrics.bodySize), color: metrics.ink, lineHeight: metrics.lineHeight, size: metrics.bodySize) }
+    private var body: Look { metrics.body }
 
     mutating func pieces(_ blocks: [ExportDocument.Block]) throws -> [Piece] {
         var result: [Piece] = []
         if job.options.showsTitle, !job.options.title.isEmpty {
-            let size = metrics.isEditorial ? 30.0 : 18
             blockNumber += 1
-            let title = Look(font: metrics.headingFont(size), color: metrics.ink, lineHeight: size * 1.2, size: size)
-            result += text([.init(content: .text(job.options.title))], look: title, place: Place(), role: .heading(1), before: 0, keepsNext: true)
+            result += text([.init(content: .text(job.options.title))], look: metrics.title, place: Place(), role: .heading(1), before: 0, keepsNext: true)
             if !job.options.author.isEmpty {
                 blockNumber += 1
-                result += text([.init(content: .text(job.options.author))], look: Look(font: metrics.smallFont(12), color: metrics.soft, lineHeight: 18, size: 12), place: Place(), role: .paragraph, before: 6, keepsNext: true)
+                result += text([.init(content: .text(job.options.author))], look: metrics.author, place: Place(), role: .paragraph, before: metrics.isEditorial ? 7 : 0, keepsNext: true)
             }
-            result.append(space(24))
+            result.append(space(metrics.isEditorial ? 30 : 24))
         }
         for block in blocks { result += try self.block(block, place: Place()) }
         return result
@@ -149,7 +229,7 @@ private struct Composer {
 
     /// Every footnote as its own small column of lines.
     mutating func notes() throws -> [[Piece]] {
-        let look = Look(font: metrics.isEditorial ? metrics.bodyFont(9) : metrics.mono(9), color: metrics.ink, lineHeight: 12, size: 9)
+        let look = metrics.note
         return try job.document.footnotes.enumerated().map { index, blocks in
             var result: [Piece] = []
             for (position, block) in blocks.enumerated() {
@@ -174,7 +254,7 @@ private struct Composer {
     /// Stands above the rest of a footnote that began on an earlier page.
     mutating func continuedLabel() -> Piece {
         blockNumber += 1
-        return text([.init(content: .text("Footnote continued"), style: .emphasis)], look: Look(font: metrics.smallFont(8), color: metrics.soft, lineHeight: 11, size: 8),
+        return text([.init(content: .text("Footnote continued"), style: .emphasis)], look: Look(color: metrics.soft, lineHeight: 12, size: 8.5),
                     place: Place(indent: 16), role: .note, before: 2)[0]
     }
 
@@ -185,18 +265,14 @@ private struct Composer {
         blockNumber += 1
         switch block {
         case .heading(let level, let runs):
-            let size = metrics.headingSize(level)
-            var font = metrics.headingFont(size)
-            if level == 6 { font = metrics.styled(metrics.isEditorial ? metrics.smallFont(size) : metrics.mono(size), [.traitItalic]) }
-            let look = Look(font: font, color: metrics.ink, lineHeight: (size * 1.25).rounded(), size: size)
-            var result = text(runs, look: look, place: place, role: .heading(level), before: [26, 22, 17, 14, 13, 13][min(level, 6) - 1], keepsNext: true)
+            let heading = metrics.heading(level)
+            var result = text(runs, look: heading.look, place: place, role: .heading(level), before: heading.before, keepsNext: true)
             result[0].outline = ExportDocument.plainText(runs)
-            result.append(attached(3))
+            if heading.after > 0 { result.append(attached(heading.after)) }
             return result
         case .paragraph(let runs):
-            var look = body
-            if place.isQuote { look.color = CGColor(red: 0.29, green: 0.28, blue: 0.26, alpha: 1) }
-            return text(runs, look: look, place: place, role: place.isQuote ? .quote : place.indent > 0 ? .listItem : .paragraph, before: metrics.paragraphSpace)
+            let isPlain = place.indent == 0
+            return text(runs, look: body, place: place, role: place.isQuote ? .quote : isPlain ? .paragraph : .listItem, before: metrics.paragraphSpace, firstLine: isPlain ? metrics.firstLine : 0)
         case .quote(let blocks):
             var inner = place
             inner.bars.append(place.indent + 3); inner.indent += metrics.step; inner.label = nil
@@ -226,7 +302,7 @@ private struct Composer {
     private mutating func list(start: Int?, items: [ExportDocument.ListItem], place: Place) throws -> [Piece] {
         var result: [Piece] = []
         let widest = start.map { "\($0 + items.count - 1)." } ?? "•"
-        let indent = max(metrics.step, Double(widest.count) * 6.5 + 7)
+        let indent = max(metrics.step, Double(widest.count) * (metrics.isEditorial ? 6.5 : 7.2) + 7)
         for (index, item) in items.enumerated() {
             let mark = item.isChecked.map { $0 ? "☑" : "☐" } ?? start.map { "\($0 + index)." } ?? (place.indent.truncatingRemainder(dividingBy: 40) < 20 ? "•" : "–")
             var here = place
@@ -244,7 +320,7 @@ private struct Composer {
     }
 
     private mutating func code(_ code: String, place: Place) -> [Piece] {
-        let look = Look(font: metrics.mono(9), color: metrics.ink, lineHeight: 12, size: 9)
+        let look = metrics.code
         let x = place.indent, width = metrics.textWidth - x, background = metrics.codeBackground, bars = place.bars
         func panel(_ height: Double) -> (CGContext, CGPoint) -> Void {
             { context, point in
@@ -289,7 +365,7 @@ private struct Composer {
         }]
         if !image.caption.isEmpty {
             blockNumber += 1
-            result += text([.init(content: .text(image.caption))], look: Look(font: metrics.smallFont(9), color: metrics.soft, lineHeight: 12, size: 9), place: Place(indent: place.indent), role: .caption, before: 5)
+            result += text([.init(content: .text(image.caption))], look: metrics.caption, place: Place(indent: place.indent), role: .caption, before: 5)
         }
         result.append(space(6))
         return result
@@ -332,8 +408,8 @@ private struct Composer {
             var cells: [[Piece]] = []
             var left = place.indent
             for column in 0..<columns {
-                let look = Look(font: index == 0 ? metrics.headingFont(9.5) : metrics.bodyFont(9.5), color: metrics.ink, lineHeight: 13, size: 9.5,
-                                alignment: table.alignments.indices.contains(column) ? table.alignments[column] : .natural)
+                var look = metrics.cell(isHeader: index == 0)
+                look.alignment = table.alignments.indices.contains(column) ? table.alignments[column] : .natural
                 cells.append(text(row.indices.contains(column) ? row[column] : [], look: look, place: Place(indent: left + padding), role: index == 0 ? .tableHeader : .tableRow,
                                   before: 0, trailing: metrics.textWidth - left - widths[column] + padding))
                 left += widths[column]
@@ -344,7 +420,7 @@ private struct Composer {
             for line in 0..<count {
                 let parts = cells.compactMap { $0.indices.contains(line) ? $0[line] : nil }
                 let isFirst = line == 0, isLast = line == count - 1
-                let content = parts.map(\.height).max() ?? 13
+                let content = parts.map(\.height).max() ?? 14
                 let height = content + (isFirst ? 4 : 0) + (isLast ? 4 : 0)
                 let isEnd = isLast && index == rows.count - 1, top = isFirst
                 lines.append(Piece(height: height, keepsNext: !isLast && (count <= 8 || line == 0 || line == count - 2), notes: parts.flatMap(\.notes),
@@ -373,17 +449,20 @@ private struct Composer {
     // MARK: Text
 
     private mutating func text(_ runs: [ExportDocument.Run], look: Look, place: Place, role: Piece.Role, before: Double, keepsNext: Bool = false,
-                               isCode: Bool = false, inNote: Bool = false, trailing: Double = 0) -> [Piece] {
+                               isCode: Bool = false, inNote: Bool = false, trailing: Double = 0, firstLine: Double = 0) -> [Piece] {
         let isRightToLeft = !isCode && Direction.isRightToLeft(ExportDocument.plainText(runs))
         let width = max(metrics.textWidth - place.indent - trailing, 24)
         let string = attributed(runs, look: look, isRightToLeft: isRightToLeft, width: width, inNote: inNote)
         let left = isRightToLeft && trailing == 0 ? 0 : place.indent
-        let ascent = Double(CTFontGetAscent(look.font)), descent = Double(CTFontGetDescent(look.font))
+        let font = metrics.font(look)
+        let ascent = Double(CTFontGetAscent(font)), descent = Double(CTFontGetDescent(font))
         var result: [Piece] = []
         let typesetter = CTTypesetterCreateWithAttributedString(string)
         var start = 0
         let length = string.length, characters = string.string as NSString
         repeat {
+            // The first line stands in on the side where reading begins.
+            let inset = start == 0 && width > 3 * firstLine ? firstLine : 0, width = width - inset
             var count = length == 0 ? 0 : CTTypesetterSuggestLineBreak(typesetter, start, width)
             if length > 0, count <= 0 { count = characters.rangeOfComposedCharacterSequence(at: start).length }
             let line = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count))
@@ -402,10 +481,10 @@ private struct Composer {
             }
             // A trailing space or line end must not shift aligned text.
             let shown = CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line)
-            let x = left + max(0, (width - shown) * flush)
-            let linkColor = metrics.link
+            let x = left + (isRightToLeft ? 0 : inset) + max(0, (width - shown) * flush)
+            let ink = metrics.ink
             result.append(Piece(height: height, notes: notes, role: role, block: blockNumber) { context, point in
-                Self.draw(line, in: context, at: CGPoint(x: point.x + x, y: point.y - baseline), size: look.size, linkColor: linkColor)
+                Self.draw(line, in: context, at: CGPoint(x: point.x + x, y: point.y - baseline), size: look.size, ink: ink)
             })
             start += count
         } while start < length
@@ -426,24 +505,28 @@ private struct Composer {
             return CTParagraphStyleCreate(&setting, 1)
         }
         for run in runs {
-            var traits: CTFontSymbolicTraits = []
-            if run.style.contains(.strong) { traits.insert(.traitBold) }
-            if run.style.contains(.emphasis) { traits.insert(.traitItalic) }
-            let base = run.style.contains(.code) ? metrics.mono(look.size * (metrics.isEditorial ? 0.86 : 1)) : look.font
-            var attributes: [NSAttributedString.Key: Any] = [.ctFont: metrics.styled(base, traits), .ctColor: look.color, .ctParagraph: paragraph]
+            var here = look
+            here.isBold = look.isBold || run.style.contains(.strong)
+            // Slanted words stand upright in a slanted line.
+            here.isItalic = look.isItalic != run.style.contains(.emphasis)
+            if run.style.contains(.code), look.face != .code { here.face = .code; here.size = look.size * (metrics.isEditorial ? 0.86 : 1) }
+            var attributes: [NSAttributedString.Key: Any] = [.ctFont: metrics.font(here), .ctColor: look.color, .ctParagraph: paragraph]
+            // Large letters stand a little closer.
+            if look.size >= 24 { attributes[.ctKern] = look.size * -0.012 }
             if run.style.contains(.strikethrough) { attributes[.writerStrike] = true }
-            if let link = run.link { attributes[.writerLink] = link; attributes[.ctColor] = metrics.link }
+            if let link = run.link { attributes[.writerLink] = link }
             switch run.content {
             case .text(let text): result.append(NSAttributedString(string: text, attributes: attributes))
             case .lineBreak: result.append(NSAttributedString(string: "\n", attributes: attributes))
             case .footnote(let number):
-                attributes[.ctFont] = metrics.styled(metrics.isEditorial ? metrics.bodyFont(look.size * 0.68) : metrics.mono(look.size * 0.68), [])
+                attributes[.ctFont] = metrics.font(Look(color: look.color, lineHeight: 0, size: look.size * 0.68))
                 attributes[.ctBaseline] = look.size * 0.36
                 if number <= job.document.footnotes.count { attributes[.writerNote] = number }
                 result.append(NSAttributedString(string: String(number), attributes: attributes))
             case .image(let image):
                 guard let picture = picture(image, width: width, height: 200) else {
-                    attributes[.ctFont] = metrics.styled(base, [.traitItalic])
+                    here.isItalic = true
+                    attributes[.ctFont] = metrics.font(here)
                     result.append(NSAttributedString(string: image.placeholder, attributes: attributes)); continue
                 }
                 attributes[.writerPicture] = picture
@@ -462,7 +545,7 @@ private struct Composer {
         return CTRunDelegateCreate(&callbacks, Unmanaged.passRetained(picture).toOpaque())
     }
 
-    private static func draw(_ line: CTLine, in context: CGContext, at origin: CGPoint, size: Double, linkColor: CGColor) {
+    private static func draw(_ line: CTLine, in context: CGContext, at origin: CGPoint, size: Double, ink: CGColor) {
         context.textMatrix = .identity
         context.textPosition = origin
         CTLineDraw(line, context)
@@ -480,11 +563,11 @@ private struct Composer {
             }
             if let link = attributes[.writerLink] as? URL {
                 context.setURL(link as CFURL, for: box)
-                context.setFillColor(linkColor)
+                context.setFillColor(ink)
                 context.fill(CGRect(x: box.minX, y: origin.y - size * 0.16, width: box.width, height: 0.5))
             }
             if attributes[.writerStrike] != nil {
-                context.setFillColor(CGColor(red: 0.11, green: 0.11, blue: 0.10, alpha: 1))
+                context.setFillColor(ink)
                 context.fill(CGRect(x: box.minX, y: origin.y + size * 0.26, width: box.width, height: 0.7))
             }
             if let note = attributes[.writerNote] as? Int { context.setDestination("note-\(note)" as CFString, for: box.insetBy(dx: -2, dy: -3)) }
@@ -507,10 +590,12 @@ private struct Composer {
     private func withLabel(_ label: Label, _ piece: Piece, look: Look, x: Double, rightToLeft: Bool) -> Piece {
         var piece = piece
         let isNote = piece.role == .note
-        let font = isNote ? metrics.smallFont(look.size * 0.8) : look.font
+        var small = look
+        if isNote { small.size *= 0.8 }
+        let font = metrics.font(small), text = metrics.font(look)
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: label.text, attributes: [.ctFont: font, .ctColor: metrics.soft]))
         let width = CTLineGetTypographicBounds(line, nil, nil, nil)
-        let ascent = Double(CTFontGetAscent(look.font)), descent = Double(CTFontGetDescent(look.font))
+        let ascent = Double(CTFontGetAscent(text)), descent = Double(CTFontGetDescent(text))
         let baseline = (look.lineHeight - ascent - descent) / 2 + ascent - (isNote ? 1.5 : 0)
         let at = rightToLeft ? metrics.textWidth - x + 7 : x - width - 7
         let draw = piece.draw
@@ -653,18 +738,18 @@ private struct Painter {
         for (number, page) in pages.enumerated() {
             try Task.checkCancellation()
             context.beginPDFPage(nil)
-            let top = metrics.page.height - metrics.margin
+            let top = metrics.page.height - metrics.edge
             if number > 0, job.options.showsRunningHeader, !title.isEmpty { centered(title, in: context, at: metrics.page.height - 40) }
-            centered(String(number + 1), in: context, at: 34)
+            centered(String(number + 1), in: context, at: metrics.isEditorial ? 53 : 34)
             draw(page.pieces, in: context, from: top)
             for placed in page.pieces {
                 if let heading = placed.piece.outline, case .heading(let level) = placed.piece.role { outline.append((level, heading, number + 1, top - placed.top)) }
             }
             if !page.notes.isEmpty {
                 // Notes stand on the bottom margin, however short the page is.
-                let start = metrics.margin + page.noteHeight
+                let start = metrics.edge + page.noteHeight
                 context.setFillColor(metrics.line)
-                context.fill(CGRect(x: metrics.margin, y: start - 5, width: 90, height: 0.6))
+                context.fill(CGRect(x: metrics.side, y: start - 5, width: 90, height: 0.6))
                 draw(page.notes, in: context, from: start)
             }
             context.endPDFPage()
@@ -688,7 +773,7 @@ private struct Painter {
                 }
             }
             context.saveGState()
-            piece.draw(context, CGPoint(x: metrics.margin, y: top - placed.top))
+            piece.draw(context, CGPoint(x: metrics.side, y: top - placed.top))
             context.restoreGState()
         }
         if open != nil { CGPDFContextEndTag(context) }
@@ -713,7 +798,7 @@ private struct Painter {
     }
 
     private func centered(_ text: String, in context: CGContext, at y: Double) {
-        let attributes: [NSAttributedString.Key: Any] = [.ctFont: metrics.smallFont(9), .ctColor: metrics.soft]
+        let attributes: [NSAttributedString.Key: Any] = [.ctFont: metrics.font(Look(color: metrics.soft, lineHeight: 0, size: metrics.isEditorial ? 9 : 10)), .ctColor: metrics.soft]
         let whole = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
         let more = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attributes))
         let line = CTLineCreateTruncatedLine(whole, metrics.textWidth * 0.8, .end, more) ?? whole

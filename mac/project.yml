@@ -54,6 +54,8 @@ targets:
     platform: macOS
     sources:
       - path: NostrWriterTests
+      # Relays with all their habits, but in memory.
+      - path: Packages/WriterNostr/Tests/WriterNostrTests/HomeRelay.swift
       - path: NostrWriter
         excludes: [Application/AppMain.swift, Resources, Info.plist, NostrWriter.entitlements]
     dependencies:

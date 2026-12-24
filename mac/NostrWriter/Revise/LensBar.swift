@@ -35,7 +35,7 @@ final class LensBar: NSStackView {
     func dress() {
         for (button, lens) in zip(buttons, Lens.allCases) {
             let isChosen = lens == chosen
-            button.attributedTitle = NSAttributedString(string: lens.name, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: isChosen ? .semibold : .regular), .foregroundColor: isChosen ? WriterColor.ink : WriterColor.quiet])
+            button.attributedTitle = NSAttributedString(string: lens.name, attributes: [.font: NSFont.systemFont(ofSize: 13 * Around.scale, weight: isChosen ? .semibold : .regular), .foregroundColor: isChosen ? WriterColor.ink : WriterColor.quiet])
             button.isChosen = isChosen
             button.setAccessibilityValue(isChosen)
         }
@@ -44,7 +44,7 @@ final class LensBar: NSStackView {
     @objc private func choose(_ sender: NSButton) { if let lens = sender.identifier.flatMap({ Lens(rawValue: $0.rawValue) }) { onChoice?(lens) } }
 }
 
-private final class LensButton: NSButton {
+private final class LensButton: PaperButton {
     var isChosen = false { didSet { needsDisplay = true } }
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)

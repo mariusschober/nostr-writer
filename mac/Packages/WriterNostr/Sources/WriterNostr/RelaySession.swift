@@ -52,7 +52,7 @@ public actor RelaySession {
     public nonisolated let relay: RelayURL
     private let transport: any RelayTransport
     private let timing: RelayTiming
-    private let authenticator: RelayAuthenticator?
+    private let authenticator: (@Sendable (RelayURL, String) async -> [NostrEvent])?
 
     private var generation = 0
     private var connection: (any RelayConnection)?
@@ -78,12 +78,21 @@ public actor RelaySession {
     }
     private var publications: [EventID: Publication] = [:]
     private var queries: [String: Query] = [:]
+    private struct Listener { let filter: RelayFilter, continuation: AsyncStream<NostrEvent>.Continuation; var retriedAfterAuthentication = false }
+    private var listeners: [String: Listener] = [:]
 
     private var challenge: String?
     private var authentication: Task<Bool, Never>?
 
     public init(relay: RelayURL, transport: any RelayTransport, timing: RelayTiming = .init(), authenticator: RelayAuthenticator? = nil) {
-        self.relay = relay; self.transport = transport; self.timing = timing; self.authenticator = authenticator
+        var logins: (@Sendable (RelayURL, String) async -> [NostrEvent])?
+        if let authenticator { logins = { relay, challenge in if let one = await authenticator(relay, challenge) { [one] } else { [] } } }
+        self.init(relay: relay, transport: transport, timing: timing, logins: logins)
+    }
+
+    /// Several logins go out one after the other. On some relays only the last one counts.
+    public init(relay: RelayURL, transport: any RelayTransport, timing: RelayTiming = .init(), logins: (@Sendable (RelayURL, String) async -> [NostrEvent])?) {
+        self.relay = relay; self.transport = transport; self.timing = timing; authenticator = logins
     }
 
     // MARK: Publishing
@@ -152,7 +161,7 @@ public actor RelaySession {
                 var query = Query(filter: filter, waiter: continuation)
                 query.deadline = Task { [weak self, timing] in
                     guard (try? await Task.sleep(for: timing.query)) != nil else { return }
-                    await self?.finish(subscription, problem: "The relay didn't answer in time.", close: true)
+                    await self?.finish(subscription, problem: "The relay didn’t answer in time.", close: true)
                 }
                 queries[subscription] = query
                 Task { await self.request(subscription) }
@@ -179,6 +188,34 @@ public actor RelaySession {
         query.result.isComplete = problem == nil
         query.waiter.resume(returning: query.result)
         if close, let connection { Task { try? await connection.send("[\"CLOSE\",\"\(subscription)\"]") } }
+        scheduleIdleClose()
+    }
+
+    // MARK: Listening
+
+    /// Events as they come in, stored ones first. Ends when the connection does.
+    public func listen(_ filter: RelayFilter) async -> AsyncStream<NostrEvent> {
+        let subscription = Hex.encode(SecureRandom.bytes(8))
+        let (stream, continuation) = AsyncStream<NostrEvent>.makeStream()
+        guard !isShutDown else { continuation.finish(); return stream }
+        listeners[subscription] = Listener(filter: filter, continuation: continuation)
+        continuation.onTermination = { [weak self] _ in Task { await self?.stopListening(subscription) } }
+        await call(for: subscription)
+        return stream
+    }
+
+    private func call(for subscription: String) async {
+        do {
+            let connection = try await connected()
+            guard let listener = listeners[subscription] else { return }
+            try await connection.send("[\"REQ\",\"\(subscription)\",\(listener.filter.json)]")
+        } catch { stopListening(subscription) }
+    }
+
+    private func stopListening(_ subscription: String) {
+        guard let listener = listeners.removeValue(forKey: subscription) else { return }
+        listener.continuation.finish()
+        if let connection { Task { try? await connection.send("[\"CLOSE\",\"\(subscription)\"]") } }
         scheduleIdleClose()
     }
 
@@ -229,6 +266,7 @@ public actor RelaySession {
         dropConnection()
         for id in Array(publications.keys) { resolve(id, .unreachable(reason)) }
         for subscription in Array(queries.keys) { finish(subscription, problem: reason, close: false) }
+        for subscription in Array(listeners.keys) { stopListening(subscription) }
     }
 
     private func dropConnection() {
@@ -241,7 +279,7 @@ public actor RelaySession {
     }
 
     private func scheduleIdleClose() {
-        guard publications.isEmpty, queries.isEmpty, connection != nil else { return }
+        guard publications.isEmpty, queries.isEmpty, listeners.isEmpty, connection != nil else { return }
         idling?.cancel()
         idling = Task { [weak self, timing] in
             guard (try? await Task.sleep(for: timing.idle)) != nil else { return }
@@ -250,7 +288,7 @@ public actor RelaySession {
     }
 
     private func closeIfIdle() {
-        if publications.isEmpty, queries.isEmpty { dropConnection() }
+        if publications.isEmpty, queries.isEmpty, listeners.isEmpty { dropConnection() }
     }
 
     public func shutDown() {
@@ -258,6 +296,7 @@ public actor RelaySession {
         dropConnection()
         for id in Array(publications.keys) { resolve(id, .cancelled) }
         for subscription in Array(queries.keys) { finish(subscription, problem: "Cancelled", close: false) }
+        for subscription in Array(listeners.keys) { stopListening(subscription) }
     }
 
     // MARK: Receiving
@@ -284,6 +323,10 @@ public actor RelaySession {
             let temporary = ["rate-limited:", "error:"].contains { message.hasPrefix($0) }
             resolve(id, .rejected(message, retryable: temporary))
         case .event(let subscription, let value):
+            if let listener = listeners[subscription] {
+                if let event = try? NostrEvent(verifying: value), listener.filter.matches(event) { listener.continuation.yield(event) }
+                return
+            }
             guard let query = queries[subscription], let event = try? NostrEvent(verifying: value),
                   query.filter.matches(event), !query.seen.contains(event.id) else { return }
             queries[subscription]?.seen.insert(event.id)
@@ -293,6 +336,12 @@ public actor RelaySession {
         case .endOfStored(let subscription):
             finish(subscription, problem: nil, close: true)
         case .closed(let subscription, let message):
+            if let listener = listeners[subscription] {
+                guard message.hasPrefix("auth-required:"), !listener.retriedAfterAuthentication, authenticator != nil else { return stopListening(subscription) }
+                listeners[subscription]?.retriedAfterAuthentication = true
+                Task { if await self.authenticate(generation: source) { await self.call(for: subscription) } else { self.stopListening(subscription) } }
+                return
+            }
             guard let query = queries[subscription] else { return }
             if message.hasPrefix("auth-required:"), !query.retriedAfterAuthentication, authenticator != nil {
                 queries[subscription]?.retriedAfterAuthentication = true
@@ -314,9 +363,11 @@ public actor RelaySession {
         if let authentication { return await authentication.value }
         guard let challenge, let authenticator else { return false }
         let task = Task { [relay] in
-            guard let event = await authenticator(relay, challenge), Self.isAuthentication(event, relay: relay, challenge: challenge) else { return false }
-            if case .accepted = await self.publish(event, verb: "AUTH") { return true }
-            return false
+            var isIn = false
+            for event in await authenticator(relay, challenge) where Self.isAuthentication(event, relay: relay, challenge: challenge) {
+                if case .accepted = await self.publish(event, verb: "AUTH") { isIn = true }
+            }
+            return isIn
         }
         authentication = task
         return await task.value
@@ -338,9 +389,9 @@ public enum RelayTransportError: Error, Equatable, Sendable, LocalizedError {
     case connectTimedOut, closed, unsupportedMessage
     public var errorDescription: String? {
         switch self {
-        case .connectTimedOut: "The relay didn't answer in time."
+        case .connectTimedOut: "The relay didn’t answer in time."
         case .closed: "The relay closed the connection."
-        case .unsupportedMessage: "The relay sent something that isn't text."
+        case .unsupportedMessage: "The relay sent something that isn’t text."
         }
     }
 }

@@ -7,10 +7,15 @@ public struct RelayFilter: Hashable, Sendable {
     public var authors: [NostrPublicKey] = []
     public var kinds: [Int] = []
     public var identifiers: [String] = []
+    /// Other tags of one letter: any of the values will do.
+    public var tags: [String: [String]] = [:]
+    /// Seconds since 1970, both included.
+    public var since: Int64?, until: Int64?
     public var limit: Int
 
-    public init(ids: [EventID] = [], authors: [NostrPublicKey] = [], kinds: [Int] = [], identifiers: [String] = [], limit: Int) {
-        self.ids = ids; self.authors = authors; self.kinds = kinds; self.identifiers = identifiers; self.limit = limit
+    public init(ids: [EventID] = [], authors: [NostrPublicKey] = [], kinds: [Int] = [], identifiers: [String] = [], tags: [String: [String]] = [:],
+                since: Int64? = nil, until: Int64? = nil, limit: Int) {
+        self.ids = ids; self.authors = authors; self.kinds = kinds; self.identifiers = identifiers; self.tags = tags; self.since = since; self.until = until; self.limit = limit
     }
 
     var json: String {
@@ -20,6 +25,9 @@ public struct RelayFilter: Hashable, Sendable {
         if !authors.isEmpty { parts.append("\"authors\":" + list(authors.map(\.hex))) }
         if !kinds.isEmpty { parts.append("\"kinds\":[" + kinds.map(String.init).joined(separator: ",") + "]") }
         if !identifiers.isEmpty { parts.append("\"#d\":" + list(identifiers)) }
+        for (name, values) in tags.sorted(by: { $0.key < $1.key }) { parts.append(CanonicalJSON.string("#" + name) + ":" + list(values)) }
+        if let since { parts.append("\"since\":\(since)") }
+        if let until { parts.append("\"until\":\(until)") }
         parts.append("\"limit\":\(limit)")
         return "{" + parts.joined(separator: ",") + "}"
     }
@@ -28,7 +36,9 @@ public struct RelayFilter: Hashable, Sendable {
     func matches(_ event: NostrEvent) -> Bool {
         (ids.isEmpty || ids.contains(event.id)) && (authors.isEmpty || authors.contains(event.author))
             && (kinds.isEmpty || kinds.contains(event.kind))
+            && event.createdAt >= since ?? .min && event.createdAt <= until ?? .max
             && (identifiers.isEmpty || event.unsigned.uniqueTag("d").map(identifiers.contains) == true)
+            && tags.allSatisfy { name, values in event.tags.contains { $0.count > 1 && $0[0] == name && values.contains($0[1]) } }
     }
 }
 

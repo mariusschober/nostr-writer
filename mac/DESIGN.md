@@ -134,7 +134,7 @@ The caret is 2.5 wide and breathes in 3.4 seconds, six times, then it stands sti
 - A text that goes to the Trash leaves its window to the text written last before it.
 - Drawer, settings, notes and ⌘O lie over the margins and never move the column. Below 280 points beside the column they lie on a paper of their own over the page, and the next key takes them away.
 - ⌘Z in the drawer takes back what was done there with a file; on the page it takes back words.
-- Until Publish gets its own page, it keeps the choice of style and paper size above the pages. Without them nobody could change either.
+- The pages for PDF and print lie over the place where one is (⌥⌘P), with the choice of style and paper size above them. Esc leaves.
 - "Save" answers with "Kept at 16:05" and keeps a version, though the text was safe before.
 
 ## Reading over a text
@@ -173,3 +173,66 @@ never saw. `FileMemory` (WriterFoundation) knows for each open text at which sav
 that the other side can have read may be gone because of it. Versions that iCloud Drive puts aside come in the same way and are only
 cleared when the text that holds their words is saved. The part that asks iCloud (`CloudVersions.system`) has not been tried with a real
 iCloud Drive.
+
+## Copies on relays
+
+`SYNC-FORMAT.md` describes what lies on a relay.
+
+- Pieces of a text and of what stands beside it share one row of numbers, so a head needs one kind of drawer less.
+- What a Mac remembers of each relay lies in a small file of its own instead of a database. It is written after each round and holds no words.
+- Each address has its own rising time instead of one for the whole Mac. A long text is not dated minutes ahead that way.
+- When a relay is silent, the others are waited for four more seconds. It gets its look when it answers.
+- The test relay on the same computer needs Go. `RealRelayTests` runs against it when `RELAY` and `GUEST` are set.
+- The key of the library also closes the key to the earlier versions (`Versions/key`), so one sheet of paper opens both. If a key is missing, no other one takes its place without the author's word.
+- On the page the code begins with `nwlib1` and goes on in groups of four.
+- What comes from another Mac waits until the text rests and is saved. It has a bar beside it until the caret was there, or for ten minutes. The note says when it came in, because the time it was written isn't known.
+- A sentence written on both Macs stays twice until the author chooses or writes on in one of the two. Two additions at one place are both kept without a question.
+- A name that is taken here gets a number, only here. The other Macs keep theirs.
+- Pictures don't travel yet. The text does, and says where its pictures are.
+- "Also as a draft in other Nostr apps" is one switch in the menu Publish. Switched off, it asks the relays to delete that draft.
+
+## Sessions
+
+- A session begins with its own app icon: through the keyhole one sees one's page. Asked for in ⌘O (`write 45`) it begins at once, except the very first lock, whose words everybody has read once.
+- A gentle session has a goal too. It holds nothing back and ends at once.
+- The line at the upper edge is all one sees. Who asks (Esc, ⇧⌘F, the mouse at the upper edge) hears how far it is and how to leave. The menu Session says the same.
+- Reading over the text belongs to a session: Write and Revise, earlier wordings, the light and the settings beside the page stay. Publish shows the page and sends nothing. In Revise the lenses and their notes are there, otherwise nothing lies in the margins.
+- Every command is either in the list of those that rest or in the list of those that never do; a test walks through the menus. A key whose command rests says why.
+- Words are counted three times a second at most, also while the hands never rest, so that the goal comes when it is reached and not at the next pause.
+- A paused session holds nothing back, so ending it takes no ten seconds.
+- At the goal the Mac is free at once. The window keeps its size until the last sentence is finished and the end is read.
+- The end says minutes and words once. Nothing is stored, added up or compared.
+
+## Publishing
+
+- ⌘3 shows the text as readers get it, set from the very words that will be signed. Marks, notes and things set aside are gone there, because they are gone from what is sent.
+- That page is drawn with TextKit 1. It is short lived and read only, and needs tables and pictures of any height, which TextKit 2 doesn't lay out reliably yet.
+- Nothing leaves before Publish was pressed, and then there are four seconds to take it back.
+- An article that is out and unchanged shows where it is and what readers wrote. Topics, picture and relays wait behind one word.
+- "Bring it in" compares three texts: what this Mac published last, what the relays have now, and what stands here. Without the first, both stay and the author chooses.
+- Pictures lose place, camera and time before they are uploaded. The file on the Mac is untouched.
+- Words of readers are data. They are shown as plain text, without links that act and without pictures that load.
+- "Say One Sentence" is a card, not a window for a stream: one note, the same four seconds, and a link afterwards.
+
+## With the ears and with the keyboard
+
+- The page is one text called "Text". Marks in the margin, bars, light and the burning line are no elements of their own. VoiceOver's rotors go through headings, sentences and, while revising, marks; a mark is read as its note.
+- ⌃⇥ leaves the page and ⇧⌃⇥ comes back the other way, because ⇥ belongs to lists there. The way is: page, notes, lower edge, places.
+- What we draw ourselves has a ring 2 wide in the colour of the caret. SwiftUI's own buttons keep the ring of the system.
+- With "Differentiate without colour", new words have dots under them.
+- Text above 24 points makes everything around it 15 % larger, above 30 points 30 %. The keyhole keeps its size: it is measured for the middle of the smallest window.
+- A window in which a private key or the code of a recovery sheet can be read or typed is left out of screen sharing and pictures of the screen.
+
+## On paper
+
+- Editorial: Newsreader 11.5 on 17 in a column 360 wide, about 65 letters in a line. Title 30 on 33, headings 17 on 22 and 13 on 18. Links keep the colour of the text and get a hairline.
+- Manuscript: Courier Prime 12 on 24, margins of 72, the first line of a paragraph 36 further in.
+- Word files name Georgia and Courier New, because typefaces don't travel with a file.
+- A text can nest deeper than any page. Beyond 32 levels of quotations and lists, and 64 of emphasis, the words stand at the last level that has room. None is left out.
+
+## Doors from outside
+
+- Shortcuts, Spotlight and Siri can ask for a new text, add words to a text, and begin a session. The Services menu of other apps has "Quote in Nostr Writer".
+- Words only come in, never out. They are marked as words from outside, a quotation as one, with the address of its page if the other app names it.
+- Added words stand behind the last paragraph, and the caret stays where it was. A quotation comes behind what is selected and replaces nothing.
+- While a session keeps the desk clear, these doors are closed.

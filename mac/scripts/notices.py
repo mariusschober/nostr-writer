@@ -36,7 +36,7 @@ def rtf(text):
 parts = [(row["name"], row["url"].removesuffix(".git"), root / row["license_file"]) for row in inventory + fonts]
 parts += [(name, "", root / path) for name, path in vendored]
 body = [r"{\rtf1\ansi\deff0{\fonttbl{\f0\fnil HelveticaNeue;}{\f1\fnil Menlo-Regular;}}",
-        r"\f0\fs22\qc " + rtf("Write what you think.\nYour words stay on your Mac until you decide otherwise.") + r"\par\par",
+        r"\f0\fs22\qc " + rtf("Write what you think.\nIt never writes for you.") + r"\par\par",
         r"\ql\fs20 " + rtf("Nostr Writer is built with the open-source work and set in the open typefaces below. Thank you.") + r"\par\par"]
 for name, url, path in sorted(parts, key=lambda part: part[0].lower()):
     heading = r"\f0\b\fs22 " + rtf(name) + r"\b0" + (r"\fs18  " + rtf(url) if url else "") + r"\par"
