@@ -28,6 +28,10 @@ The app is being rebuilt after [DESIGN.md](../../../mac/DESIGN.md). What has cha
 
 At 9003a85 all 130 storage, 63 Nostr and 73 app tests passed on the owner's Mac (three skipped themselves, two on damaged keys ran only on Linux). Tests that show windows were not run.
 
+### The complete new app
+
+At 323ddd6 on the owner's Mac: 175 app tests that show no window pass or skip themselves, some of them after a repair in a second run of their group; the packages for text, storage, Nostr and export pass. Copies on relays, publishing and sessions were tested against stand-ins. `release.sh --rehearse` made an app for Apple and Intel processors, 29 MB, and the strict check of its signature passed. Not run: tests with real clicks, `measure.sh`, VoiceOver by ear, public relays, a real iCloud Drive, a Developer ID signature.
+
 ### Any text at all
 
 Tens of thousands of odd or damaged inputs, the same on every run: page commands and views (`BrokenTextTests`), events, keys, links, recovery sheets, pieces of a text and publishing (`DamagedInputTests`, `BrokenSyncTests`), Word files, archives and very deep nesting (`DamagedInputTests` of WriterExport). 100,000 times one Markdown sign takes at most about a second in a debug build. Observed on Linux at 1107af3; the export and Nostr tests also with the address sanitizer. Not run: the same on macOS, and the page itself with such files.
