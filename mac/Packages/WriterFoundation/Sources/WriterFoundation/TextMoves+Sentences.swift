@@ -90,7 +90,7 @@ extension TextMoves {
     public func moveParagraph(_ step: Int) -> TextMove? {
         let index = touched.lowerBound
         guard !isEmpty(index) else { return nil }
-        if lines[index].isList || !lines[index].isCode && Self.depth(letters(lines[index])) > 0 && lines[list(around: index)].contains(where: \.isList) { return moveItem(index, step) }
+        if lines[index].isList || isUnderItem(index) { return moveItem(index, step) }
         if case .heading(let level) = lines[index].mark.kind { return moveSection(index, level, step) }
         let block = block(at: index)
         var at = step > 0 ? block.upperBound + 1 : block.lowerBound - 1
@@ -102,10 +102,14 @@ extension TextMoves {
     /// The lines that belong together: a paragraph, a list, a quotation, a block of code.
     private func block(at index: Int) -> ClosedRange<Int> {
         let line = lines[index]
-        if line.isList { return list(around: index) }
+        if line.isList || isUnderItem(index) {
+            let list = list(around: index)
+            // What stands indented above the first item belongs to the words before it.
+            return (list.first { lines[$0].isList } ?? index)...list.upperBound
+        }
         if case .heading = line.mark.kind { return index...index }
         func belongs(_ other: Int) -> Bool {
-            guard lines.indices.contains(other), !isEmpty(other) else { return false }
+            guard lines.indices.contains(other), !isEmpty(other), !isUnderItem(other) else { return false }
             return line.isCode ? lines[other].isCode : !lines[other].isCode && lines[other].mark.kind == line.mark.kind
         }
         var from = index, to = index
@@ -113,6 +117,20 @@ extension TextMoves {
         while belongs(from - 1) { from -= 1 }
         while belongs(to + 1) { to += 1 }
         return from...to
+    }
+
+    /// An indented line that goes on an item above it.
+    private func isUnderItem(_ index: Int) -> Bool {
+        guard !lines[index].isCode, !lines[index].isList, !isEmpty(index), Self.depth(letters(lines[index])) > 0 else { return false }
+        // Upwards through indented lines, over one empty line at a time.
+        var at = index - 1
+        while at >= 0 {
+            if lines[at].isList { return true }
+            if isEmpty(at) { guard at > 0, !isEmpty(at - 1) else { return false } } else if Self.depth(letters(lines[at])) == 0 { return false }
+            if index - at > 60 { return false }
+            at -= 1
+        }
+        return false
     }
 
     /// Two blocks of code may stand directly behind each other.

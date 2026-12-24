@@ -40,6 +40,15 @@ final class BrokenTextTests: XCTestCase {
         }
     }
 
+    /// An indented line belongs to what stands above it, words or an item.
+    func testAParagraphPassesAListWhole() {
+        for (text, caret, step, after) in [("words\n    x\n- a", 0, 1, "- a\nwords\n    x"), ("- a\n    x\nwords", 13, -1, "words\n- a\n    x"), ("words\n    x\n\n- a\n- b", 8, 1, "- a\n- b\n\nwords\n    x")] {
+            let units = Array(text.utf16)
+            guard let move = TextMoves(units, selection: caret..<caret).moveParagraph(step) else { XCTFail(text); continue }
+            XCTAssertEqual(String(decoding: units[..<move.range.lowerBound] + Array(move.replacement.utf16) + units[move.range.upperBound...], as: UTF16.self), after)
+        }
+    }
+
     func testEveryViewStaysInsideAnyText() {
         for round in 0..<8_000 {
             let then = text(), now = dice(2) == 0 ? text() : then + text(), inside = 0..<now.count
