@@ -37,7 +37,8 @@ final class ShellUITests: XCTestCase {
         app.menuBars.menuItems["Nostr Writer Help"].click()
         let help = app.windows["Nostr Writer Help"]
         XCTAssertTrue(help.waitForExistence(timeout: 5))
-        help.staticTexts["Time to write"].firstMatch.click()
+        help.buttons["Sessions"].firstMatch.click()
+        XCTAssertTrue(help.staticTexts.matching(NSPredicate(format: "value CONTAINS 'begins a session'")).firstMatch.waitForExistence(timeout: 5))
         keep(help, "help")
         app.typeKey("w", modifierFlags: .command)
         app.choose("Nostr Writer", "Folder, Versions, Keys and Relays…")
@@ -114,6 +115,34 @@ final class ShellUITests: XCTestCase {
         XCTAssertEqual(app.sheets.count + app.dialogs.count, 0)
         editor.typeText("Writing without history.")
         XCTAssertEqual(editor.value as? String, "Writing without history.")
+        app.terminate()
+    }
+
+    /// Killed in the middle of a sentence, the app comes back to the same words.
+    @MainActor
+    func testForceQuitKeepsTheWords() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["NW_TEST_DEFAULTS"] = "com.mariusschober.nostrwriter.tests.\(UUID())"
+        app.launchArguments = ["-recordingChoice", "off", "-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        let editor = app.textViews["markdown-editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        let first = "# Pulled plug\n\nThese words had time to be kept."
+        editor.typeText(first)
+        // The app promises that at most the last ten seconds are missing.
+        Thread.sleep(forTimeInterval: 11)
+        editor.typeText(" These did not.")
+        let running = NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == "com.mariusschober.nostrwriter.development" }
+        // Never anybody else's Nostr Writer.
+        let process = try XCTUnwrap(running.count == 1 ? running.first : nil, "\(running.count) running")
+        XCTAssertTrue(process.forceTerminate())
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
+        app.launch()
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        let back = try XCTUnwrap(editor.value as? String)
+        XCTAssertTrue(back.hasPrefix(first), back)
+        XCTAssertTrue((first + " These did not.").hasPrefix(back), back)
+        keep(app.windows.firstMatch, "after-a-force-quit")
         app.terminate()
     }
 

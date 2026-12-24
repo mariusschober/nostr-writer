@@ -172,7 +172,7 @@ struct PublishRail: View {
                 ForEach(Array(remarks), id: \.text) { one in
                     Button { one.words.map(outside.showInText) } label: {
                         Text(one.text).font(.system(size: 13 * Around.scale)).lineSpacing(3).foregroundStyle(Color(nsColor: WriterColor.ember)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    }.buttonStyle(.plain).disabled(one.words == nil).help(one.words == nil ? "" : "Show it in the text")
+                    }.buttonStyle(SteadyButton()).disabled(one.words == nil).help(one.words == nil ? "" : "Show it in the text")
                 }
                 if model.needsFolder { WordButton("Allow access to the pictures…", isStrong: true) { model.allowPictures() } }
             }
@@ -194,10 +194,10 @@ struct PublishRail: View {
             } else if model.mode != .sent {
                 let isReady = model.mode == .nameless || model.canPublish
                 Button { model.mode == .nameless ? outside.showNames() : model.publish() } label: {
-                    Text(model.problem != nil && model.canPublish ? "Try again" : title).font(.system(size: 14 * Around.scale, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.paper))
-                        .frame(width: 224, height: 40).background(Color(nsColor: WriterColor.ink).opacity(isReady ? 1 : 0.35), in: .rect(cornerRadius: 9)).contentShape(.rect)
+                    Text(model.problem != nil && model.canPublish ? "Try again" : title).font(.system(size: 14 * Around.scale, weight: .semibold)).foregroundStyle(Color(nsColor: isReady ? WriterColor.paper : WriterColor.quiet))
+                        .frame(width: 224, height: 40).background(Color(nsColor: isReady ? WriterColor.ink : WriterColor.line), in: .rect(cornerRadius: 9)).contentShape(.rect)
                 }
-                .buttonStyle(.plain).disabled(!isReady).keyboardShortcut(.return, modifiers: .command).accessibilityIdentifier("publish-button")
+                .buttonStyle(SteadyButton()).disabled(!isReady).keyboardShortcut(.return, modifiers: .command).accessibilityIdentifier("publish-button")
             }
             if let problem = model.problem {
                 Text(problem).font(.system(size: 13 * Around.scale)).foregroundStyle(Color(nsColor: WriterColor.ember)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("problem")
@@ -208,6 +208,11 @@ struct PublishRail: View {
             if model.asNew, model.note.article(of: model.author?.hex ?? "") != nil { WordButton("It is a revision after all") { model.isRevisionAfterAll() } }
         }
     }
+}
+
+/// The plain style fades whatever is switched off, also the words that say why.
+struct SteadyButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.75 : 1) }
 }
 
 /// What the rail needs from around it.

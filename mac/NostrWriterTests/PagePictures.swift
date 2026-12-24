@@ -328,6 +328,9 @@ final class GalleryTests: XCTestCase {
         try await center.save(RelaySettings(publicRelays: RehearsalTransport.relays))
         for look in looks {
             wear(look)
+            let (_, blank, _) = try page("", "Untitled \(look.name)", nostr: center, size: look.size)
+            blank.showPublish(nil)
+            try await take(blank, "publish-untitled-\(look.name)", wait: 0.6)
             let (_, controller, _) = try page(Self.words.replacingOccurrences(of: "The short pencil", with: "The short pencil \(look.name)"), "Published \(look.name)", nostr: center, size: look.size)
             controller.showPublish(nil)
             let model = try XCTUnwrap(controller.publish?.model)

@@ -12,7 +12,7 @@ final class SettingsWindowController: NSWindowController {
 
     init(nostr: NostrCenter, sound: SoundPlayer, keeper: LibraryKeeper) {
         let height = min(760, (NSScreen.main?.visibleFrame.height ?? 800) * 0.9)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: height), styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: height), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = "Folder, Versions, Keys and Relays"
         window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
         window.backgroundColor = WriterColor.paper

@@ -155,9 +155,9 @@ struct SayCard: View {
     private func quiet(_ words: String) -> some View { Text(words).font(.system(size: 13)).foregroundStyle(.quiet) }
     private var button: some View {
         Button { model.say() } label: {
-            Text("Say it").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Color(nsColor: WriterColor.paper)).padding(.horizontal, 16).frame(height: 34)
-                .background(Color(nsColor: WriterColor.ink).opacity(model.canSay ? 1 : 0.35), in: .rect(cornerRadius: 8)).contentShape(.rect)
-        }.buttonStyle(.plain).disabled(!model.canSay).accessibilityIdentifier("say-it")
+            Text("Say it").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Color(nsColor: model.canSay ? WriterColor.paper : WriterColor.quiet)).padding(.horizontal, 16).frame(height: 34)
+                .background(Color(nsColor: model.canSay ? WriterColor.ink : WriterColor.line), in: .rect(cornerRadius: 8)).contentShape(.rect)
+        }.buttonStyle(SteadyButton()).disabled(!model.canSay).accessibilityIdentifier("say-it")
     }
 }
 
