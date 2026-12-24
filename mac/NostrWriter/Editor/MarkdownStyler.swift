@@ -88,6 +88,8 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
             storage.setAttributes([:], range: NSRange(location: 0, length: storage.length))
             self.style(storage, covering: NSRange(location: 0, length: storage.length), isNew: true)
         }
+        // Left alone, the text goes over everything behind the caret again with every key.
+        storage.ensureAttributesAreFixed(in: NSRange(location: 0, length: storage.length))
     }
 
     /// Only notes what changed. Dressing here would widen the edit to the whole
@@ -186,10 +188,20 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
         }
     }
 
+    /// What a new letter at this place most likely wears: the clothes of the one before it.
+    /// The text view alone keeps only the attributes it knows, and a letter that has to be
+    /// dressed afterwards costs a stretch of its own.
+    static func clothes(for place: Int, in storage: NSTextStorage) -> [NSAttributedString.Key: Any]? {
+        guard place > 0, place <= storage.length, storage.mutableString.character(at: place - 1) != 10 else { return nil }
+        return storage.attributes(at: place - 1, effectiveRange: nil)
+    }
+
     /// Changes only what a letter does not wear yet. Each stretch that changes moves
     /// everything the text keeps about what follows, so a key in a book would cost
     /// more than one in a note.
     private func wear(_ clothes: NSAttributedString, _ range: NSRange, _ storage: NSTextStorage) {
+        // Nearly every key leaves the paragraph dressed as it should be, and this says so at once.
+        if storage.attributedSubstring(from: range).isEqual(to: clothes) { return }
         clothes.enumerateAttributes(in: NSRange(location: 0, length: clothes.length)) { wanted, part, _ in
             func put(_ stretch: Range<Int>) {
                 storage.addAttributes(wanted, range: NSRange(stretch))
@@ -261,7 +273,7 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
         }
 
         // Most paragraphs hold none of these signs and are done here.
-        guard line.contains(where: { "*_`[".contains($0) }) else { return level }
+        guard letters.contains(where: { $0 == 42 || $0 == 95 || $0 == 96 || $0 == 91 }) else { return level }
         let whole = NSRange(location: mark.length, length: range.length - mark.length)
         var literal: [NSRange] = [], heavy: [NSRange] = []
         func isFree(_ match: NSTextCheckingResult) -> Bool { !literal.contains { NSIntersectionRange($0, match.range).length > 0 } }

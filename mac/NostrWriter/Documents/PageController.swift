@@ -146,7 +146,9 @@ final class PageController: NSViewController, NSTextViewDelegate {
         if self.text.facts.utf8 + replacementString.utf8.count > 8 * 1024 * 1024 {
             guard self.text.facts.utf8 - text.substring(with: affectedCharRange).utf8.count + replacementString.utf8.count <= 8 * 1024 * 1024 else { return false }
         }
-        return gateway.shouldChange(in: affectedCharRange, replacement: replacementString)
+        let mayChange = gateway.shouldChange(in: affectedCharRange, replacement: replacementString)
+        if mayChange, !replacementString.isEmpty, !textView.hasMarkedText(), let storage = textView.textStorage, let clothes = MarkdownStyler.clothes(for: affectedCharRange.location, in: storage) { textView.typingAttributes = clothes }
+        return mayChange
     }
 
     func textDidChange(_ notification: Notification) {

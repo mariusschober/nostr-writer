@@ -44,7 +44,7 @@ final class PageLook: NSObject {
         caret.frame = editor.bounds; caret.autoresizingMask = [.width, .height]
         editor.addSubview(caret, positioned: .above, relativeTo: nil)
         editor.textLayoutManager?.renderingAttributesValidator = { [weak self] layout, fragment in
-            MainActor.assumeIsolated { self?.colour(fragment, in: layout) }
+            MainActor.assumeIsolated { self?.wasLaidOut(fragment, in: layout) }
         }
     }
 
@@ -75,9 +75,12 @@ final class PageLook: NSObject {
         if byHand, hasInk { ink.changed(here.sentence, ending: here.ending, at: now) } else { ink.visits(here.sentence, at: now) }
         if Motion.isReduced { ink.endDrying() }
         turnLight(to: here)
-        recolour(here.paragraph)
-        showCaret(.typed)
-        if byHand { follow(.typing) }
+        // Finding the caret lays its paragraph out, and that gives it its colours.
+        freshlyLaidOut = nil
+        let place = caretPlace
+        if freshlyLaidOut != here.paragraph { recolour(here.paragraph) }
+        showCaret(.typed, at: place)
+        if byHand { follow(.typing, to: place) }
         keepTime()
     }
 
@@ -126,10 +129,20 @@ final class PageLook: NSObject {
 
     // MARK: Colour
 
-    private func colour(_ fragment: NSTextLayoutFragment, in layout: NSTextLayoutManager) {
-        guard let content = layout.textContentManager, let element = fragment.textElement?.elementRange else { return }
+    /// The paragraph that got its colours last because it was laid out.
+    private var freshlyLaidOut: Range<Int>?
+
+    private func wasLaidOut(_ fragment: NSTextLayoutFragment, in layout: NSTextLayoutManager) {
+        freshlyLaidOut = colour(fragment, in: layout)
+    }
+
+    @discardableResult
+    private func colour(_ fragment: NSTextLayoutFragment, in layout: NSTextLayoutManager) -> Range<Int>? {
+        guard let content = layout.textContentManager, let element = fragment.textElement?.elementRange else { return nil }
         let start = content.offset(from: content.documentRange.location, to: element.location)
-        colour(start..<(start + content.offset(from: element.location, to: element.endLocation)), in: layout, content)
+        let stretch = start..<(start + content.offset(from: element.location, to: element.endLocation))
+        colour(stretch, in: layout, content)
+        return stretch
     }
 
     private func colour(_ stretch: Range<Int>, in layout: NSTextLayoutManager, _ content: NSTextContentManager) {
@@ -289,10 +302,12 @@ final class PageLook: NSObject {
         return (CGRect(x: x, y: origin.y + frame.minY, width: 0, height: frame.height), CGRect(x: x - 1.25, y: middle - height / 2, width: 2.5, height: height))
     }
 
-    func showCaret(_ move: CaretView.Move = .stepped) {
+    func showCaret(_ move: CaretView.Move = .stepped) { showCaret(move, at: caretPlace) }
+
+    private func showCaret(_ move: CaretView.Move, at place: (line: CGRect, caret: CGRect)?) {
         lastCaret = editor.selectedRange().location
         guard !hidesCaret, let window = editor.window, window.isKeyWindow || alwaysShowsCaret, window.firstResponder === editor || showsBehindNight, editor.selectedRange().length == 0 || editor.hasMarkedText(),
-              let place = caretPlace else { caret.hide(); shineOnLine(); return }
+              let place else { caret.hide(); shine(on: place); return }
         caret.isComposing = editor.hasMarkedText()
         caret.show(at: place.caret, move)
         lamp = CGPoint(x: editor.columnStart + editor.column / 2, y: place.caret.midY)
@@ -310,8 +325,8 @@ final class PageLook: NSObject {
     /// For pictures of a window that isn't in front.
     var alwaysShowsCaret = false
 
-    private func shineOnLine() {
-        guard !glow.isHidden, let place = caretPlace else { return }
+    private func shine(on place: (line: CGRect, caret: CGRect)?) {
+        guard !glow.isHidden, let place else { return }
         lamp = CGPoint(x: editor.columnStart + editor.column / 2, y: place.caret.midY)
         pageMoved()
     }
@@ -320,8 +335,10 @@ final class PageLook: NSObject {
 
     private var goal: CGFloat?
 
-    private func follow(_ reason: WritingLine.Reason) {
-        guard let scroll = editor.enclosingScrollView, editor.window != nil, let place = caretPlace else { return }
+    private func follow(_ reason: WritingLine.Reason) { follow(reason, to: caretPlace) }
+
+    private func follow(_ reason: WritingLine.Reason, to place: (line: CGRect, caret: CGRect)?) {
+        guard let scroll = editor.enclosingScrollView, editor.window != nil, let place else { return }
         let visible = scroll.contentView.bounds
         let new = line.follow(caret: (place.line.minY, place.line.height), visible: (goal ?? visible.minY, visible.height), reason)
         if let new { glide(to: new, scroll) }
