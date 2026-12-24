@@ -4,6 +4,7 @@ import WriterFoundation
 /// One text of the library as it stands on this Mac.
 public struct LibraryText: Equatable, Sendable {
     public var id: String
+    /// Empty if it lies outside the library now.
     public var name: String
     public var text: String
     public var side: TextSide
@@ -14,7 +15,7 @@ public struct LibraryText: Equatable, Sendable {
 
 /// The library on this Mac: files and pages. The words are never kept twice.
 public protocol SyncedLibrary: Sendable {
-    /// The numbers of all texts that go along.
+    /// The numbers of all texts that go along. Empty if the folder can't be reached.
     func numbers() async -> [String]
     /// Nil if it can't be read right now, for whatever reason. Nothing follows from that.
     func text(_ id: String) async -> LibraryText?
@@ -107,6 +108,9 @@ public actor LibrarySync {
         var isLive = false, failures = 0, waits: Date?, state = SyncStatus.Relay.State.resting
         var ahead: Double?, tried: [String: Int64] = [:]
         var tokens = 0.0, filled = Date(), hasBegun = false
+        /// Looks in a row that didn't find what the relay had said yes to.
+        var broken = 0
+        var isFresh = false
         init(_ relay: SyncRelay, _ memory: Memory) { (self.relay, self.memory) = (relay, memory) }
     }
 
@@ -200,7 +204,13 @@ public actor LibrarySync {
     public func rested() { if !waiting.isEmpty { ask() } }
 
     /// Fetches everything back and compares it, whenever that was done last.
-    public func checkEverything() async { for link in links.values { link.memory.looked = nil; for at in link.memory.held.keys { link.memory.held[at]?.checked = nil }; await close(link) }; await exchange() }
+    public func checkEverything() async {
+        for link in links.values { link.memory.looked = nil; for at in link.memory.held.keys { link.memory.held[at]?.checked = nil } }
+        startsAnew = true
+        await exchange()
+    }
+    /// The next round begins with new connections. To close one under a round would look like a lost one.
+    private var startsAnew = false
 
     private func ask() { pausing?.cancel(); pausing = Task { [weak self] in await self?.exchange() } }
 
@@ -212,15 +222,22 @@ public actor LibrarySync {
         guard !isStopped else { return }
         if isRunning { isAsked = true; await withCheckedContinuation { finished.append($0) }; return }
         isRunning = true
-        repeat { isAsked = false; await round() } while isAsked && !isStopped
+        repeat {
+            isAsked = false
+            // Who asked before this round has its answer after it, however many follow.
+            let all = finished; finished = []
+            await round()
+            for one in all { one.resume() }
+        } while isAsked && !isStopped
         isRunning = false
-        let all = finished; finished = []
-        for one in all { one.resume() }
+        let rest = finished; finished = []
+        for one in rest { one.resume() }
         tell()
     }
 
     private func round() async {
         firstChange = nil
+        if startsAnew { startsAnew = false; for link in links.values { await close(link) } }
         await seeWhatChanged()
         let reached = await look()
         await takeIn()
@@ -235,7 +252,10 @@ public actor LibrarySync {
         let new = Set(all).subtracting(hasCompared ? Set(states.keys) : [])
         hasCompared = true
         for id in new.union(changed) { changed.remove(id); _ = await current(id) }
-        lost = Set(states.filter { !$0.value.version.isInTrash && !$0.value.version.isGone }.keys).subtracting(all)
+        var missing: Set<String> = []
+        // What was moved out of the library is somewhere else and not lost.
+        for id in Set(states.filter { !$0.value.version.isInTrash && !$0.value.version.isGone }.keys).subtracting(all) where await library.text(id) == nil { missing.insert(id) }
+        lost = missing
         for (id, state) in states where state.version.isInTrash && !state.version.isGone {
             guard let since = state.trashedAt, now().timeIntervalSince1970 - since > 30 * 86_400 else { continue }
             var text = SyncedText(state.version)
@@ -247,7 +267,9 @@ public actor LibrarySync {
 
     /// The version of this Mac, with its words, or nil if they can't be read now.
     private func current(_ id: String) async -> (LibraryText, SyncedVersion)? {
-        guard states[id]?.version.isGone != true, let here = await library.text(id) else { return nil }
+        guard states[id]?.version.isGone != true, var here = await library.text(id) else { return nil }
+        // A text that lies outside the library keeps the name it had there.
+        if here.name.isEmpty, let known = states[id]?.version.name { here.name = known }
         guard LibraryName.isSafe(here.name) else { return nil }
         var version = states[id]?.version ?? SyncedVersion(name: here.name, text: "")
         let old = states[id]
@@ -284,34 +306,45 @@ public actor LibrarySync {
     // MARK: - Looking
 
     private func look() async -> [String] {
-        let open = links.values.filter { $0.waits.map { $0 <= now() } ?? true }
+        let open = links.values.filter { !late.contains($0.relay.id) && $0.waits.map { $0 <= now() } ?? true }
         guard !open.isEmpty else { return [] }
         var reached: Set<String> = []
-        let (answers, answer) = AsyncStream<String?>.makeStream()
+        let (answers, answer) = AsyncStream<(String, Bool)?>.makeStream()
         for link in open {
             let id = link.relay.id
-            Task { let isThere = await self.look(at: id); answer.yield(isThere ? id : "") }
+            Task { let isThere = await self.look(at: id); await self.looked(at: id, isThere); answer.yield((id, isThere)) }
         }
         // The slowest never holds up the others.
-        var left = open.count, timer: Task<Void, Never>?
+        var asked = Set(open.map(\.relay.id)), timer: Task<Void, Never>?
         for await one in answers {
             guard let one else { break }
-            left -= 1
-            if !one.isEmpty { reached.insert(one); if timer == nil { let others = timing.others; timer = Task { try? await Task.sleep(for: others); answer.yield(nil) } } }
-            if left == 0 { break }
+            asked.remove(one.0)
+            if one.1 { reached.insert(one.0); if timer == nil { let others = timing.others; timer = Task { try? await Task.sleep(for: others); answer.yield(nil) } } }
+            if asked.isEmpty { break }
         }
         timer?.cancel()
-        // Whoever answers later is a new look.
-        if left > 0 { late += left }
+        for id in asked { if let isThere = looks.removeValue(forKey: id) { if isThere { reached.insert(id) } } else { late.insert(id) } }
+        looks = [:]
         return Array(reached)
     }
-    private var late = 0
+    /// Relays that are still being asked although the round went on. Nobody asks them twice.
+    private var late: Set<String> = []
+    private var looks: [String: Bool] = [:]
+
+    /// Whoever answers later is a new look.
+    private func looked(at id: String, _ isThere: Bool) {
+        guard late.remove(id) != nil else { looks[id] = isThere; return }
+        guard isThere else { return }
+        links[id]?.isFresh = true
+        if isRunning { isAsked = true } else { ask() }
+    }
 
     /// True if this Mac knows now what lies there.
     private func look(at id: String) async -> Bool {
         guard let link = links[id], let url = link.relay.url else { return false }
-        if link.isLive { return true }
-        link.state = .asking; tell()
+        // Looked at just now, only too late for the round before.
+        if link.isLive || link.isFresh { link.isFresh = false; return true }
+        if link.broken < 2 { link.state = .asking; tell() }
         let facts = await asking.facts(of: url)
         link.ahead = facts?.ahead ?? link.ahead
         if let ahead = link.ahead, ahead < -600 { fail(link, .wrongClock(-ahead)); return false }
@@ -335,12 +368,16 @@ public actor LibrarySync {
             guard let oldest = answer.events.map(\.createdAt).min() else { break }
             if new.isEmpty { if answer.events.count < page { break }; until = oldest - 1 } else { until = oldest }
         }
+        let before = link.memory.held
         if isWhole { link.memory.held = [:]; link.memory.looked = now().timeIntervalSince1970 }
         await ingest(events, link)
-        link.failures = 0; link.waits = nil; link.state = .inStep
+        // The very same event is as well compared as it was.
+        for (address, old) in before where link.memory.held[address]?.event == old.event && link.memory.held[address]?.checked == nil { link.memory.held[address]?.checked = old.checked }
+        link.failures = 0; link.waits = nil
+        // Until something was read back again, its yes means nothing.
+        link.state = link.broken > 1 ? .failing(Self.keepsNothing) : .inStep
         listen(link, session)
         remember(link)
-        if late > 0 { late -= 1; isAsked = true }
         return true
     }
 
@@ -424,16 +461,24 @@ public actor LibrarySync {
 
     private func takeIn() async {
         guard !waiting.isEmpty else { return }
-        guard await library.takesIn() else { waiting = [:]; return }
+        if await !library.takesIn() {
+            // Only what the author asked back, and only what isn't here.
+            let here = Set(await library.numbers())
+            waiting = waiting.filter { wanted.contains($0.key) || wantsMissing && !here.contains($0.key) }
+        }
+        wanted = []; wantsMissing = false
         for (id, found) in waiting {
             if lost.contains(id) { continue }
             let mine = await current(id)
             // A text that is known here but can't be read stays as it is.
-            if mine == nil, let state = states[id], !state.version.isGone { continue }
+            if mine == nil, let state = states[id], !state.version.isGone, !state.version.isInTrash { continue }
             let ancestors = await library.ancestors(of: id)
             guard let mine else {
                 // New here, or back from being gone.
-                var newest = SyncedVersion.newest(found + (states[id].map { [$0.version] } ?? [])), next = newest.removeFirst()
+                var own = states[id]?.version
+                // What was thrown away here has its words among the earlier versions. Without them it says the same as the others: an empty one would delete.
+                if let state = own, !state.isGone { own?.text = await ancestors.base(of: state.clock, state.clock)?.text ?? found[0].text }
+                var newest = SyncedVersion.newest(found + (own.map { [$0] } ?? [])), next = newest.removeFirst()
                 for one in found { await ancestors.keep(one) }
                 for one in newest { next = next.joined(with: one, base: await ancestors.base(of: next.clock, one.clock)) }
                 if next.isGone || next.isInTrash { if next.isGone || states[id] == nil { keep(next, id); waiting[id] = nil }; if next.isGone { continue } }
@@ -600,6 +645,7 @@ public actor LibrarySync {
         checking = Task { [weak self] in guard (try? await Task.sleep(for: pause)) != nil else { return }; await self?.readBack() }
     }
 
+    private static let keepsNothing = "It takes texts, but doesn’t give them back."
     private func unchecked(_ link: Link) -> [String] { link.memory.held.filter { $0.value.checked == nil && states[$0.value.text] != nil }.map(\.key) }
 
     /// - Parameter all: also what was compared before
@@ -613,6 +659,7 @@ public actor LibrarySync {
         let addresses = (all ? link.memory.held.filter { states[$0.value.text] != nil }.map(\.key) : unchecked(link)).sorted()
         guard !addresses.isEmpty else { return }
         let session = connections.session(url, link.relay.login)
+        var isMissing = false, isThere = false
         for start in stride(from: 0, to: addresses.count, by: 40) {
             let some = Array(addresses[start..<min(start + 40, addresses.count)])
             let expected = link.memory.held
@@ -621,15 +668,17 @@ public actor LibrarySync {
             for address in some {
                 guard let one = expected[address], link.memory.held[address] == one else { continue }
                 let there = answer.events.filter { $0.unsigned.uniqueTag("d") == address }.max { ($0.createdAt, $1.id.hex) < ($1.createdAt, $0.id.hex) }
-                if let there, there.id.hex == one.event, isWhole(there, one) { link.memory.held[address]?.checked = now().timeIntervalSince1970 }
-                else { link.memory.held[address] = nil; isAskedAfterCheck = true; if let there { await ingest([there], link) } }
+                if let there, there.id.hex == one.event, isWhole(there, one) { link.memory.held[address]?.checked = now().timeIntervalSince1970; isThere = true }
+                else { link.memory.held[address] = nil; isMissing = true; if let there { await ingest([there], link) } }
             }
         }
         await session.shutDown()
         remember(link)
-        if isAskedAfterCheck { isAskedAfterCheck = false; ask() }
+        guard isMissing else { if isThere { link.broken = 0 }; return }
+        link.broken += 1
+        // Once can happen. A relay that does it again gets everything anew, but later and later.
+        if link.broken > 1 { link.failures = max(link.failures, link.broken); fail(link, .failing(Self.keepsNothing)); scheduleRetry() } else { ask() }
     }
-    private var isAskedAfterCheck = false
 
     private func isWhole(_ event: NostrEvent, _ held: Held) -> Bool {
         switch try? LibraryItem(event, key) {
@@ -717,16 +766,38 @@ public actor LibrarySync {
     public func places(of id: String) -> [TextMerge.Place] { states[id]?.version.places ?? [] }
     /// The author chose, or gave the text another word for "missing": it comes back from the relays.
     public func bringBack(_ id: String) async {
+        if let state = states[id], state.version.isInTrash {
+            // Out of the Trash, on every Mac.
+            guard var last = await library.ancestors(of: id).base(of: state.version.clock, state.version.clock) else { return }
+            last.isInTrash = false
+            if await library.put(last, of: id, over: nil) { textChanged(id); await exchange() }
+            return
+        }
+        wanted.insert(id)
         states[id] = nil; try? folder.remove("\(id).json"); lost.remove(id)
-        for link in links.values { link.memory.looked = nil; await close(link) }
+        for link in links.values { link.memory.looked = nil }
+        startsAnew = true
         await exchange()
     }
+    private var wanted: Set<String> = [], wantsMissing = false
+
+    /// Everything that lies on the relays and not here, also into a folder that otherwise only sends.
+    public func bringBackMissing() async {
+        wantsMissing = true
+        for id in lost { states[id] = nil; try? folder.remove("\(id).json") }
+        lost = []
+        for link in links.values { link.memory.looked = nil }
+        startsAnew = true
+        await exchange()
+    }
+
     /// The author said so, in the app: the text goes to the Trash on every Mac.
-    public func throwAway(_ id: String) async {
-        guard let state = states[id] else { return }
+    /// - Parameter words: how it stood when it went, if that is newer than what was sent
+    public func throwAway(_ id: String, words: String? = nil) async {
+        guard let state = states[id], !state.version.isGone else { return }
         // Its last words are on a relay; only the word "Trash" is added.
-        guard let last = await library.ancestors(of: id).base(of: state.version.clock, state.version.clock) else { return }
-        var text = SyncedText(SyncedVersion(clock: state.version.clock, name: state.version.name, text: last.text, side: state.version.side))
+        guard let last = if let words { words } else { await library.ancestors(of: id).base(of: state.version.clock, state.version.clock)?.text } else { return }
+        var text = SyncedText(SyncedVersion(clock: state.version.clock, name: state.version.name, text: last, side: state.version.side))
         text.edit { $0.isInTrash = true }
         await settle(&text, id)
         lost.remove(id)

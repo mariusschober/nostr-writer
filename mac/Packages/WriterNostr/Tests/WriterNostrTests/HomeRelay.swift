@@ -109,7 +109,7 @@ actor TestLibrary: SyncedLibrary {
     func numbers() -> [String] { isPulledOut ? [] : texts.keys.sorted() }
     func text(_ id: String) -> LibraryText? { isPulledOut ? nil : texts[id] }
     func put(_ version: SyncedVersion, of id: String, over before: LibraryText?) -> Bool {
-        guard !isWriting, !isPulledOut, texts[id]?.text == before?.text else { return false }
+        guard !isWriting, !isPulledOut, texts[id]?.text == before?.text || before == nil && texts[id]?.isInTrash == true else { return false }
         puts += 1
         var side = version.side; side.asideGone = [:]
         texts[id] = LibraryText(id: id, name: version.name, text: version.text, side: side, isInTrash: version.isInTrash)

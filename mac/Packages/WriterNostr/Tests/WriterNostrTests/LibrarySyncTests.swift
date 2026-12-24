@@ -177,14 +177,20 @@ final class LibrarySyncTests: XCTestCase {
         XCTAssertEqual(new, mine)
         // It lost everything. Reading back finds out, and it gets it again.
         await relays["one"].set { $0.forget { _ in true } }
-        var status = await a.sync.current
         await a.sync.readBack(all: true)
         try await wait("everything again") { await relays["one"].stored.count > 5 }
         // It says yes and keeps nothing: that is no copy.
         await relays["two"].set { $0.forget { _ in true }; $0.mood = .takesButKeepsNothing }
-        await a.sync.checkEverything(); await a.sync.readBack()
-        status = await a.sync.current
-        XCTAssertEqual(status.relays.map(\.kept), [1, 0])
+        await a.sync.checkEverything()
+        try await wait("one copy") { await a.sync.readBack(); return await a.sync.current.relays.map(\.kept) == [1, 0] }
+        // It isn't sent the same again and again.
+        try await wait("a word about it") {
+            await a.sync.exchange(); await a.sync.readBack()
+            if case .failing(let why) = await a.sync.current.relays[1].state { return why.hasPrefix("It takes texts") }
+            return false
+        }
+        let status = await a.sync.current
+        XCTAssertEqual(status.relays[0].kept, 1)
         await a.sync.stop()
     }
 
@@ -200,6 +206,33 @@ final class LibrarySyncTests: XCTestCase {
         let text = await b.library.texts[id(1)]?.text
         XCTAssertEqual(text, long)
     }
+
+    func testOutOfTheTrashAndIntoAFolderThatOnlySends() async throws {
+        let relays = HomeRelays("one"), a = try await mac(relays), b = try await mac(relays)
+        await a.library.write(id(1), "One.", name: "One.md"); await a.library.write(id(2), "Two.", name: "Two.md"); await a.sync.exchange(); await b.sync.exchange()
+        // Thrown away with a last word that was never sent.
+        await a.library.set { $0.texts[Self.number(1)] = nil }
+        await a.sync.throwAway(id(1), words: "One. And more."); await a.sync.exchange(); await b.sync.exchange()
+        let gone = await b.library.texts[id(1)]
+        XCTAssertEqual(gone?.isInTrash, true); XCTAssertEqual(gone?.text, "One. And more.")
+        let trash = await b.sync.current.trash
+        XCTAssertEqual(trash, [id(1): "One.md"])
+        await b.sync.bringBack(id(1)); await a.sync.exchange()
+        let here = await a.library.texts[id(1)]
+        XCTAssertEqual(here?.isInTrash, false); XCTAssertEqual(here?.text, "One. And more.")
+        // A cloud drive takes nothing in, unless the author asks.
+        let c = try await mac(relays)
+        await c.library.set { $0.isOneWay = true }
+        await c.library.write(id(2), "Two, as the drive has it.", name: "Two.md"); await c.sync.exchange()
+        var names = await c.library.texts.keys.sorted()
+        XCTAssertEqual(names, [id(2)])
+        await c.sync.bringBackMissing()
+        names = await c.library.texts.keys.sorted()
+        let two = await c.library.texts[id(2)]?.text
+        XCTAssertEqual(names, [id(1), id(2)]); XCTAssertEqual(two, "Two, as the drive has it.")
+        for one in [a, b, c] { await one.sync.stop() }
+    }
+    private static func number(_ number: Int) -> String { String(format: "00000000-0000-0000-0000-%012d", number) }
 
     func testAWrongClockSendsNothing() async throws {
         let relays = HomeRelays("one"), a = try await mac(relays)
