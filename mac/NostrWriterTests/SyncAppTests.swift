@@ -14,7 +14,7 @@ final class SyncAppTests: XCTestCase {
     private var desks: [WriterDesk] = []
 
     override func setUp() async throws {
-        PrivateClipboard.use()
+        PrivateClipboard.use(); TestDocuments.use()
         setenv("NW_TEST_DEFAULTS", suite, 1)
         UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
         _ = NSApplication.shared
@@ -40,7 +40,7 @@ final class SyncAppTests: XCTestCase {
         var timing = LibrarySync.Timing()
         timing.pause = .milliseconds(30); timing.latest = .milliseconds(200); timing.others = .milliseconds(300); timing.readBack = .milliseconds(50)
         timing.retries = [.milliseconds(80)]; timing.burst = 5_000
-        desk.secondCopy.world = .init(transport: relays, asking: relays, timing: timing, machine: machine)
+        desk.secondCopy.world = .init(transport: relays, asking: relays, timing: timing, machine: machine, isInFront: { true })
         desks.append(desk)
         return desk
     }
@@ -76,6 +76,7 @@ final class SyncAppTests: XCTestCase {
         try await waitFor("what was there before to come here", seconds: 15) { self.words(one, "Mine.md") == "Mine was here before.\n" }
 
         // Written on in the first, and it stands in the closed file of the second.
+        text.page.editor.setSelectedRange(NSRange(location: text.page.editor.string.utf16.count, length: 0))
         text.type("Only for a knife.\n")
         await text.saveNow()
         try await waitFor("the new sentence", seconds: 15) { self.words(two, "On pencils.md")?.hasSuffix("Only for a knife.\n") == true }

@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import ObjectiveC
 import ImageIO
 import UniformTypeIdentifiers
 import WriterFoundation
@@ -99,4 +100,20 @@ func waitFor(_ what: String, seconds: Double = 5, file: StaticString = #filePath
         try await Task.sleep(for: .milliseconds(20))
     }
     XCTFail("Still waiting: \(what)", file: file, line: line)
+}
+
+/// The app's own list of file types says that a Markdown file is a `WriterDocument`.
+/// A test bundle has no such list, so opening a closed file by its place would fail.
+enum TestDocuments {
+    private static let installed: Bool = {
+        guard let original = class_getInstanceMethod(NSDocumentController.self, #selector(NSDocumentController.documentClass(forType:))),
+              let replacement = class_getInstanceMethod(NSDocumentController.self, #selector(NSDocumentController.nw_testDocumentClass(forType:))) else { return false }
+        method_exchangeImplementations(original, replacement)
+        return true
+    }()
+    static func use() { precondition(installed, "Markdown files could not be opened in the tests") }
+}
+
+private extension NSDocumentController {
+    @objc dynamic func nw_testDocumentClass(forType type: String) -> AnyClass? { WriterDocument.self }
 }

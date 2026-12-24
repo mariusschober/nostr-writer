@@ -61,8 +61,9 @@ final class PublishTests: XCTestCase {
         first.set(summary: "Why I stay with one sentence."); first.add(topic: "Writing, #attention")
         try await waitFor("the summary") { first.text.summary.hasPrefix("Why") && first.text.topics.count == 2 }
         let item = try await publish(first, center), event = try XCTUnwrap(item.event)
-        XCTAssertEqual(event.content, "She never looked up while she did it. I thought it was thrift.")
-        XCTAssertEqual(event.tags.map { $0[0] }, ["d", "title", "summary", "published_at", "t", "t"])
+        XCTAssertEqual(event.content, "She never looked up while she did it. I thought it was thrift.\n")
+        XCTAssertEqual(event.tags.map { $0[0] }, ["d", "title", "summary", "published_at", "t", "t", "L", "l"])
+        XCTAssertEqual(event.tags.last, ["l", "en", "ISO-639-1"])
         XCTAssertEqual(event.tags[0][1], "on-paying-attention")
         XCTAssertEqual(first.mode, .sent)
         XCTAssertTrue(PublishWords.arrival(item).title.hasPrefix("Published at"))
@@ -96,7 +97,7 @@ final class PublishTests: XCTestCase {
         other.publish()
         try await waitFor("the question") { other.question != nil }
         guard case .taken("bees", let found) = other.question else { return XCTFail("\(String(describing: other.question))") }
-        XCTAssertEqual(found?.content, "The first text about them.")
+        XCTAssertEqual(found?.content, "The first text about them.\n")
         XCTAssertFalse(other.canPublish)
         other.isNewOne()
         let item = try await publish(other, center)

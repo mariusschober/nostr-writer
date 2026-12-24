@@ -50,6 +50,7 @@ final class SecondCopy: ObservableObject {
         var asking: any RelayAsking = RelayInformation()
         var timing = LibrarySync.Timing()
         var machine = SecondCopy.machine
+        var isInFront: @MainActor () -> Bool = { NSApp?.isActive ?? true }
     }
 
     @Published private(set) var settings = Settings() { didSet { if settings != oldValue { write() } } }
@@ -148,7 +149,7 @@ final class SecondCopy: ObservableObject {
         watchNetwork()
         await desk.versions.seal(with: key)
         await new.use(settings.relays)
-        if NSApp?.isActive ?? true { stepForward() }
+        if world.isInFront() { stepForward() }
     }
 
     private func stop() async {

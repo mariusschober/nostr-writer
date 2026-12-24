@@ -262,7 +262,7 @@ final class LibrarySyncTests: XCTestCase {
         let relays = HomeRelays("one"), a = try await mac(relays, machine: "A")
         await a.library.write(id(1), "One."); await a.sync.exchange()
         let copy = try folder()
-        for name in try FileManager.default.contentsOfDirectory(atPath: a.folder.url.path) where name != "Mac.json" { try copy.write(Data(contentsOf: a.folder.url.appending(path: name)), to: name) }
+        for name in try FileManager.default.contentsOfDirectory(atPath: a.folder.url.path) where name != "Mac.json" && !name.hasPrefix(".") { try copy.write(Data(contentsOf: a.folder.url.appending(path: name)), to: name) }
         await a.library.write(id(1), "One. After the backup."); await a.sync.textChanged(id(1)); await a.sync.exchange(); await a.sync.stop()
         let b = TestLibrary(); await b.write(id(1), "One. After the restore.")
         let again = try await mac(relays, b, in: copy, machine: "A")

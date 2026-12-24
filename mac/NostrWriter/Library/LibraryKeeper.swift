@@ -148,6 +148,8 @@ final class LibraryKeeper: ObservableObject {
            let place = desk.open(.init(number: number, path: known.path, bookmark: known.bookmark, frame: .init(x: 0, y: 0, width: 0, height: 0))) { (url, lease) = (place.url, place.lease) }
         guard let document = try await NSDocumentController.shared.openDocument(withContentsOf: url, display: false).0 as? WriterDocument else { throw CocoaError(.fileReadUnknown) }
         if let lease { document.retainSelectedScope(lease) }
+        // Only the page gives a text its number, its notes and the state of its file.
+        guard document.openPage() != nil else { throw CocoaError(.fileReadUnknown) }
         return document
     }
 

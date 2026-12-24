@@ -37,7 +37,8 @@ final class PDFExportTests: XCTestCase {
         let result = try PDFExport.render(Fixture.snapshot(text, options: options ?? self.options(.editorial, .a4)))
         return (result, try XCTUnwrap(PDFDocument(data: result.data)))
     }
-    private func squeezed(_ text: String?) -> String { (text ?? "").filter { !$0.isWhitespace } }
+    /// PDFKit says where a picture stands with a sign of its own, sometimes between two words.
+    private func squeezed(_ text: String?) -> String { (text ?? "").filter { !$0.isWhitespace && $0 != "\u{FFFC}" } }
 
     func testEveryTemplateAndPaperKeepsTextLinksOutlineAndMargins() throws {
         for template in ExportJob.Template.allCases {

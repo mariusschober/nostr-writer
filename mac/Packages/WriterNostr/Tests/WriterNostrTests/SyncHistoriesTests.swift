@@ -3,6 +3,9 @@ import WriterFoundation
 import XCTest
 @testable import WriterNostr
 
+/// Xcode has a type of this name too.
+typealias LibraryItem = WriterNostr.LibraryItem
+
 /// Deterministic, so a failing history can be replayed: `FIRST=812 HISTORIES=1`.
 private struct Seeded: RandomNumberGenerator {
     var state: UInt64

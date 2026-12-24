@@ -276,8 +276,8 @@ final class SessionController {
     func endFarewell() {
         guard ending != nil else { return }
         closeFarewell()
-        if center.state.phase == .completed { center.afterGoal(.endSession) }
-        center.putBack()
+        // Ending it puts the window back as well.
+        if center.state.phase == .completed { center.afterGoal(.endSession) } else { center.putBack() }
     }
 
     /// Nothing of a session is left. The keyhole stays if it has to say why.

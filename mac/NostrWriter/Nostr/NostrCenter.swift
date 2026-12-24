@@ -96,7 +96,10 @@ final class NostrCenter: ObservableObject {
             watching = Task { [weak self] in
                 for await items in await services.publisher.updates() {
                     guard let self else { return }
+                    let before = self.publications
                     self.outbox = items
+                    // What was found on the relays before is no longer all there is.
+                    if self.publications != before { self.ownArticles = [:] }
                     self.followNetworkIfNeeded()
                     self.stayAliveWhileSending()
                     NotificationCenter.default.post(name: Self.didChange, object: self)

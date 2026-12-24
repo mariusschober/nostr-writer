@@ -37,7 +37,7 @@ final class SayModel: ObservableObject {
     func begin(with words: String, from article: ArticleNote.Published?) {
         let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, !soon.isRunning, !isSending else { return }
-        if !isLoaded { isLoaded = true; text = desk.quickNote }
+        if !isLoaded { isLoaded = true; if text.isEmpty { text = desk.quickNote } }
         let before = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !before.contains(words) { text = before.isEmpty ? words : before + "\n\n" + words }
         self.article = article

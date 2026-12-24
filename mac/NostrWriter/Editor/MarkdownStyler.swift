@@ -51,12 +51,14 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
     var typing: [NSAttributedString.Key: Any] { [.font: font, .foregroundColor: WriterColor.ink, .paragraphStyle: plain] }
 
     /// Every line is as high as the design says, whatever stands in it.
-    private func paragraph(_ cut: WriterFace.Cut, first: CGFloat, head: CGFloat) -> NSParagraphStyle {
+    private func paragraph(_ cut: WriterFace.Cut, first: CGFloat, head: CGFloat, isFromRight: Bool = false) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle(), natural = min(WriterFace.natural(face.font(cut)), cut.line)
         style.minimumLineHeight = natural; style.maximumLineHeight = natural
         style.lineSpacing = cut.line - natural
         style.firstLineHeadIndent = first; style.headIndent = head; style.tailIndent = -gutter
         style.tabStops = []; style.defaultTabInterval = Self.step
+        // Only a direction that is said turns the two indents round.
+        if isFromRight { style.baseWritingDirection = .rightToLeft }
         return style.copy() as! NSParagraphStyle
     }
 
@@ -208,6 +210,20 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
 
     private func empty(after heading: Int) -> NSParagraphStyle { heading == 0 ? plain : lowered[heading == 1 ? 28 : 12] ?? plain }
 
+    /// Whether the first letter with a direction is an Arabic or a Hebrew one.
+    private static func isFromRight(_ letters: ArraySlice<UInt16>) -> Bool {
+        for letter in letters {
+            switch letter {
+            case 0..<0x41, 0x5B..<0x61, 0x7B..<0xAA, 0x2000..<0x2070: continue
+            // The high halves 0xD802, 0xD803, 0xD83A and 0xD83B begin the rarer scripts from the right.
+            case 0x590..<0x900, 0xFB1D..<0xFE00, 0xFE70..<0xFEFF, 0xD802...0xD803, 0xD83A...0xD83B: return true
+            case 0xD83C...0xD83E, 0xDC00..<0xE000: continue
+            default: return false
+            }
+        }
+        return false
+    }
+
     private static func isFence(_ line: String) -> Bool {
         let start = line.drop { $0 == " " }
         return start.hasPrefix("```") || start.hasPrefix("~~~")
@@ -237,7 +253,7 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
             let sign = String(decoding: letters[..<mark.length], as: UTF16.self), width = width(of: sign.last == " " ? sign : sign + " "), head = gutter + CGFloat(mark.level) * Self.step
             // The empty line of a quotation has no space behind its sign, and it stands below the others all the same.
             // A sign wider than the gutter moves the words right, never out of the window.
-            dress(base, paragraph(base, first: max(0, head - width), head: max(head, width)))
+            dress(base, paragraph(base, first: max(0, head - width), head: max(head, width), isFromRight: Self.isFromRight(letters[mark.length...])))
             let hanging = NSRange(location: 0, length: mark.length)
             storage.addAttribute(.font, value: font, range: part(hanging))
             set(.mark, hanging)
