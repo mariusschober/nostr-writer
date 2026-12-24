@@ -30,7 +30,17 @@ At 9003a85 all 130 storage, 63 Nostr and 73 app tests passed on the owner's Mac 
 
 ### The complete new app
 
-At 323ddd6 on the owner's Mac: 175 app tests that show no window pass or skip themselves, some of them after a repair in a second run of their group; the packages for text, storage, Nostr and export pass. Copies on relays, publishing and sessions were tested against stand-ins. `release.sh --rehearse` made an app for Apple and Intel processors, 29 MB, and the strict check of its signature passed. Not run: tests with real clicks, `measure.sh`, VoiceOver by ear, public relays, a real iCloud Drive, a Developer ID signature.
+On the owner's Mac, 24 December 2026:
+
+- App tests that show no window: 175 at 22c6036, none failed, 4 skipped themselves. The packages for text, storage, Nostr and export pass.
+- Tests with real clicks at 8f15ae6 or shortly before: all 11 passed, three of them after they had been rewritten for the new app. Two, a new name and the accessibility audit, were not repeated after the last repairs of colours and settings.
+- The app was ended by force in the middle of a sentence and opened again: the words were back up to the last few, and the app said so.
+- A locked session started, held, and let the author out after ten seconds. The presentation of the Mac was restored.
+- First article, revision, new name and a single sentence against practice relays.
+- Every view drawn in three papers, some in the smallest window and with large text.
+- Known: in a text of 100,000 words one letter near the beginning took about half a second in each of two runs.
+
+Not run: VoiceOver by ear, public relays, other Nostr apps, a real iCloud Drive, two real Macs, the camera, a printer, an hour in the background, a Developer ID signature.
 
 ### Any text at all
 
