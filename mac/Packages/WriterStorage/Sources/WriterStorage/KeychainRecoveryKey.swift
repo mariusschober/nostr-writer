@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 import LocalAuthentication
 import Security
@@ -111,7 +115,7 @@ public actor KeychainRecoveryKey: RecoveryKeyProviding {
             // Security does not distinguish device lock from required interaction.
             throw RecoveryKeyError.locked("The recovery key is locked or requires authentication. Unlock and retry.")
         case errSecMissingEntitlement:
-            throw RecoveryKeyError.unavailable("The application's signing configuration does not permit recovery key access.")
+            throw RecoveryKeyError.unavailable("The application’s signing configuration does not permit recovery key access.")
         case errSecDecode:
             throw RecoveryKeyError.unavailable("The recovery key item is malformed. Existing recovery data was preserved.")
         default:

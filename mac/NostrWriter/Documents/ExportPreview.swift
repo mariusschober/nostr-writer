@@ -34,12 +34,11 @@ final class ExportPreviewModel: ObservableObject {
 
     /// Loads this document's own settings once, then typesets.
     func start() {
-        guard let document, let library = document.recoveryLibrary, let id = document.sessionSnapshot?.documentID else { return render() }
+        guard let document else { return }
         rendering = Task { [weak self] in
-            await document.awaitRecoveryAttachment()
-            let saved = try? await library.exportOptions(id)
+            await document.awaitNumber()
             guard let self, !Task.isCancelled else { return }
-            if let saved { self.options = saved }
+            if let saved = document.exportOptions { self.options = saved }
             self.hasLoaded = true
             self.render()
         }
@@ -55,7 +54,7 @@ final class ExportPreviewModel: ObservableObject {
         rendering?.cancel()
         isRendering = true
         rendering = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             self?.render()
         }
@@ -103,11 +102,7 @@ final class ExportPreviewModel: ObservableObject {
         }
     }
 
-    private func save() {
-        guard let library = document?.recoveryLibrary, let id = document?.sessionSnapshot?.documentID else { return }
-        let options = options
-        Task { try? await library.recordExportOptions(options, for: id) }
-    }
+    private func save() { document?.exportOptions = options }
 
     /// Waits until the pages on screen belong to the current text.
     func settled() async -> Bool {
@@ -127,7 +122,6 @@ final class ExportPreviewModel: ObservableObject {
 
 struct ExportPreviewView: View {
     @ObservedObject var model: ExportPreviewModel
-    var onClose: () -> Void
     var onExport: (ExportFormat) -> Void
     var onPrint: () -> Void
     @State private var showsOptions = false
@@ -136,8 +130,6 @@ struct ExportPreviewView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Button { onClose() } label: { Label("Back to Writing", systemImage: "chevron.left") }
-                    .keyboardShortcut(.cancelAction).accessibilityIdentifier("preview-close")
                 Spacer(minLength: 0)
                 Picker("Style", selection: $model.options.template) {
                     Text("Editorial").tag(ExportJob.Template.editorial)
@@ -201,7 +193,7 @@ struct ExportPreviewView: View {
     private var status: String {
         guard let pages = model.pages else { return model.isRendering ? "Setting the pages…" : "No pages yet" }
         let count = pages.pageCount == 1 ? "1 page" : "\(pages.pageCount) pages"
-        let version = model.revision.map { " · version \($0) of your text" } ?? ""
+        let version = model.revision.flatMap { $0 == 0 ? nil : " · version \($0) of your text" } ?? ""
         return count + version + (model.isStale ? " · your text has changed since" : "")
     }
 
@@ -218,6 +210,7 @@ struct ExportPreviewView: View {
                 .font(.callout).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
         }
         .padding(18).frame(width: 340)
+        .leavesWordsToTheAuthor()
     }
 
     private var warnings: some View {
@@ -306,33 +299,21 @@ final class ExportPreviewController {
     private let hosting: NSHostingView<ExportPreviewView>
     private weak var window: NSWindow?
 
-    init(document: WriterDocument, window: NSWindow, onClose: @escaping () -> Void) {
+    init(document: WriterDocument, window: NSWindow) {
         let model = ExportPreviewModel(document: document)
         self.model = model
         self.window = window
-        hosting = NSHostingView(rootView: ExportPreviewView(model: model, onClose: onClose, onExport: { _ in }, onPrint: {}))
-        hosting.rootView = ExportPreviewView(model: model, onClose: onClose,
+        hosting = NSHostingView(rootView: ExportPreviewView(model: model, onExport: { _ in }, onPrint: {}))
+        hosting.rootView = ExportPreviewView(model: model,
             onExport: { [weak self] in self?.export($0) }, onPrint: { [weak self] in self?.printPages() })
+        hosting.sizingOptions = []; hosting.safeAreaRegions = []
         hosting.setAccessibilityLabel("Preview and export")
     }
 
-    func show(in root: NSView) {
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        // The window's own minimum decides the size, never the preview.
-        hosting.sizingOptions = []
-        root.addSubview(hosting)
-        NSLayoutConstraint.activate([
-            hosting.leadingAnchor.constraint(equalTo: root.leadingAnchor), hosting.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            hosting.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor), hosting.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-        ])
-        window?.makeFirstResponder(hosting)
-        model.start()
-    }
+    var view: NSView { hosting }
 
-    func remove() {
-        model.cancel()
-        hosting.removeFromSuperview()
-    }
+    func start() { model.start() }
+    func stop() { model.cancel() }
 
     func export(_ format: ExportFormat) {
         Task {

@@ -104,6 +104,120 @@ final class PrivateDraftTests: XCTestCase {
         XCTAssertEqual(listing.drafts.map(\.content), ["local, more"])
     }
 
+    func testTypingWithoutAPauseStillGoesOut() async throws {
+        var pace = DraftTiming()
+        pace.quiet = .milliseconds(400); pace.betweenVersions = .milliseconds(300); pace.longestWait = .milliseconds(300)
+        let harness = try Harness(relays: ["one"], pace: pace), id = DocumentID()
+        let identity = try await ready(harness, source("", id: id))
+        let start = ContinuousClock.now
+        var revision: UInt64 = 0
+        while ContinuousClock.now - start < .seconds(2) {
+            revision += 1
+            await harness.drafts.documentChanged(try source("t\(revision)", id: id, revision: revision), metadata: .init(title: "t"), identityID: identity.id)
+            try await Task.sleep(for: .milliseconds(4))
+        }
+        let sent = await harness.relay(0).eventsReceived.count
+        XCTAssertGreaterThanOrEqual(sent, 2)
+        XCTAssertLessThanOrEqual(sent, 8, "and never faster than its pace")
+    }
+
+    func testAnUnansweredConflictIsFoundAgainAfterARelaunch() async throws {
+        let key = NostrSecretKey.generate(), harness = try Harness(relays: ["one"]), document = try source("local"), id = document.documentID.rawValue
+        let identity = try await ready(harness, document, key: key)
+        await harness.drafts.documentChanged(document, metadata: .init(title: "t"), identityID: identity.id)
+        await harness.drafts.flush(documentID: id)
+        try await eventually("stored") { await harness.relay(0).stored.count == 1 }
+        let stored = await harness.relay(0).stored.values.first
+        let first = try XCTUnwrap(stored)
+        await harness.relay(0).store(try wrapped("from the other Mac", key, identifier: XCTUnwrap(first.unsigned.uniqueTag("d")), createdAt: first.createdAt + 10))
+        _ = try await harness.drafts.fetch(identityID: identity.id)
+
+        try await harness.relaunch()
+        await harness.drafts.use(privateRelays: harness.urls)
+        let early = await harness.drafts.state(documentID: id, identityID: identity.id)
+        XCTAssertEqual(early, .newerVersionWaiting)
+        let sent = await harness.relay(0).eventsReceived.count
+        await harness.drafts.documentChanged(try source("local, more", id: document.documentID, revision: 2), metadata: .init(title: "t"), identityID: identity.id)
+        await harness.drafts.flush(documentID: id)
+        guard case .conflict(let remote) = await harness.drafts.state(documentID: id, identityID: identity.id) else { return XCTFail("the author has to see it") }
+        XCTAssertEqual(remote.content, "from the other Mac")
+        let after = await harness.relay(0).eventsReceived.count
+        XCTAssertEqual(after, sent)
+    }
+
+    func testAMacThatWasAwayLooksBeforeItWrites() async throws {
+        let key = NostrSecretKey.generate(), harness = try Harness(relays: ["one"]), document = try source("Chapter 1."), id = document.documentID.rawValue
+        await harness.relay(0).set { $0.replaces = true }
+        let identity = try await ready(harness, document, key: key)
+        await harness.drafts.documentChanged(document, metadata: .init(title: "t"), identityID: identity.id)
+        await harness.drafts.flush(documentID: id)
+        try await eventually("stored") { await harness.relay(0).stored.count == 1 }
+        let stored = await harness.relay(0).stored.values.first
+        let first = try XCTUnwrap(stored)
+        try await harness.relaunch()
+        await harness.drafts.use(privateRelays: harness.urls)
+        // Meanwhile something newer arrived under the same address.
+        await harness.relay(0).store(try wrapped("Chapter 1. Chapter 2.", key, identifier: XCTUnwrap(first.unsigned.uniqueTag("d")), createdAt: first.createdAt + 5))
+        await harness.drafts.documentChanged(try source("Chapter 1. And", id: document.documentID, revision: 2), metadata: .init(title: "t"), identityID: identity.id)
+        await harness.drafts.flush(documentID: id)
+        guard case .conflict(let remote) = await harness.drafts.state(documentID: id, identityID: identity.id) else { return XCTFail("expected a conflict") }
+        XCTAssertEqual(remote.content, "Chapter 1. Chapter 2.")
+        let sent = await harness.relay(0).eventsReceived.count
+        XCTAssertEqual(sent, 1, "nothing was written over it")
+    }
+
+    func testTwoMacsNeverShareAnAddress() async throws {
+        let key = NostrSecretKey.generate(), harness = try Harness(relays: ["one"]), document = try source("Chapter 1.")
+        await harness.relay(0).set { $0.replaces = true }
+        let identity = try await ready(harness, document, key: key)
+        await harness.drafts.documentChanged(document, metadata: .init(title: "t"), identityID: identity.id)
+        await harness.drafts.flush(documentID: document.documentID.rawValue)
+        try await eventually("stored") { await harness.relay(0).stored.count == 1 }
+        let sofa = try await harness.anotherMac("sofa", key: key), there = DocumentID()
+        let found = try await sofa.drafts.fetch(identityID: sofa.me.id)
+        try await sofa.drafts.adopt(XCTUnwrap(found.drafts.first), documentID: there.rawValue, identityID: sofa.me.id)
+        await sofa.drafts.documentChanged(try source("Chapter 1. Chapter 2.", id: there), metadata: .init(title: "t"), identityID: sofa.me.id)
+        await sofa.drafts.flush(documentID: there.rawValue)
+        try await eventually("both stored") { await harness.relay(0).stored.count == 2 }
+        let all = try await sofa.drafts.fetch(identityID: sofa.me.id)
+        XCTAssertEqual(Set(all.drafts.map(\.content)), ["Chapter 1.", "Chapter 1. Chapter 2."])
+    }
+
+    func testARelayThatDoesNotAnswerGetsNothingUntilItDoes() async throws {
+        let harness = try Harness(relays: ["one"]), document = try source("a"), id = document.documentID.rawValue
+        let identity = try await ready(harness, document)
+        await harness.drafts.documentChanged(document, metadata: .init(title: "t"), identityID: identity.id)
+        await harness.drafts.flush(documentID: id)
+        try await eventually("stored") { await harness.relay(0).stored.count == 1 }
+        try await harness.relaunch()
+        await harness.drafts.use(privateRelays: harness.urls)
+        await harness.relay(0).set { $0.refusesConnections = true }
+        await harness.drafts.documentChanged(try source("ab", id: document.documentID, revision: 2), metadata: .init(title: "t"), identityID: identity.id)
+        await harness.drafts.flush(documentID: id)
+        let waiting = await harness.drafts.state(documentID: id, identityID: identity.id)
+        XCTAssertEqual(waiting, .failed(PrivateDraftError.noAnswer.errorDescription!))
+        await harness.relay(0).set { $0.refusesConnections = false }
+        try await eventually("sent by itself") { await harness.relay(0).eventsReceived.count == 2 }
+    }
+
+    func testACopyThatNeedsALoginToComeBackSaysSo() async throws {
+        let key = NostrSecretKey.generate(), harness = try Harness(relays: ["private"]), document = try source("three months of work"), id = document.documentID.rawValue
+        await harness.relay(0).set { $0.requiresLoginToRead = true; $0.replaces = true }
+        let mac = try await harness.anotherMac("mac", key: key), relay = harness.urls[0]
+        try await mac.drafts.enable(documentID: id, location: nil, identityID: mac.me.id)
+        await mac.drafts.documentChanged(document, metadata: .init(title: "t"), identityID: mac.me.id)
+        await mac.drafts.flush(documentID: id)
+        try await eventually("told") { await mac.drafts.state(documentID: id, identityID: mac.me.id) == .needsLogin(relay) }
+        var settings = RelaySettings(); settings.draftRelays = [relay.description]; settings.loginRelays = [relay.description]
+        try await mac.settings.save(settings, for: mac.me.id)
+        await mac.pool.closeAll()
+        await mac.drafts.loginAllowed()
+        let state = await mac.drafts.state(documentID: id, identityID: mac.me.id)
+        XCTAssertEqual(state, .accepted(1, total: 1))
+        let listing = try await mac.drafts.fetch(identityID: mac.me.id)
+        XCTAssertEqual(listing.drafts.map(\.content), ["three months of work"])
+    }
+
     func testExpiredDeletedForeignAndUnreadableDrafts() async throws {
         let key = NostrSecretKey.generate(), harness = try Harness(), document = try source("x"), relay = harness.relay(0)
         let identity = try await ready(harness, document, key: key)

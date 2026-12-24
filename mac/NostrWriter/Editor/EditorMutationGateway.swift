@@ -44,12 +44,12 @@ struct WriteInputPolicy: Equatable {
 final class EditorMutationGateway {
     private unowned let document: WriterDocument
     private weak var editor: MarkdownTextView?
+    private weak var page: PageStorage?
     private var pending: Pending?
-    /// Cause of an observed change whose range could not be mapped to the
-    /// document revision (for example an input-method commit, where the marked
-    /// composition offsets are editor-local). The cause is still real even when
-    /// only a coarse whole-document range can be recorded.
-    private var unmappedOrigin: EditOrigin?
+    /// What the page has changed since the last revision, as the text storage
+    /// reported it. While an input method composes, it covers the composition.
+    private var changed: EditSpan?
+    private var reports = 0
     /// Stage 07 input-policy seam. Defaults to the ordinary writing policy.
     var inputPolicy = WriteInputPolicy()
     /// Set when the policy refused an external insertion, so the UI can explain
@@ -68,16 +68,30 @@ final class EditorMutationGateway {
     private var declaredOrigin: EditOrigin?
     private var isReconciling = false
 
+    /// What a key or a command said it was going to do.
     private struct Pending {
-        let revision: Revision
-        let range: ByteRange
-        let replacement: Data
+        let range: NSRange
+        let replacement: String
         let origin: EditOrigin
+        /// The last thing the page reported is what was said.
+        var isConfirmed = false
+
+        var span: EditSpan { EditSpan(range.location..<(range.location + replacement.utf16.count), delta: replacement.utf16.count - range.length) }
+        func fits(_ new: Range<Int>, delta: Int) -> Bool {
+            delta == replacement.utf16.count - range.length && new.lowerBound <= range.location && new.upperBound >= range.location + replacement.utf16.count
+        }
     }
 
     init(document: WriterDocument) { self.document = document }
 
-    func attach(_ editor: MarkdownTextView) { self.editor = editor }
+    func attach(_ editor: MarkdownTextView, page: PageStorage) { self.editor = editor; self.page = page }
+
+    /// The text storage changed. Nothing is published before the change is over.
+    func pageChanged(_ new: Range<Int>, delta: Int) {
+        if changed == nil { changed = EditSpan(new, delta: delta); reports = 1 } else { changed?.add(new, delta: delta); reports += 1 }
+        let isConfirmed = pending?.fits(new, delta: delta) == true
+        pending?.isConfirmed = isConfirmed
+    }
 
     /// Runs `body` with an explicit, declared cause so programmatic edits keep
     /// their real origin (formatting, find/replace, dictation) rather than
@@ -85,15 +99,25 @@ final class EditorMutationGateway {
     func performProgrammatic(origin: EditOrigin, _ body: () -> Void) {
         declaredOrigin = origin
         editor?.setProgrammaticDelivery(origin)
-        defer { declaredOrigin = nil }
+        defer { declaredOrigin = nil; editor?.forgetDelivery() }
         body()
+    }
+
+    /// Runs `body`, which puts another version of the text on the page in small
+    /// changes, and commits them as one. No policy stands in its way: these are
+    /// the author's own words from elsewhere.
+    func takeIn(as origin: EditOrigin = .externalReload, _ body: () -> Void) {
+        isReconciling = true
+        body()
+        isReconciling = false
+        commitWhatChanged(as: origin)
     }
 
     /// Records the observed cause before a text change.
     @discardableResult
     func shouldChange(in range: NSRange, replacement: String?) -> Bool {
         guard !isReconciling else { return true }
-        guard let snapshot = document.sessionSnapshot else { pending = nil; return true }
+        guard document.sessionSnapshot != nil else { pending = nil; return true }
         // Read the declared programmatic cause before consuming the delivery,
         // which clears both fields.
         let declaredProgrammatic = editor?.programmaticOrigin
@@ -116,96 +140,116 @@ final class EditorMutationGateway {
             pending = nil
             return true
         }
-        guard let nativeRange = try? NativeRange(location: range.location, length: range.length),
-              range.location + range.length <= snapshot.utf16Count,
-              let byteRange = try? snapshot.byteRange(for: nativeRange) else {
-            // The range is editor-local (input-method composition) or otherwise
-            // not addressable in this revision. Keep the observed cause so the
-            // resulting change is not mislabelled an unexplained gap.
-            unmappedOrigin = origin
-            pending = nil
-            return true
-        }
-        pending = Pending(revision: snapshot.revision, range: byteRange,
-                          replacement: Data(replacement.utf8), origin: origin)
+        pending = Pending(range: range, replacement: replacement, origin: origin)
         return true
     }
 
     /// Commits exactly one receipt for the mutation that just happened.
+    ///
+    /// What the storage reported is the edit. Its cause is the one that was
+    /// announced, if the report confirms the announcement; otherwise the cause is
+    /// the one a command declared, or an honest gap.
     func didChange() {
-        guard !isReconciling, let editor, let snapshot = document.sessionSnapshot else { return }
         // Intermediate input-method composition is not a committed edit.
-        if editor.hasMarkedText() { return }
-        let live = Self.bytes(of: editor)
-        if live == snapshot.utf8 { pending = nil; return }
+        guard !isReconciling, let editor, !editor.hasMarkedText() else { return }
+        guard let changed else { pending = nil; return }
+        let said = pending
+        if let said, said.isConfirmed, reports == 1, commit(said.span, as: said.origin, isPrediction: true) { return }
+        let origin: EditOrigin = if let said, Self.isCertain(said) { said.origin } else { undoing ?? declaredOrigin ?? .unknown }
+        commit(changed, as: origin)
+    }
 
-        // A predicted range is only usable when applying it reproduces the live
-        // editor byte-for-byte. During composition inside existing text a
-        // numerically valid range can address different content, so an
-        // unverified prediction is discarded rather than published as a
-        // revision. The observed cause is still preserved for the fallback.
-        if let pending, pending.revision == snapshot.revision,
-           predictedPost(pending, snapshot: snapshot) == live {
-            self.pending = nil
-            self.unmappedOrigin = nil
-            let command = EditCommand(id: UUID(), expectedRevision: pending.revision, range: pending.range,
-                                      replacement: pending.replacement, origin: pending.origin, undoGroup: UUID())
-            do {
-                try document.applyObserved(command, capture: capture(for: pending.origin))
-                return
-            } catch {
-                // A stale range is real evidence of concurrent change; fall through.
-            }
+    /// Whether a cause covers more than the one range it was announced for: a
+    /// composition consists of several, and so do undoing and replacing everywhere.
+    private static func isCertain(_ said: Pending) -> Bool {
+        switch said.origin {
+        case .undo, .redo, .findReplace: true
+        case .nativeIMECommit, .nativeIMEUpdate: said.isConfirmed
+        default: false
         }
-        self.pending = nil
-        let fallback = unmappedOrigin ?? declaredOrigin
-        unmappedOrigin = nil
-        reconcileWithWholeDocument(live: live, snapshot: snapshot, cause: fallback)
     }
 
-    /// The exact bytes a pending prediction would produce against the base
-    /// revision, or nil when its range is not addressable there.
-    private func predictedPost(_ pending: Pending, snapshot: SourceSnapshot) -> Data? {
-        let bytes = snapshot.utf8
-        guard pending.range.lowerBound >= 0,
-              pending.range.upperBound <= bytes.count,
-              pending.range.lowerBound <= pending.range.upperBound,
-              (try? snapshot.nativeRange(for: pending.range)) != nil else { return nil }
-        var next = bytes
-        next.replaceSubrange(pending.range.lowerBound..<pending.range.upperBound, with: pending.replacement)
-        return next
+    /// Reconciles the document with the page after a change that came without a
+    /// callback of the text view, such as undo through the undo manager.
+    func commitWhatChanged(as origin: EditOrigin) {
+        guard let changed else { pending = nil; return }
+        commit(changed, as: origin)
     }
 
-    /// Reconciles the document with the live editor after an out-of-band change
-    /// (native undo/redo without a delegate callback, external reload, recovery).
-    func commitWholeDocument(origin: EditOrigin) {
-        guard let editor, let snapshot = document.sessionSnapshot else { return }
-        pending = nil
-        unmappedOrigin = nil
-        reconcileWithWholeDocument(live: Self.bytes(of: editor), snapshot: snapshot, cause: origin)
+    /// Publishes one stretch of the page as the next revision.
+    /// - Parameter isPrediction: only if the page confirms it; false if it doesn't.
+    @discardableResult
+    private func commit(_ span: EditSpan, as origin: EditOrigin, isPrediction: Bool = false) -> Bool {
+        guard let source = document.sessionSnapshot, let page else { return false }
+        let edit = edit(span, of: page, since: source)
+        if isPrediction, edit == nil { return false }
+        changed = nil; pending = nil; reports = 0
+        guard let (range, words) = edit else { takeWholePage(cause: origin); return true }
+        // The same letters again are no edit.
+        guard source.utf8[range.lowerBound..<range.upperBound] != words else { return true }
+        publish(range, words, as: origin)
+        return true
     }
 
-    private static func bytes(of editor: MarkdownTextView) -> Data {
-        guard let storage = editor.textStorage else { return Data(editor.string.utf8) }
-        return NativeText.utf8(of: storage.mutableString)
+    /// The bytes of a stretch before and after, or nil if the paragraphs around
+    /// it would then not read as they do on the page.
+    private func edit(_ span: EditSpan, of page: PageStorage, since source: SourceSnapshot) -> (ByteRange, Data)? {
+        let facts = page.facts
+        guard span.start <= span.newEnd, span.newEnd <= facts.utf16, let lower = page.byte(at: span.start), let end = page.byte(at: span.newEnd) else { return nil }
+        // Behind the stretch nothing changed, so the old end is as far from the end.
+        let upper = source.byteCount - (facts.utf8 - end)
+        guard lower <= upper, let range = try? ByteRange(lowerBound: lower, upperBound: upper) else { return nil }
+        let words = NativeText.utf8(of: page.read(span.start..<span.newEnd))
+        let (_, first) = facts.place(span.start), (last, lastStart) = facts.place(span.newEnd)
+        let stop = lastStart + facts.paragraphs[last].utf16
+        let around = NativeText.utf8(of: page.read(first..<stop))
+        guard let from = page.byte(at: first), around.count - (lower - from) - words.count >= 0 else { return nil }
+        let rest = around.count - (lower - from) - words.count
+        guard upper + rest <= source.byteCount,
+              source.utf8[from..<lower] + words + source.utf8[upper..<(upper + rest)] == around else { return nil }
+        return (range, words)
     }
 
-    private func reconcileWithWholeDocument(live: Data, snapshot: SourceSnapshot, cause: EditOrigin?) {
-        guard live != snapshot.utf8 else { return }
-        guard let range = try? ByteRange(lowerBound: 0, upperBound: snapshot.byteCount) else { return }
-        let origin = cause ?? .unknown
+    private func publish(_ range: ByteRange, _ words: Data, as origin: EditOrigin) {
+        guard let source = document.sessionSnapshot else { return }
         do {
-            let command = EditCommand(id: UUID(), expectedRevision: snapshot.revision, range: range,
-                                      replacement: live, origin: origin, undoGroup: UUID())
-            try document.applyObserved(command, capture: capture(for: origin))
+            try document.applyObserved(EditCommand(id: UUID(), expectedRevision: source.revision, range: range, replacement: words,
+                                                   origin: origin, undoGroup: UUID()), capture: capture(for: origin))
         } catch {
             // The live editor no longer matches the session; reload the exact
             // source rather than persist an unverified buffer.
             isReconciling = true
-            editor?.string = String(decoding: snapshot.utf8, as: UTF8.self)
+            editor?.string = String(decoding: source.utf8, as: UTF8.self)
             isReconciling = false
+            changed = nil
             document.refreshWindows()
         }
+    }
+
+    // MARK: The whole page
+
+    /// The page is right, whatever the revision says.
+    private func takeWholePage(cause: EditOrigin) {
+        guard let page, let source = document.sessionSnapshot, let range = try? ByteRange(lowerBound: 0, upperBound: source.byteCount) else { return }
+        let live = NativeText.utf8(of: page.read(0..<page.length))
+        if live != source.utf8 { publish(range, live, as: cause) }
+    }
+
+    /// Compares the whole page with the revision about to be written, away from
+    /// the keyboard. They have never differed; if they ever do, the page wins.
+    func checkWholePage() async {
+        guard let editor, let page, !editor.hasMarkedText(), changed == nil, let source = document.sessionSnapshot else { return }
+        let letters = page.read(0..<page.length)
+        let isSame = await Task.detached { NativeText.utf8(of: letters) == source.utf8 }.value
+        guard !isSame, !editor.hasMarkedText(), changed == nil, document.sessionSnapshot == source else { return }
+        takeWholePage(cause: .unknown)
+        assertionFailure("The page and its revision were not the same")
+    }
+
+    /// What the undo manager is doing at this moment.
+    private var undoing: EditOrigin? {
+        guard let undo = document.undoManager else { return nil }
+        return undo.isUndoing ? .undo(UUID()) : undo.isRedoing ? .redo(UUID()) : nil
     }
 
     /// An explained cause is descriptive; anything else is an honest gap.
@@ -220,10 +264,7 @@ final class EditorMutationGateway {
                 ancestryID: UUID? = nil) -> EditOrigin {
         // Native undo/redo are observed from the actual undo manager state, so
         // a real undo is never recorded as an opaque mutation.
-        if let undo = document.undoManager {
-            if undo.isUndoing { return .undo(UUID()) }
-            if undo.isRedoing { return .redo(UUID()) }
-        }
+        if let undoing { return undoing }
         switch delivery {
         case .typed: return .directNativeInput
         case .imeComposition: return .nativeIMEUpdate

@@ -17,6 +17,7 @@ public enum NIP19 {
     static let maximumLength = 5000
 
     public static func npub(_ key: NostrPublicKey) -> String { Bech32.encode("npub", key.bytes) }
+    public static func nprofile(_ key: NostrPublicKey, relays: [String]) -> String { encode("nprofile", [(0, key.bytes)] + relayFields(relays)) }
     static func nsec(_ bytes: [UInt8]) -> String { Bech32.encode("nsec", bytes) }
 
     /// Exact, immutable version of something published.

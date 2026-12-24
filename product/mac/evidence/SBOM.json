@@ -102,36 +102,6 @@
     },
     {
       "type": "library",
-      "name": "swift-markdown",
-      "version": "0.7.3",
-      "bom-ref": "swift-markdown@7d9a5ce307528578dfa777d505496bd5f544ad94",
-      "purl": "pkg:swift/github.com/swiftlang/swift-markdown@0.7.3",
-      "licenses": [
-        {
-          "license": {
-            "name": "Apache-2.0 with Swift exception"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/swiftlang/swift-markdown.git"
-        }
-      ],
-      "properties": [
-        {
-          "name": "git:revision",
-          "value": "7d9a5ce307528578dfa777d505496bd5f544ad94"
-        },
-        {
-          "name": "purpose",
-          "value": "CommonMark parsing"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "name": "swift-cmark",
       "version": "0.8.0",
       "bom-ref": "swift-cmark@924936d0427cb25a61169739a7660230bffa6ea6",
@@ -156,7 +126,7 @@
         },
         {
           "name": "purpose",
-          "value": "Markdown C parser"
+          "value": "CommonMark parsing"
         }
       ]
     },
@@ -217,6 +187,285 @@
         {
           "name": "purpose",
           "value": "OOXML and bounded ZIP containers"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "Recursive.ttf",
+      "version": "1.085",
+      "bom-ref": "Recursive.ttf@d5469436ad83a47391f52be448fb39e1ba7a3b6c80565baf81e4b42d6daea815",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d5469436ad83a47391f52be448fb39e1ba7a3b6c80565baf81e4b42d6daea815"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "SIL Open Font License 1.1"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/arrowtype/recursive"
+        }
+      ],
+      "properties": [
+        {
+          "name": "purpose",
+          "value": "The page while writing"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "CourierPrime-Bold.ttf",
+      "version": "3.018",
+      "bom-ref": "CourierPrime-Bold.ttf@1170ca4279b38da20d390544636462ff1c76d744b15fe5db43568424d5690f8f",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1170ca4279b38da20d390544636462ff1c76d744b15fe5db43568424d5690f8f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "SIL Open Font License 1.1"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/quoteunquoteapps/CourierPrime"
+        }
+      ],
+      "properties": [
+        {
+          "name": "purpose",
+          "value": "The typeface Typewriter"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "CourierPrime-BoldItalic.ttf",
+      "version": "3.018",
+      "bom-ref": "CourierPrime-BoldItalic.ttf@88c2d60089ef6a8cd60c816a90d2c5b83dc38adc27aa0b19e02682f01c697a29",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "88c2d60089ef6a8cd60c816a90d2c5b83dc38adc27aa0b19e02682f01c697a29"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "SIL Open Font License 1.1"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/quoteunquoteapps/CourierPrime"
+        }
+      ],
+      "properties": [
+        {
+          "name": "purpose",
+          "value": "The typeface Typewriter"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "CourierPrime-Italic.ttf",
+      "version": "3.018",
+      "bom-ref": "CourierPrime-Italic.ttf@a3d9cde252cabc9102d92e0c54c774563ffc613401b190584012f0d5212daab4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a3d9cde252cabc9102d92e0c54c774563ffc613401b190584012f0d5212daab4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "SIL Open Font License 1.1"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/quoteunquoteapps/CourierPrime"
+        }
+      ],
+      "properties": [
+        {
+          "name": "purpose",
+          "value": "The typeface Typewriter"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "CourierPrime-Regular.ttf",
+      "version": "3.018",
+      "bom-ref": "CourierPrime-Regular.ttf@b4da920fa50d874bce2cab0517e4732384a6eef8fe7e1e653d2befcb8aac1aa6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b4da920fa50d874bce2cab0517e4732384a6eef8fe7e1e653d2befcb8aac1aa6"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "SIL Open Font License 1.1"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/quoteunquoteapps/CourierPrime"
+        }
+      ],
+      "properties": [
+        {
+          "name": "purpose",
+          "value": "The typeface Typewriter"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "Literata-Italic.ttf",
+      "version": "3.103",
+      "bom-ref": "Literata-Italic.ttf@09f4b06b750367fb757306bcd0cc1498cadee29566b2215f13d725b1b25c1d0d",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "09f4b06b750367fb757306bcd0cc1498cadee29566b2215f13d725b1b25c1d0d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "SIL Open Font License 1.1"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/googlefonts/literata"
+        }
+      ],
+      "properties": [
+        {
+          "name": "purpose",
+          "value": "The typeface Book"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "Literata.ttf",
+      "version": "3.103",
+      "bom-ref": "Literata.ttf@9618b298304d0506208409895291f58686b60e0ab9c49205e5156f77788c3caf",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9618b298304d0506208409895291f58686b60e0ab9c49205e5156f77788c3caf"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "SIL Open Font License 1.1"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/googlefonts/literata"
+        }
+      ],
+      "properties": [
+        {
+          "name": "purpose",
+          "value": "The typeface Book"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "Newsreader-Italic.ttf",
+      "version": "1.003",
+      "bom-ref": "Newsreader-Italic.ttf@b0a3d352e8289f6d6b692e4fd7386bbe0d6131f95912441ffcd1c9c167c9d019",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b0a3d352e8289f6d6b692e4fd7386bbe0d6131f95912441ffcd1c9c167c9d019"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "SIL Open Font License 1.1"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/productiontype/Newsreader"
+        }
+      ],
+      "properties": [
+        {
+          "name": "purpose",
+          "value": "Pages for readers"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "Newsreader.ttf",
+      "version": "1.003",
+      "bom-ref": "Newsreader.ttf@3bf7297b2367b986362e105603c199139cc910b4ae8cfb29c2bc20fb2b89e3f5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3bf7297b2367b986362e105603c199139cc910b4ae8cfb29c2bc20fb2b89e3f5"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "SIL Open Font License 1.1"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/productiontype/Newsreader"
+        }
+      ],
+      "properties": [
+        {
+          "name": "purpose",
+          "value": "Pages for readers"
         }
       ]
     }

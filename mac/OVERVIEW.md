@@ -4,11 +4,14 @@ The frozen [README](README.md) describes the plan; this page describes the app a
 
 A native writing app for macOS 14 and later. It opens to an empty page, needs no account and keeps ordinary Markdown files where you put them.
 
-- **Write:** live Markdown typography over exact plain text, encrypted recovery, optional local writing history.
-- **Focus:** a gentle session that hides everything else, or a locked one with a time or word goal. Ending a locked session early always takes ten seconds, never more. Four sounds are computed on the Mac.
-- **Export:** page preview, PDF, Word, printing, document archives.
-- **Show how a text came about:** a writing record lists what was typed, pasted, dictated and revised. It can be signed. It does not claim that a human wrote the text.
-- **Publish:** articles and short posts on Nostr, encrypted drafts on your relays, an outbox that keeps trying.
+- **Write:** one quiet page in Newsreader on three papers. The marks of Markdown stand in the margin or step back. The text saves itself; a crash costs at most the last second or two.
+- **Read over:** the same page finds long sentences, empty words and echoes, compares versions, and keeps what you set aside.
+- **Find:** ⌘O opens a text by any word in it, by a day or a command. Folders stay ordinary folders.
+- **Several Macs:** encrypted copies on relays you choose, joined sentence by sentence, with a recovery sheet on paper. [How it works](SYNC-FORMAT.md).
+- **Sessions:** a gentle one hides everything else, a locked one holds you to a time or a number of words. Ending it early takes ten seconds.
+- **Publish:** the article as readers will see it, then signed with your own key and sent to your relays. Later revisions keep the address.
+- **On paper:** PDF, print and Word in two forms, an article or a manuscript.
+- **Show how a text came about:** a writing record lists what was typed, pasted, dictated and revised. It doesn't claim that a human wrote the text.
 
 ## Work on it
 
@@ -17,11 +20,11 @@ Open `NostrWriter.xcodeproj` with the shared NostrWriter scheme. The project fil
 | Folder | Holds |
 |---|---|
 | `NostrWriter` | The app: documents, editor, focus, Nostr screens |
-| `Packages/WriterFoundation` | Text, revisions, focus rules, sounds |
-| `Packages/WriterStorage` | Encrypted recovery and history |
+| `Packages/WriterFoundation` | Text, sentences, what the keys do, merging, sessions, sounds |
+| `Packages/WriterStorage` | The library, versions, encrypted history |
 | `Packages/WriterExport` | Markdown reading, PDF, Word, archives |
-| `Packages/WriterNostr` | Keys, events, relays, encryption |
+| `Packages/WriterNostr` | Keys, events, relays, encryption, copies, articles |
 
 `scripts/check.sh` checks the frozen inputs, `scripts/build.sh` builds, `scripts/test.sh` runs every test and `scripts/release.sh` signs, notarizes and packages a release with the owner's own Apple account. See the [development guide](DEVELOPMENT.md).
 
-The [product contracts](../product/mac/README.md) say what the app has to do and the [evidence](../product/mac/evidence/INDEX.md) says what has been observed.
+[DESIGN.md](DESIGN.md) says how the app looks, moves and behaves. The [product contracts](../product/mac/README.md) say what the app has to do and the [evidence](../product/mac/evidence/INDEX.md) says what has been observed.

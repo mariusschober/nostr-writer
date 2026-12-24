@@ -30,7 +30,14 @@ targets:
     platform: macOS
     sources:
       - path: NostrWriter
-        excludes: [Info.plist, NostrWriter.entitlements]
+        excludes: [Info.plist, NostrWriter.entitlements, Resources/Fonts, Resources/Words]
+      # As a folder, so that the app finds its typefaces at Resources/Fonts.
+      - path: NostrWriter/Resources/Fonts
+        type: folder
+        buildPhase: resources
+      - path: NostrWriter/Resources/Words
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: WriterFoundation
       - package: WriterStorage
@@ -47,6 +54,8 @@ targets:
     platform: macOS
     sources:
       - path: NostrWriterTests
+      # Relays with all their habits, but in memory.
+      - path: Packages/WriterNostr/Tests/WriterNostrTests/HomeRelay.swift
       - path: NostrWriter
         excludes: [Application/AppMain.swift, Resources, Info.plist, NostrWriter.entitlements]
     dependencies:

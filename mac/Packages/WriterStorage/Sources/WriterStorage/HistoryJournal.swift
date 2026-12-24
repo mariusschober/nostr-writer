@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 import WriterFoundation
 
@@ -200,6 +204,9 @@ public actor HistoryJournal {
     private let uuidGenerator: StorageUUIDGenerating
     private let nonceGenerator: RecoveryNonceGenerating
     private var isClosed = false
+    /// How much all records take. Read once and then kept with every change, so
+    /// that a long history costs no more per keystroke than a new one.
+    private var recordedBytes: Int
 
     public init(
         configuration: DocumentStoreConfiguration,
@@ -218,6 +225,7 @@ public actor HistoryJournal {
         do {
             try SchemaMigration.standard.run(on: database, databaseURL: configuration.databaseURL,
                                              fileSystem: fileSystem, clock: clock)
+            recordedBytes = try Self.sumOfRecords(in: database, documentID: nil)
         } catch {
             database.close()
             throw error
@@ -322,6 +330,7 @@ public actor HistoryJournal {
         if !(try retentionState()).acceptsNewRecords { return }
         let key = try await loadKey()
         let epoch = try requireEpoch(first.epochID)
+        var added = 0
         try database.withTransaction {
             var index = try nextChunkIndex(documentID: epoch.documentID)
             var previous = try lastChunkReference(documentID: epoch.documentID) ?? HistoryCipher.genesisReference
@@ -362,8 +371,10 @@ public actor HistoryJournal {
                 _ = try insert.step()
                 previous = reference
                 index += 1
+                added += sealed.count
             }
         }
+        recordedBytes += added
     }
 
     public func records(documentID: DocumentID, epochID: CaptureEpochID? = nil) async throws -> [HistoryRecordRow] {
@@ -517,7 +528,7 @@ public actor HistoryJournal {
 
     public func retentionState() throws -> HistoryRetentionState {
         try ensureOpen()
-        let bytes = try ciphertextBytes(documentID: nil)
+        let bytes = recordedBytes
         if bytes >= capacity.pauseBytes { return .pausedLimit(ciphertextBytes: bytes, pauseBytes: capacity.pauseBytes) }
         if bytes >= capacity.warnBytes { return .warning(ciphertextBytes: bytes, warnBytes: capacity.warnBytes) }
         return .healthy
@@ -525,6 +536,10 @@ public actor HistoryJournal {
 
     public func ciphertextBytes(documentID: DocumentID?) throws -> Int {
         try ensureOpen()
+        return try Self.sumOfRecords(in: database, documentID: documentID)
+    }
+
+    private static func sumOfRecords(in database: SQLiteConnection, documentID: DocumentID?) throws -> Int {
         let sql = documentID == nil
             ? "SELECT COALESCE(SUM(LENGTH(sealed)), 0) FROM history_records"
             : "SELECT COALESCE(SUM(LENGTH(sealed)), 0) FROM history_records WHERE document_id = ?"
@@ -554,6 +569,8 @@ public actor HistoryJournal {
     /// documents are untouched.
     public func deleteLocalHistory(documentID: DocumentID) throws {
         try ensureOpen()
+        let removed = try ciphertextBytes(documentID: documentID)
+        defer { recordedBytes = (try? ciphertextBytes(documentID: nil)) ?? max(0, recordedBytes - removed) }
         try database.withTransaction {
             for table in ["history_records", "history_gaps", "history_annotations", "history_epochs"] {
                 let statement = try database.prepare("DELETE FROM \(table) WHERE document_id = ?")

@@ -13,66 +13,112 @@ final class DocumentAssets {
     private weak var document: WriterDocument?
     private let files = ManagedAssets()
     private let bookmarks: any SourceBookmarkProviding
-    private(set) var records: [ManagedAsset] = []
-    private(set) var folderBookmark: Data?
+    /// The pictures and the folder they lie in belong to what the app remembers about the text.
+    private(set) var records: [ManagedAsset] {
+        get { document?.note.pictures.flatMap { try? JSONDecoder().decode([ManagedAsset].self, from: $0) } ?? [] }
+        set { document?.note.pictures = newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue) }
+    }
+    private(set) var folderBookmark: Data? {
+        get { document?.note.pictureFolder }
+        set { document?.note.pictureFolder = newValue }
+    }
     init(document: WriterDocument, bookmarks: any SourceBookmarkProviding = NativeSourceBookmarks()) {
         self.document = document; self.bookmarks = bookmarks
     }
 
-    func restore(_ record: DocumentCatalogRecord) {
-        guard records.isEmpty else { return }
-        records = record.managedAssets ?? []; folderBookmark = record.assetFolderBookmark
-    }
-    func inherit(from parent: DocumentAssets) { records = parent.records; folderBookmark = parent.folderBookmark }
     func apply(_ prepared: PreparedSave) { records = prepared.records; folderBookmark = prepared.folderBookmark }
 
     func chooseImage() {
-        guard let document, document.fileURL != nil, !document.isSavingSource, !document.isLifecycleTransitionActive else {
-            showError("Save the document before inserting an image, so the image can be stored beside it."); return
-        }
-        let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.png, .jpeg]; panel.title = "Insert Image"
+        let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.png, .jpeg, .heic, .heif, .gif, .webP, .tiff]; panel.title = "Insert Picture"; panel.prompt = "Insert"
         panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url, let self else { return }
-            Task {
-                do { try await self.insertImage(url) }
-                catch is CancellationError { }
-                catch let error as CocoaError where error.code == .userCancelled { }
-                catch { self.showError("The image could not be safely inserted. Your source text is unchanged. Check folder access, local recovery and image limits (20 MiB per image, 100 MiB total, 50 megapixels).") }
+            guard response == .OK, let self else { return }
+            insert(panel.urls.map(Hands.Picture.file))
+        }
+    }
+
+    /// Puts pictures at the caret, or at the place where they were dropped.
+    func insert(_ pictures: [Hands.Picture], at place: Int? = nil) {
+        Task {
+            var place = place
+            for picture in pictures {
+                do {
+                    switch picture {
+                    case .file(let url): try await insertImage(url, at: place)
+                    case .data(let data): try await insertImage(data, at: place)
+                    }
+                    place = nil
+                } catch is CancellationError { return }
+                catch let error as CocoaError where error.code == .userCancelled { return }
+                catch SourceFileError.sourceTooLarge {
+                    document?.notice = PageNotice(text: "That picture is too large. One may have 20 MB and 50 million points, all of a text together 100 MB.")
+                } catch {
+                    document?.notice = PageNotice(text: "The picture couldn’t be inserted. Your text is unchanged.")
+                }
             }
         }
     }
 
-    func insertImage(_ selected: URL, grantedFolder: URL? = nil) async throws {
-        guard let document, let sourceURL = document.fileURL, let library = document.recoveryLibrary,
-              !document.isSavingSource, !document.isLifecycleTransitionActive else { throw SourceAccessError.unavailable }
-        await document.awaitRecoveryAttachment()
-        try await document.flushRecovery(at: .save)
-        guard !document.isSavingSource, !document.isLifecycleTransitionActive, document.recovery != nil, let source = document.session?.snapshot,
-              let controller = document.windowControllers.first as? WriterWindowController else { throw SourceAccessError.unavailable }
-        let selection = controller.editor.selectedRange()
+    func insertImage(_ selected: URL, at place: Int? = nil, grantedFolder: URL? = nil) async throws {
+        try await insertImage(at: place, grantedFolder: grantedFolder) { [files, bookmarks] name, folder, existing in
+            // A separate start owns this operation; existing document scope survives.
+            let isOpen = bookmarks.start(selected)
+            defer { if isOpen { bookmarks.stop(selected) } }
+            return try await files.importImage(selected, documentName: name, into: folder, existing: existing)
+        }
+    }
+
+    func insertImage(_ data: Data, at place: Int? = nil, grantedFolder: URL? = nil) async throws {
+        try await insertImage(at: place, grantedFolder: grantedFolder) { [files] name, folder, existing in
+            try await files.importImage(data, named: nil, documentName: name, into: folder, existing: existing)
+        }
+    }
+
+    private func insertImage(at place: Int?, grantedFolder: URL?, _ take: @MainActor (String, URL, [ManagedAsset]) async throws -> ManagedAsset) async throws {
+        // The picture lies beside the text, so the text needs its place first.
+        guard let document, await document.saveNow(evenEmpty: true), let sourceURL = document.fileURL,
+              !document.isSavingSource, !document.isLifecycleTransitionActive, let source = document.session?.snapshot,
+              let controller = document.pageController else { throw SourceAccessError.unavailable }
+        let selection = place.map { NSRange(location: min($0, controller.text.length), length: 0) } ?? controller.editor.selectedRange()
         let folder = try await folderGrant(for: sourceURL.deletingLastPathComponent(), explicit: grantedFolder)
         defer { if folder.started { bookmarks.stop(folder.url) } }
-        // A separate start owns this operation; the transient value below does
-        // not retain a second lease after stop. Existing document scope survives.
-        let imageAccess = bookmarks.start(selected)
-        defer { if imageAccess { bookmarks.stop(selected) } }
         guard document.session?.snapshot == source, document.fileURL == sourceURL, !document.isSavingSource, !document.isLifecycleTransitionActive else { throw CocoaError(.userCancelled) }
         document.setLifecycleBusy(true)
         defer { document.setLifecycleBusy(false) }
-        let asset = try await files.importImage(selected, documentName: sourceURL.lastPathComponent, into: folder.url, existing: records)
-        let bookmark = try await ScopedSourceFiles(bookmarks: bookmarks).bookmarkForExplicitSelection(folder.url)
-        try await library.recordAssets(source.documentID, assets: records + [asset], folderBookmark: bookmark)
+        let asset = try await take(sourceURL.lastPathComponent, folder.url, records)
+        let bookmark = try await keep(folder.url)
         records.append(asset); folderBookmark = bookmark
-        // The native text operation owns selection and undo; its explicit origin
-        // is formatting/imported material, never a reconstructed key event.
+        document.keepNote()
         document.setLifecycleBusy(false)
-        try document.insertManagedImageLink("![Image](\(asset.markdownPath))", at: selection, expecting: source)
+        // Whoever wrote on meanwhile gets the picture where the caret is now.
+        guard let now = document.session?.snapshot, document.fileURL == sourceURL, !document.isComposing else { throw CocoaError(.userCancelled) }
+        let target = now == source ? selection : controller.editor.selectedRange()
+        try document.insertManagedImageLink("![](\(asset.markdownPath))", at: target, expecting: now)
+        // The caret waits where the description goes.
+        controller.editor.setSelectedRange(NSRange(location: target.location + 2, length: 0))
+    }
+
+    /// Puts a picture beside the text without writing it into the text.
+    func keepBeside(_ picture: Hands.Picture) async throws -> String {
+        guard let document, await document.saveNow(evenEmpty: true), let sourceURL = document.fileURL, !document.isLifecycleTransitionActive else { throw SourceAccessError.unavailable }
+        let folder = try await folderGrant(for: sourceURL.deletingLastPathComponent(), explicit: nil)
+        defer { if folder.started { bookmarks.stop(folder.url) } }
+        let name = sourceURL.lastPathComponent, asset: ManagedAsset
+        switch picture {
+        case .file(let url):
+            let isOpen = bookmarks.start(url)
+            defer { if isOpen { bookmarks.stop(url) } }
+            asset = try await files.importImage(url, documentName: name, into: folder.url, existing: records)
+        case .data(let data): asset = try await files.importImage(data, named: nil, documentName: name, into: folder.url, existing: records)
+        }
+        let bookmark = try await keep(folder.url)
+        records.append(asset); folderBookmark = bookmark
+        document.keepNote()
+        return asset.relativePath
     }
 
     func prepareDestination(_ url: URL, source: SourceSnapshot, additionalSources: [SourceSnapshot] = [], grantedFolder: URL? = nil) async throws -> PreparedSave {
         guard !records.isEmpty else { return PreparedSave(records: [], folderBookmark: nil) }
-        guard let folderBookmark else { throw SourceAccessError.invalidBookmark }
         let referenced = try await Task.detached {
             try ([source] + additionalSources).reduce(into: Set<String>()) { result, snapshot in
                 result.formUnion(try MarkdownAssetReferences.relativeImagePaths(in: snapshot))
@@ -80,24 +126,18 @@ final class DocumentAssets {
         }.value
         let selected = records.filter { referenced.contains($0.relativePath) }
         guard !selected.isEmpty else { return PreparedSave(records: [], folderBookmark: nil) }
-        let original = try bookmarks.resolve(folderBookmark)
-        guard !original.isStale, bookmarks.start(original.url) else { throw SourceAccessError.permissionDenied }
-        defer { bookmarks.stop(original.url) }
+        let grant = try folderOfPictures()
+        let original = grant.url
+        defer { if grant.started { bookmarks.stop(original) } }
         let target = url.deletingLastPathComponent()
-        if original.url.standardizedFileURL.resolvingSymlinksInPath().path == target.standardizedFileURL.resolvingSymlinksInPath().path {
-            try await files.verify(selected, in: original.url)
-            return PreparedSave(records: selected, folderBookmark: folderBookmark)
-        }
-        if grantedFolder == nil {
-            let alert = NSAlert(); alert.messageText = "Copy linked images with this document?"
-            alert.informativeText = "Copy the \(selected.count) managed images into the destination folder. Relative links and source text stay unchanged. The original images remain available to the original document."
-            alert.addButton(withTitle: "Copy Images"); alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { throw CocoaError(.userCancelled) }
+        if original.standardizedFileURL.resolvingSymlinksInPath().path == target.standardizedFileURL.resolvingSymlinksInPath().path {
+            try await files.verify(selected, in: original)
+            return PreparedSave(records: selected, folderBookmark: self.folderBookmark)
         }
         let folder = try await folderGrant(for: target, explicit: grantedFolder)
         defer { if folder.started { bookmarks.stop(folder.url) } }
-        try await files.copy(selected, from: original.url, to: folder.url)
-        return PreparedSave(records: selected, folderBookmark: try await ScopedSourceFiles(bookmarks: bookmarks).bookmarkForExplicitSelection(folder.url))
+        try await files.copy(selected, from: original, to: folder.url)
+        return PreparedSave(records: selected, folderBookmark: try await keep(folder.url))
     }
 
     struct ExportImages: Sendable {
@@ -110,15 +150,19 @@ final class DocumentAssets {
     /// Reads the images the text refers to, and only inside the folder that the
     /// author has already allowed. Never asks for anything.
     func exportImages(for source: SourceSnapshot) async -> ExportImages {
+        await read(await Task.detached { (try? MarkdownAssetReferences.relativeImagePaths(in: source)) ?? [] }.value)
+    }
+
+    func read(_ paths: Set<String>) async -> ExportImages {
         var result = ExportImages()
-        let paths = await Task.detached { (try? MarkdownAssetReferences.relativeImagePaths(in: source)) ?? [] }.value
         guard !paths.isEmpty else { return result }
         guard let fileURL = document?.fileURL else { result.missing = paths.count; return result }
-        guard let folderBookmark, let folder = try? bookmarks.resolve(folderBookmark), !folder.isStale, bookmarks.start(folder.url) else {
+        guard let grant = try? folderOfPictures() else {
             result.missing = paths.count; result.needsFolder = true; return result
         }
-        defer { bookmarks.stop(folder.url) }
-        let root = folder.url.standardizedFileURL.resolvingSymlinksInPath()
+        let folder = grant.url
+        defer { if grant.started { bookmarks.stop(folder) } }
+        let root = folder.standardizedFileURL.resolvingSymlinksInPath()
         guard root.path == fileURL.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path else {
             result.missing = paths.count; result.needsFolder = true; return result
         }
@@ -135,13 +179,37 @@ final class DocumentAssets {
 
     /// Asks for the document's folder so that its images can be read.
     func allowImages(for source: SourceSnapshot) async throws {
-        guard let document, let sourceURL = document.fileURL, let library = document.recoveryLibrary else { throw SourceAccessError.unavailable }
-        await document.awaitRecoveryAttachment()
+        guard let document, let sourceURL = document.fileURL else { throw SourceAccessError.unavailable }
         let folder = try await folderGrant(for: sourceURL.deletingLastPathComponent(), explicit: nil)
         defer { if folder.started { bookmarks.stop(folder.url) } }
-        let bookmark = try await ScopedSourceFiles(bookmarks: bookmarks).bookmarkForExplicitSelection(folder.url)
-        try await library.recordAssets(source.documentID, assets: records, folderBookmark: bookmark)
-        folderBookmark = bookmark
+        folderBookmark = try await keep(folder.url)
+        document.keepNote()
+    }
+
+    /// A folder the app may always use needs no bookmark.
+    private func keep(_ folder: URL) async throws -> Data? {
+        if document?.desk.holds(folder) == true { return nil }
+        return try await ScopedSourceFiles(bookmarks: bookmarks).bookmarkForExplicitSelection(folder)
+    }
+
+    /// The folder this text's pictures lie in, which is the folder of the text.
+    private func folderOfPictures() throws -> Grant {
+        if let folder = document?.folderOfText, document?.desk.holds(folder) == true {
+            return Grant(url: folder, started: false)
+        }
+        guard let folderBookmark else { throw SourceAccessError.invalidBookmark }
+        return Grant(url: try openFolder(folderBookmark), started: true)
+    }
+
+    /// Starts access to the images' folder; the caller stops it. A bookmark that
+    /// had aged is replaced, here and in the library.
+    private func openFolder(_ bookmark: Data) throws -> URL {
+        let grant = try bookmarks.open(bookmark)
+        if let renewed = grant.renewed {
+            folderBookmark = renewed
+            document?.keepNote()
+        }
+        return grant.url
     }
 
     // A simple operation-owned grant. Do not use SelectedSourceLease here:
@@ -149,18 +217,18 @@ final class DocumentAssets {
     private struct Grant { let url: URL; let started: Bool }
     private func folderGrant(for expected: URL, explicit: URL?) async throws -> Grant {
         let canonical = expected.standardizedFileURL.resolvingSymlinksInPath().path
+        if explicit == nil, document?.desk.holds(expected) == true { return Grant(url: expected, started: false) }
         if explicit == nil, let folderBookmark,
-           let resolved = try? bookmarks.resolve(folderBookmark), !resolved.isStale,
-           resolved.url.standardizedFileURL.resolvingSymlinksInPath().path == canonical,
-           bookmarks.start(resolved.url) {
-            return Grant(url: resolved.url, started: true)
+           let url = try? openFolder(folderBookmark) {
+            if url.standardizedFileURL.resolvingSymlinksInPath().path == canonical { return Grant(url: url, started: true) }
+            bookmarks.stop(url)
         }
         let selected: URL
         if let explicit { selected = explicit }
         else {
             let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
             panel.directoryURL = expected; panel.title = "Allow Access to Document Folder"
-            panel.message = "Select this document's folder so Nostr Writer can store its managed images beside it."
+            panel.message = "Select this document’s folder so Nostr Writer can store its managed images beside it."
             selected = try await withCheckedThrowingContinuation { continuation in
                 panel.begin { response in
                     if response == .OK, let url = panel.url { continuation.resume(returning: url) }
@@ -171,10 +239,5 @@ final class DocumentAssets {
         guard selected.standardizedFileURL.resolvingSymlinksInPath().path == canonical else { throw SourceAccessError.permissionDenied }
         let started = bookmarks.start(selected)
         return Grant(url: selected, started: started)
-    }
-
-    private func showError(_ message: String) {
-        let alert = NSAlert(); alert.messageText = "Image unavailable"; alert.informativeText = message
-        alert.addButton(withTitle: "Back to Writing"); alert.runModal()
     }
 }

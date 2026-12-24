@@ -46,7 +46,7 @@ public struct ArticleMetadata: Codable, Hashable, Sendable {
 }
 
 public enum PublishError: Error, Equatable, Sendable {
-    case titleMissing, imageNotHTTPS, emptyText, noRelays, clockBehind
+    case titleMissing, imageNotHTTPS, emptyText, noRelays, clockBehind, notReady
 }
 
 extension PublishError: LocalizedError {
@@ -55,8 +55,9 @@ extension PublishError: LocalizedError {
         case .titleMissing: "Give the article a title first."
         case .imageNotHTTPS: "The cover image needs a web address that starts with https."
         case .emptyText: "There is no text to publish yet."
+        case .notReady: "Something in the text has to be settled first. Look at the notes beside it."
         case .noRelays: "Choose at least one relay."
-        case .clockBehind: "This Mac's clock is behind the last version you published. Check the date and time, then try again."
+        case .clockBehind: "This Mac’s clock is behind the last version you published. Check the date and time, then try again."
         }
     }
 }
@@ -71,8 +72,6 @@ public struct ArticleRecord: Codable, Hashable, Sendable {
     public var lastCreatedAt: Int64
     public var metadata: ArticleMetadata
     public var relays: [String]
-    /// Set only by the author, for exactly these relays.
-    public var publishesDirectly = false
     public var lastDigest: String
 }
 

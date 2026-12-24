@@ -3,7 +3,7 @@ import WriterFoundation
 
 /// One thing on its way to relays, saved before anything is sent.
 public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
-    public enum Purpose: String, Codable, Sendable { case article, note, draft, draftDeletion, relayList }
+    public enum Purpose: String, Codable, Sendable { case article, note, draft, draftDeletion, relayList, comment, deletion }
     public enum Payload: Codable, Hashable, Sendable {
         case unsigned(UnsignedEvent)
         /// Exact bytes. Every attempt, also after a restart, sends these.
@@ -16,7 +16,11 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
         public var message = ""
         public var attempts = 0
         public var lastAttempt: Date?
+        /// What happened when the relay was asked for the event it accepted.
+        public var readBack: ReadBack?
     }
+    /// A copy nobody can fetch is no copy.
+    public enum ReadBack: String, Codable, Sendable { case returned, needsLogin, absent, noAnswer }
     public enum State: Equatable, Sendable {
         case waitingForKey(String), sending, delivered(accepted: Int, total: Int), failed, cancelled
     }
@@ -37,6 +41,8 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
     public var keyProblem: String?
 
     public var accepted: Int { deliveries.count { $0.status == .accepted } }
+    /// Relays that took it and gave it back: only those have it.
+    public var arrived: Int { deliveries.count { $0.status == .accepted && $0.readBack == .returned } }
     var hasWaiting: Bool { deliveries.contains { $0.status == .waiting } }
 
     public var state: State {
@@ -124,65 +130,89 @@ public actor NostrPublisher {
 
     private func stopObserving(_ id: UUID) { observers[id] = nil }
 
-    /// Matched by document, or by file when the document's private record is gone.
-    public func article(documentID: UUID, location: String?, identityID: UUID) -> ArticleRecord? {
-        articles.first { $0.documentID == documentID && $0.identityID == identityID }
-            ?? articles.first { location != nil && $0.location == location && $0.identityID == identityID }
+    /// Matched by the text's number. A file at the place of a published one counts
+    /// as the same article only if it still holds exactly that article's words.
+    public func article(documentID: UUID, location: String?, digest: String, identityID: UUID) -> ArticleRecord? {
+        let mine = articles.filter { $0.identityID == identityID }
+        if let record = mine.last(where: { $0.documentID == documentID }) { return record }
+        guard let location else { return nil }
+        return mine.last { $0.location == location && $0.lastDigest == digest }
     }
 
     // MARK: Publishing
 
-    /// Publishes exactly this revision. Returns once it is safely in the outbox.
+    /// Where an article goes: its address for life, and what is known of it.
+    public struct Place: Hashable, Sendable {
+        public var identifier: String
+        /// When it was published first; nil for a new one.
+        public var publishedAt: Int64?
+        /// The newest version anybody has seen. The next one is dated later.
+        public var after: Int64?
+        public init(identifier: String, publishedAt: Int64? = nil, after: Int64? = nil) { self.identifier = identifier; self.publishedAt = publishedAt; self.after = after }
+    }
+
+    /// Addresses this Mac has given away under one name.
+    public func addresses(of identityID: UUID) -> Set<String> { Set(articles.filter { $0.identityID == identityID }.map(\.identifier)) }
+
+    /// Publishes exactly this text. Returns once it is safely in the outbox.
     @discardableResult
-    public func publishArticle(_ source: SourceSnapshot, location: String?, metadata: ArticleMetadata, relays: [RelayURL],
-                               identityID: UUID, publishesDirectly: Bool = false, now: Int64? = nil) async throws -> OutboxItem {
-        let metadata = try metadata.validated()
+    public func publish(_ text: PublicText, of source: SourceSnapshot, location: String?, to relays: [RelayURL], as identityID: UUID,
+                        at place: Place, now: Int64? = nil) async throws -> OutboxItem {
         guard let identity = await vault.identity(identityID) else { throw NostrKeyAccessError.missing }
         guard identity.canSign else { throw NostrKeyAccessError.readOnly }
-        let text = String(decoding: source.utf8, as: UTF8.self)
-        guard text.contains(where: { !$0.isWhitespace }) else { throw PublishError.emptyText }
+        guard !text.title.isEmpty else { throw PublishError.titleMissing }
+        guard text.content.contains(where: { !$0.isWhitespace }) else { throw PublishError.emptyText }
+        guard text.isReady else { throw PublishError.notReady }
         guard !relays.isEmpty else { throw PublishError.noRelays }
 
-        let now = now ?? Clock.now()
-        let known = article(documentID: source.documentID.rawValue, location: location, identityID: identityID)
-        let createdAt = try Clock.next(after: known?.lastCreatedAt, now: now)
+        let known = articles.first { $0.identifier == place.identifier && $0.identityID == identityID }
+        let createdAt = try Clock.next(after: [known?.lastCreatedAt, place.after].compactMap { $0 }.max(), now: now ?? Clock.now())
+        let publishedAt = place.publishedAt ?? known?.publishedAt ?? createdAt
+        let metadata = ArticleMetadata(title: text.title, summary: text.summary, topics: text.topics, imageURL: text.tags.first { $0[0] == "image" }?[1] ?? "")
         let record = ArticleRecord(
-            documentID: source.documentID.rawValue, location: location ?? known?.location, identityID: identityID,
-            identifier: known?.identifier ?? Hex.encode(SecureRandom.bytes(16)), publishedAt: known?.publishedAt ?? createdAt,
-            lastCreatedAt: createdAt, metadata: metadata, relays: relays.map(\.description),
-            publishesDirectly: publishesDirectly, lastDigest: source.digestHex)
+            documentID: source.documentID.rawValue, location: location ?? known?.location, identityID: identityID, identifier: place.identifier,
+            publishedAt: publishedAt, lastCreatedAt: createdAt, metadata: metadata, relays: relays.map(\.description), lastDigest: source.digestHex)
         let event = UnsignedEvent(author: try identity.publicKey, createdAt: createdAt, kind: 30023,
-                                  tags: [["d", record.identifier]] + metadata.tags + [["published_at", String(record.publishedAt)]], content: text)
+                                  tags: text.tags(identifier: place.identifier, publishedAt: publishedAt), content: text.content)
         try event.validateForPublishing()
         try checkSize(event)
         // The address is saved before the job, so no crash can give one article two addresses.
         var next = articles
-        if let index = next.firstIndex(where: { $0.identifier == record.identifier }) { next[index] = record } else { next.append(record) }
+        if let index = next.firstIndex(where: { $0.identifier == record.identifier && $0.identityID == identityID }) { next[index] = record } else { next.append(record) }
         try folder.save(next, to: Self.articlesName)
         articles = next
-        return try enqueue(.article, event: event, title: metadata.title, source: source, identityID: identityID, identifier: record.identifier, relays: relays)
+        return try enqueue(.article, event: event, title: text.title, source: source, identityID: identityID, identifier: record.identifier, relays: relays)
     }
 
+    /// One sentence, or an answer to a reader.
     @discardableResult
-    public func publishNote(_ source: SourceSnapshot, relays: [RelayURL], identityID: UUID, now: Int64? = nil) async throws -> OutboxItem {
+    public func say(_ text: PublicText, tags: [[String]] = [], isComment: Bool = false, to relays: [RelayURL], as identityID: UUID, now: Int64? = nil) async throws -> OutboxItem {
         guard let identity = await vault.identity(identityID) else { throw NostrKeyAccessError.missing }
         guard identity.canSign else { throw NostrKeyAccessError.readOnly }
-        let text = String(decoding: source.utf8, as: UTF8.self)
-        guard text.contains(where: { !$0.isWhitespace }) else { throw PublishError.emptyText }
+        guard text.content.contains(where: { !$0.isWhitespace }) else { throw PublishError.emptyText }
+        guard !text.remarks.contains(where: \.stops) else { throw PublishError.notReady }
         guard !relays.isEmpty else { throw PublishError.noRelays }
-        let event = UnsignedEvent(author: try identity.publicKey, createdAt: now ?? Clock.now(), kind: 1, tags: [], content: text)
+        let given = Set(tags.filter { $0.count > 1 }.map { $0.prefix(2).joined(separator: " ") })
+        let event = UnsignedEvent(author: try identity.publicKey, createdAt: now ?? Clock.now(), kind: isComment ? 1111 : 1,
+                                  tags: tags + text.tags.filter { !given.contains($0.prefix(2).joined(separator: " ")) }, content: text.content)
         try event.validateForPublishing()
         try checkSize(event)
-        let title = String(text.split(whereSeparator: \.isNewline).first { !$0.allSatisfy(\.isWhitespace) }?.prefix(80) ?? "")
-        return try enqueue(.note, event: event, title: title, source: source, identityID: identityID, identifier: nil, relays: relays)
+        let title = String(text.content.split(whereSeparator: \.isNewline).first { !$0.allSatisfy(\.isWhitespace) }?.prefix(80) ?? "")
+        return try enqueue(isComment ? .comment : .note, event: event, title: title, source: nil, identityID: identityID, identifier: nil, relays: relays)
     }
 
-    public func setPublishesDirectly(_ value: Bool, identifier: String) throws {
-        var next = articles
-        guard let index = next.firstIndex(where: { $0.identifier == identifier }) else { return }
-        next[index].publishesDirectly = value
-        try folder.save(next, to: Self.articlesName)
-        articles = next
+    /// Asks the relays to delete an article (NIP-09). They may keep it.
+    @discardableResult
+    public func takeDown(_ article: ArticleNote.Published, relays: [RelayURL], as identityID: UUID, now: Int64? = nil) async throws -> OutboxItem {
+        guard let identity = await vault.identity(identityID), identity.publicKeyHex == article.author else { throw NostrKeyAccessError.missing }
+        for item in items.values where item.purpose == .article && item.identifier == article.identifier && item.identityID == identityID && !item.isSettled { try cancel(item.id) }
+        let createdAt = try Clock.next(after: max(article.createdAt, articles.first { $0.identifier == article.identifier && $0.identityID == identityID }?.lastCreatedAt ?? 0), now: now ?? Clock.now())
+        let event = UnsignedEvent(author: try identity.publicKey, createdAt: createdAt, kind: 5, tags: [["a", article.address]] + (article.event.isEmpty ? [] : [["e", article.event]]) + [["k", "30023"]], content: "")
+        // From here on it is a text like any other: published again, it is a new article.
+        let left = articles.filter { !($0.identifier == article.identifier && $0.identityID == identityID) }
+        try folder.save(left, to: Self.articlesName)
+        articles = left
+        return try enqueue(.deletion, event: event, title: article.title, source: nil, identityID: identityID, identifier: article.identifier, relays: relays)
     }
 
     /// An untitled document gets a new id with its first save. Its article moves
@@ -318,7 +348,7 @@ public actor NostrPublisher {
                 return signed
             } catch {
                 guard !Task.isCancelled, var current = items[id] else { return nil }
-                current.keyProblem = (error as? LocalizedError)?.errorDescription ?? "The event couldn't be signed."
+                current.keyProblem = (error as? LocalizedError)?.errorDescription ?? "The event couldn’t be signed."
                 note(current)
                 return nil
             }
@@ -326,8 +356,7 @@ public actor NostrPublisher {
     }
 
     private func deliver(_ event: NostrEvent, of id: UUID, to relay: String) async {
-        // Saved addresses were normalized when chosen; developer ones may be loopback.
-        guard let address = try? RelayURL(normalizing: relay, configuration: .developer), let identityID = items[id]?.identityID else { return }
+        guard let address = RelaySettings.urls([relay]).first, let identityID = items[id]?.identityID else { return }
         while !Task.isCancelled {
             let outcome = await pool.session(for: address, identityID: identityID).publish(event)
             guard !Task.isCancelled, var item = items[id], let index = item.deliveries.firstIndex(where: { $0.relay == relay }) else { return }
@@ -335,18 +364,52 @@ public actor NostrPublisher {
             delivery.attempts += 1; delivery.lastAttempt = Date()
             var again = false
             switch outcome {
-            case .accepted(let message): delivery.status = .accepted; delivery.message = message
+            case .accepted(let message):
+                delivery.status = .accepted; delivery.message = message
+                if Self.isReadBack(item.purpose) { delivery.readBack = await readBack(event, from: address, identityID: identityID, patiently: item.purpose != .draft) }
             case .rejected(let message, let retryable): delivery.status = .rejected; delivery.message = message; again = retryable
             case .authenticationRequired(let message): delivery.status = .needsLogin; delivery.message = message
             case .unreachable(let message): delivery.status = .unreachable; delivery.message = message; again = true
-            case .timedOut: delivery.status = .unreachable; delivery.message = "The relay didn't answer in time."; again = true
+            case .timedOut: delivery.status = .unreachable; delivery.message = "The relay didn’t answer in time."; again = true
             case .cancelled: delivery.status = .unreachable; delivery.message = "The connection was closed."; again = true
             }
             again = again && delivery.attempts < timing.attempts
             if again { delivery.status = .waiting }
+            // Reading back took a moment, in which the entry may have been cancelled or removed.
+            guard let current = items[id], !Task.isCancelled else { return }
+            item = current
             item.deliveries[index] = delivery
             note(item)
             guard again, (try? await Task.sleep(for: timing.delay(afterAttempts: delivery.attempts))) != nil else { return }
+        }
+    }
+
+    private static func isReadBack(_ purpose: OutboxItem.Purpose) -> Bool { [.draft, .article, .note, .comment].contains(purpose) }
+
+    /// Some relays say yes a moment before they have it.
+    private func readBack(_ event: NostrEvent, from relay: RelayURL, identityID: UUID, patiently: Bool = false) async -> OutboxItem.ReadBack {
+        var last = OutboxItem.ReadBack.noAnswer
+        for pause in patiently ? [0, 1, 4] : [0] {
+            if pause > 0, (try? await Task.sleep(for: timing.firstRetry * pause)) == nil { break }
+            let answer = await pool.session(for: relay, identityID: identityID).fetch(.init(ids: [event.id], limit: 1))
+            if answer.events.contains(where: { $0.id == event.id }) { return .returned }
+            if answer.problem?.hasPrefix("auth-required:") == true { return .needsLogin }
+            last = answer.isComplete ? .absent : .noAnswer
+        }
+        return last
+    }
+
+    /// Asks again for what a relay took and didn't give back: after a login, on wake, when the author asks.
+    public func readBackAgain(_ id: UUID? = nil) async {
+        for item in items.values where Self.isReadBack(item.purpose) && (id == nil || item.id == id) {
+            guard let event = item.event else { continue }
+            for delivery in item.deliveries where delivery.status == .accepted && delivery.readBack != .returned {
+                guard let relay = RelaySettings.urls([delivery.relay]).first else { continue }
+                let answer = await readBack(event, from: relay, identityID: item.identityID)
+                guard var current = items[item.id], let index = current.deliveries.firstIndex(where: { $0.relay == delivery.relay }) else { continue }
+                current.deliveries[index].readBack = answer
+                note(current)
+            }
         }
     }
 }

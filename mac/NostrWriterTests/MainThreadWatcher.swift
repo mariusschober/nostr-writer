@@ -70,8 +70,8 @@ final class MainThreadWatcher: @unchecked Sendable {
         }
         show(all.compactMap { stack in
             let steps = stack.map { names[$0] ?? "0x" + String($0, radix: 16) }
-            // From the text view inwards; what is above it is the test.
-            guard let top = steps.lastIndex(where: { $0.contains("insertText") }) else { return nil }
+            // From the text view inwards, or from the run loop for what a key sets off later.
+            guard let top = steps.lastIndex(where: { $0.contains("insertText") }) ?? steps.lastIndex(where: { $0.contains("CFRunLoopRun") }) else { return nil }
             return steps[...top]
         }, 0)
     }

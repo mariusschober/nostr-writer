@@ -1,6 +1,6 @@
 // The rehearsal transport these tests publish to is not part of the released app.
 #if DEBUG
-import Foundation
+import AppKit
 import WriterFoundation
 import WriterNostr
 import XCTest
@@ -18,10 +18,6 @@ final class NostrCenterTests: XCTestCase {
         try await center.save(RelaySettings(publicRelays: RehearsalTransport.relays))
     }
 
-    private func source(_ text: String) throws -> SourceSnapshot {
-        try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: Data(text.utf8))
-    }
-
     func testWritingAloneTouchesNothing() {
         let center = center()
         center.resumeAtLaunch()
@@ -29,76 +25,81 @@ final class NostrCenterTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
     }
 
-    func testReviewPublishesTheCapturedRevisionAndRemembersIt() async throws {
-        let center = center(); try await setUp(center)
-        let source = try source("# A title\n\nWords.")
-        let model = PublishModel(center: center, source: source, location: nil, suggestedTitle: "A title")
-        await model.load()
-        XCTAssertEqual(model.step, .review)
-        XCTAssertFalse(model.isRevision)
-        XCTAssertEqual(model.chosenRelays, Set(RehearsalTransport.relays))
-        model.topics = "Writing, quiet"; model.publishesDirectly = true
-        model.publish()
-        let id = try await delivered(model, center)
-        let item = try XCTUnwrap(center.item(id))
-        XCTAssertEqual(item.event?.content, source.string)
-        XCTAssertEqual(item.deliveries.first { $0.relay == "wss://refuses.example" }?.status, .rejected)
-
-        let again = PublishModel(center: center, source: source, location: nil, suggestedTitle: "Other")
-        await again.load()
-        XCTAssertTrue(again.isRevision)
-        XCTAssertEqual(again.metadata.title, "A title")
-        XCTAssertEqual(again.topics, "writing, quiet")
-        XCTAssertTrue(again.publishesDirectly)
+    func testACopiedKeyStaysOnThisMacAndLeavesTheClipboard() {
+        let board = NSPasteboard(name: .init("nostr-writer-tests-\(UUID())"))
+        defer { board.releaseGlobally() }
+        Pasteboard.copySecret("synthetic", to: board)
+        XCTAssertEqual(board.string(forType: .string), "synthetic")
+        XCTAssertTrue(board.types?.contains(.init("org.nspasteboard.ConcealedType")) == true)
+        Pasteboard.forgetSecret()
+        XCTAssertNil(board.string(forType: .string))
+        Pasteboard.copySecret("synthetic", to: board)
+        board.clearContents(); board.setString("copied since", forType: .string)
+        Pasteboard.forgetSecret()
+        XCTAssertEqual(board.string(forType: .string), "copied since")
     }
 
-    func testChangedRelaysBringTheReviewBack() async throws {
-        let center = center(); try await setUp(center)
-        let source = try source("Words.")
-        let model = PublishModel(center: center, source: source, location: nil, suggestedTitle: "T")
-        await model.load(); model.publishesDirectly = true; model.publish()
-        _ = try await delivered(model, center)
-        let active = try XCTUnwrap(center.active)
-        let found = try await center.services().publisher.article(documentID: source.documentID.rawValue, location: nil, identityID: active.id)
-        let record = try XCTUnwrap(found)
-        try await center.save(RelaySettings(publicRelays: ["wss://accepts.example"]))
-        let direct = PublishModel(center: center, source: source, location: nil, suggestedTitle: "T")
-        await direct.publishDirectly(record)
-        XCTAssertEqual(direct.step, .review)
-    }
-
-    func testReadOnlyIdentityCannotReachTheReview() async throws {
-        let center = center()
-        try await center.addReadOnly(NostrSecretKey.generate().publicKey)
-        let model = PublishModel(center: center, source: try source("Words."), location: nil, suggestedTitle: "T")
-        await model.load()
-        XCTAssertEqual(model.step, .identity)
-    }
-
-    func testQuickPostKeepsItsTextUntilTheOutboxHoldsIt() async throws {
-        let center = center()
-        let model = QuickPostModel(center: center, recovery: RecoveryLibrary())
-        model.text = "A synthetic note."
-        let early = await model.post()
-        XCTAssertFalse(early)
-        XCTAssertEqual(model.text, "A synthetic note.")
+    func testOneSentenceKeepsItsWordsUntilTheOutboxHoldsThem() async throws {
+        let center = center(), desk = WriterDesk.forTests()
+        let model = SayModel(center: center, desk: desk, seconds: 0.05)
+        model.text = "A synthetic note about #rain."
+        model.say()
+        XCTAssertFalse(model.soon.isRunning, "nobody to say it as")
         try await setUp(center)
-        let posted = await model.post()
-        XCTAssertTrue(posted)
-        XCTAssertEqual(model.text, "")
+        model.say()
+        XCTAssertTrue(model.soon.isRunning)
+        try await waitFor("the note") { model.sent != nil }
+        XCTAssertEqual(desk.quickNote, "")
         let items = try await center.services().publisher.all
         XCTAssertEqual(items.map(\.purpose), [.note])
+        try await waitFor("its arrival") { model.saidWords?.contains("on one relay") == true }
+        XCTAssertEqual(center.item(try XCTUnwrap(model.sent))?.event?.tags, [["t", "rain"]])
+        XCTAssertTrue(try XCTUnwrap(model.link).hasPrefix("https://njump.me/nevent1"))
+        await model.flush()
+        XCTAssertEqual(desk.quickNote, "", "what was said doesn't come back as unsent")
+        model.rest()
+        XCTAssertEqual(model.text, "")
     }
 
-    private func delivered(_ model: PublishModel, _ center: NostrCenter) async throws -> UUID {
-        for _ in 0..<200 {
-            if case .delivery(let id) = model.step, let item = center.item(id), item.accepted > 0,
-               item.deliveries.allSatisfy({ $0.status != .waiting || $0.attempts > 0 }),
-               item.deliveries.contains(where: { $0.status == .rejected }) { return id }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        XCTFail("Not delivered: \(model.problem ?? "no problem reported")")
-        throw CancellationError()
+    func testTakenBackOrQuitInTheSecondsBeforeNothingIsSigned() async throws {
+        let center = center(), desk = WriterDesk.forTests(); try await setUp(center)
+        let model = SayModel(center: center, desk: desk, seconds: 0.4)
+        model.text = "Better not."
+        model.say()
+        try await Task.sleep(for: .milliseconds(330))
+        XCTAssertTrue(model.soon.takeBack())
+        try await Task.sleep(for: .milliseconds(250))
+        model.say()
+        await model.flush() // The app ends.
+        try await Task.sleep(for: .milliseconds(500))
+        let items = try await center.services().publisher.all
+        XCTAssertTrue(items.isEmpty); XCTAssertNil(model.sent)
+        XCTAssertEqual(desk.quickNote, "Better not.")
+    }
+
+    func testAChosenSentenceComesWithALinkToItsArticle() throws {
+        let author = NostrSecretKey.generate().publicKey, event = String(repeating: "ab", count: 32)
+        let article = ArticleNote.Published(author: author.hex, identifier: "on-bees", publishedAt: 1, createdAt: 1, event: event, relays: ["wss://one.example"], title: "On bees")
+        let made = SayModel.made("Bees do not hurry.", from: article)
+        XCTAssertTrue(made.content.hasPrefix("Bees do not hurry.\n\nnostr:naddr1"))
+        XCTAssertEqual(made.tags.first?.prefix(2), ["q", article.address])
+        let model = SayModel(center: center(), desk: .forTests())
+        model.text = "Unsent."
+        model.begin(with: " Bees do not hurry. ", from: article)
+        XCTAssertEqual(model.text, "Unsent.\n\nBees do not hurry.", "nothing unsent is lost")
+    }
+
+    func testQuittingWithoutOpeningTheCardKeepsItsDraft() async throws {
+        let desk = WriterDesk.forTests()
+        desk.quickNote = "Not sent yet."
+        let model = SayModel(center: center(), desk: desk)
+        await model.flush()
+        XCTAssertEqual(desk.quickNote, "Not sent yet.")
+        await model.load()
+        XCTAssertEqual(model.text, "Not sent yet.")
+        model.text = ""
+        await model.flush()
+        XCTAssertEqual(desk.quickNote, "")
     }
 }
 #endif

@@ -31,13 +31,8 @@ public struct EditCommand: Sendable {
     public func applying(to source: SourceSnapshot, completeness: CaptureCompleteness) throws -> MutationReceipt {
         guard source.revision == expectedRevision else { throw ContractError.staleRevision }
         guard let next = source.revision.next else { throw ContractError.revisionExhausted }
-        _ = try source.nativeRange(for: range)
-        // Validate the replacement independently; it must never complete a split scalar.
-        _ = try SourceSnapshot(documentID: source.documentID, revision: next, utf8: replacement)
-        var bytes = source.utf8
-        let deleted = bytes.subdata(in: range.lowerBound..<range.upperBound)
-        bytes.replaceSubrange(range.lowerBound..<range.upperBound, with: replacement)
-        let post = try SourceSnapshot(documentID: source.documentID, revision: next, utf8: bytes)
+        let post = try SourceSnapshot(source, revision: next, replacing: range, with: replacement)
+        let deleted = Data(source.utf8[range.lowerBound..<range.upperBound])
         return MutationReceipt(command: self, pre: source, post: post, deleted: deleted, inserted: replacement, completeness: completeness)
     }
 }

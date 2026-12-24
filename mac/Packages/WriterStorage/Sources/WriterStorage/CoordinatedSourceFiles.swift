@@ -79,7 +79,6 @@ private final class FileCoordinationCancellation: @unchecked Sendable {
 /// A caller must hold the selected URL's security-scoped grant for each operation.
 public actor CoordinatedSourceFiles {
     public static let maximumBytes = 8 * 1024 * 1024
-    public static let maximumScalars = 1_000_000
     private let faults: any SourceFileFaultInjecting
     public init(faults: any SourceFileFaultInjecting = NoSourceFileFault()) { self.faults = faults }
 
@@ -275,7 +274,6 @@ public actor CoordinatedSourceFiles {
     private static func validateSource(_ bytes: Data) throws {
         guard bytes.count <= maximumBytes else { throw SourceFileError.sourceTooLarge }
         guard SourceSnapshot.firstInvalidUTF8Offset(in: bytes) == nil else { throw SourceFileError.invalidUTF8 }
-        guard String(decoding: bytes, as: UTF8.self).unicodeScalars.count <= maximumScalars else { throw SourceFileError.sourceTooLarge }
     }
     private static func safe(_ error: NSError) -> SourceFileError {
         if error.domain == NSPOSIXErrorDomain { return posix(Int32(error.code)) }

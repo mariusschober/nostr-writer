@@ -51,13 +51,13 @@ final class PerformanceTests: XCTestCase {
 
         let editor = controller.editor, length = editor.string.utf16.count
         // Watching slows the keys down, so a watched run only tells where time goes.
-        let isWatched = ProcessInfo.processInfo.environment["NW_WATCH"] != nil
+        let watched = ProcessInfo.processInfo.environment["NW_WATCH"].map { $0 == "1" ? "middle" : $0 }, isWatched = watched != nil
         for (place, position) in [("start", 0), ("middle", length / 2), ("end", length)] {
             let location = (editor.string as NSString).paragraphRange(for: NSRange(location: position, length: 0)).location
             editor.setSelectedRange(NSRange(location: location, length: 0))
             editor.scrollRangeToVisible(editor.selectedRange())
             controller.window?.displayIfNeeded()
-            let watcher = isWatched && place == "middle" ? MainThreadWatcher() : nil
+            let watcher = place == watched ? MainThreadWatcher() : nil
             var keys: [Double] = [], parts: [(Double, Double, Double)] = []
             for letter in String(repeating: "writing ", count: 8) {
                 // Everything the keystroke set off, up to the drawn frame.
@@ -83,7 +83,7 @@ final class PerformanceTests: XCTestCase {
         let storage = try XCTUnwrap(editor.textStorage)
         let reading = milliseconds { _ = NativeText.utf8(of: storage.mutableString) }
         let checking = try milliseconds { _ = try SourceSnapshot(documentID: source.documentID, revision: source.revision, utf8: source.utf8) }
-        let status = milliseconds { controller.refreshStatus() }
+        let status = milliseconds { controller.page.refreshStatus() }
         let headings = milliseconds { _ = EditorOutline.items(in: source) }
         print("PERFORMANCE parts readingMS=\(reading) checkingMS=\(checking) statusMS=\(status) headingsMS=\(headings)")
         XCTAssertLessThanOrEqual(opening, 3_000)

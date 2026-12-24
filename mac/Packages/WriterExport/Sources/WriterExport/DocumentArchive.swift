@@ -7,11 +7,11 @@ public enum ArchiveError: LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .notAnArchive: "This file isn't a Nostr Writer archive."
+        case .notAnArchive: "This file isn’t a Nostr Writer archive."
         case .tooLarge: "This archive is larger than Nostr Writer accepts."
         case .unsafePath: "This archive tries to place files outside its own folder, so it was not opened."
-        case .altered: "A file in this archive doesn't match the archive's list. Nothing was restored."
-        case .wrongKey: "This key doesn't open this file. Check that you pasted all of it. A file that was changed can't be opened either."
+        case .altered: "A file in this archive doesn’t match the archive’s list. Nothing was restored."
+        case .wrongKey: "This key doesn’t open this file. Check that you pasted all of it. A file that was changed can’t be opened either."
         case .damaged: "This file is incomplete or damaged."
         }
     }

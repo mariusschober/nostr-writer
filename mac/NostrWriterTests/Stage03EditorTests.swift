@@ -2,6 +2,7 @@ import XCTest
 import AVFoundation
 import AppKit
 import Speech
+import SwiftUI
 import WriterFoundation
 
 /// Stage 03 native editor, provenance and assistance checks (M14–M21).
@@ -16,11 +17,11 @@ final class Stage03EditorTests: XCTestCase {
     /// still reaches the end of the book, whatever is typed meanwhile.
     func testACodeBlockOpenedInALongTextIsDressedInSteps() throws {
         let styler = MarkdownStyler(), storage = NSTextStorage(string: String(repeating: "A line with *signs* in it.\n", count: 1_000))
-        styler.use(.systemFont(ofSize: 18))
+        styler.use(.recursive, size: 20)
         storage.delegate = styler
         styler.restyle(storage)
         func isCode(at location: Int) -> Bool {
-            (storage.attribute(.font, at: location, effectiveRange: nil) as? NSFont)?.fontDescriptor.symbolicTraits.contains(.monoSpace) == true
+            storage.attribute(.writerRole, at: location, effectiveRange: nil) as? Int == Paper.Role.code.rawValue
         }
         func finish() {
             for _ in 0..<1_000 where styler.hasUnfinishedWork { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
@@ -82,9 +83,12 @@ final class Stage03EditorTests: XCTestCase {
                 XCTAssertEqual(editor.string, written as String)
                 editor.deleteBackward(nil)
                 XCTAssertEqual(editor.selectedRange(), NSRange(location: place + 6, length: 0))
+                written.deleteCharacters(in: NSRange(location: place + 6, length: 1))
+                // What Return makes here is tested in WriterFoundation. The page and the bytes follow it.
+                let move = try XCTUnwrap(TextMoves(written as String, selection: (place + 6)..<(place + 6)).newParagraph())
+                written.replaceCharacters(in: NSRange(move.range), with: move.replacement)
                 editor.insertNewline(nil)
-                XCTAssertEqual(editor.selectedRange(), NSRange(location: place + 7, length: 0))
-                written.replaceCharacters(in: NSRange(location: place + 6, length: 1), with: "\n")
+                XCTAssertEqual(editor.selectedRange(), NSRange(move.selection))
                 XCTAssertEqual(editor.string, written as String)
                 XCTAssertEqual(document.sourceBytes, Data((written as String).utf8))
             }
@@ -171,7 +175,7 @@ final class Stage03EditorTests: XCTestCase {
 
         // A repeated delegate callback with identical bytes must not publish
         // another revision or a duplicate receipt.
-        controller.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        controller.page.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
         let stable = try XCTUnwrap(document.session?.snapshot)
         XCTAssertEqual(stable.revision, after.revision)
         XCTAssertEqual(stable.utf8, after.utf8)
@@ -185,7 +189,7 @@ final class Stage03EditorTests: XCTestCase {
 
         // Formatting inserts visible syntax through the gateway as formatting.
         editor.setSelectedRange(NSRange(location: 6, length: 4)) // "beta"
-        EditorCommands.apply(.bold, to: editor, gateway: controller.gateway)
+        controller.hands.perform(.bold)
         XCTAssertEqual(document.sourceBytes, Data("alpha **beta** gamma".utf8))
         XCTAssertEqual(document.session?.lastMutation?.command.origin, .formatting)
 
@@ -216,12 +220,12 @@ final class Stage03EditorTests: XCTestCase {
 
         // While text is marked, the live editor may show composition, but the
         // document publishes nothing: intermediate IME text is not a commit.
-        controller.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        controller.page.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
         XCTAssertEqual(document.session?.snapshot, before, "a marked-text change must not publish a revision")
 
         // A real commit replaces the marked range and is recorded as IME commit.
         editor.insertText("日本", replacementRange: editor.markedRange())
-        controller.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        controller.page.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
         XCTAssertFalse(editor.hasMarkedText())
         XCTAssertEqual(document.session?.lastMutation?.command.origin, .nativeIMECommit)
         XCTAssertEqual(document.sourceBytes, Data("日本".utf8))
@@ -240,44 +244,6 @@ final class Stage03EditorTests: XCTestCase {
         XCTAssertEqual(anchor.plan(for: "hello there", liveText: "abcXYdef" as NSString), .cancel)
         // A truncated document also cancels rather than writing past the end.
         XCTAssertEqual(anchor.plan(for: "hello", liveText: "ab" as NSString), .cancel)
-    }
-
-    // MARK: - M14: typewriter scroll honours Reduce Motion
-
-    func testTypewriterScrollPlanHonoursReduceMotionWithoutMovingText() throws {
-        let visible = NSRect(x: 0, y: 0, width: 600, height: 400)
-        let padding: CGFloat = 20
-
-        // Caret comfortably inside the viewport: ordinary mode still recentres
-        // to the 45% target, Reduce Motion leaves the page exactly where it is.
-        let inside = NSRect(x: 0, y: 200, width: 2, height: 20)
-        let centredInside = try XCTUnwrap(
-            TypewriterScrollPlan.plan(caret: inside, visible: visible, reduceMotion: false, padding: padding).origin)
-        XCTAssertEqual(centredInside.y, 200 - 400 * 0.45, accuracy: 0.001)
-        XCTAssertNil(TypewriterScrollPlan.plan(caret: inside, visible: visible, reduceMotion: true, padding: padding).origin)
-
-        // A small drift inside the dead zone is not worth a scroll either way.
-        let deadZone = NSRect(x: 0, y: 185, width: 2, height: 20)
-        XCTAssertNil(TypewriterScrollPlan.plan(caret: deadZone, visible: visible, reduceMotion: false, padding: padding).origin)
-
-        // Caret just below the bottom edge: Reduce Motion scrolls the smallest
-        // amount that shows the caret, ordinary mode centres the line.
-        let below = NSRect(x: 0, y: 405, width: 2, height: 20)
-        let reduced = try XCTUnwrap(
-            TypewriterScrollPlan.plan(caret: below, visible: visible, reduceMotion: true, padding: padding).origin)
-        let centred = try XCTUnwrap(
-            TypewriterScrollPlan.plan(caret: below, visible: visible, reduceMotion: false, padding: padding).origin)
-        XCTAssertEqual(reduced.y, below.maxY - visible.height + padding, accuracy: 0.001)
-        XCTAssertEqual(centred.y, below.minY - visible.height * 0.45, accuracy: 0.001)
-        XCTAssertLessThan(reduced.y, centred.y, "Reduce Motion must travel less than recentring")
-        XCTAssertLessThanOrEqual(below.maxY, reduced.y + visible.height, "the caret must still be visible")
-
-        // Caret near the top edge scrolls up by the font padding, not to zero.
-        let scrolled = NSRect(x: 0, y: 100, width: 600, height: 400)
-        let nearTop = NSRect(x: 0, y: 102, width: 2, height: 20)
-        let topUp = try XCTUnwrap(
-            TypewriterScrollPlan.plan(caret: nearTop, visible: scrolled, reduceMotion: true, padding: padding).origin)
-        XCTAssertEqual(topUp.y, 82, accuracy: 0.001)
     }
 
     // MARK: - Stage 07 input-policy seam (no global interception)
@@ -411,7 +377,7 @@ final class Stage03EditorTests: XCTestCase {
                 return false
             })
         let controller = WriterWindowController(writerDocument: document, dictationGate: gate)
-        controller.toggleDictation(nil)
+        controller.page.toggleDictation(nil)
         await fulfillment(of: [speechRequested], timeout: 5)
         let reply = try XCTUnwrap(speechReply)
         speechReply = nil
@@ -487,6 +453,127 @@ final class Stage03EditorTests: XCTestCase {
         gateway.inputPolicy.allowsExternalInsertion = true
         controller.editor.paste(nil)
         XCTAssertEqual(document.sourceBytes, Data("keep meEXTERNAL".utf8))
+    }
+
+    // MARK: - Whose words these are
+
+    private func origin(of document: WriterDocument) -> EditOrigin? { document.session?.lastMutation?.command.origin }
+    private func isOwnCopy(_ origin: EditOrigin?) -> Bool { if case .internalCopy = origin { true } else { false } }
+    private func isOwnMove(_ origin: EditOrigin?) -> Bool { if case .internalMove = origin { true } else { false } }
+
+    func testOwnWordsStayOwnHoweverOftenAndWhereverTheyArePasted() throws {
+        let (first, controller) = try makeController("Mine. ")
+        let (second, other) = try makeController("")
+        defer { first.close(); second.close() }
+        let editor = controller.editor
+        editor.selectAll(nil); editor.copy(nil)
+        XCTAssertNotNil(NSPasteboard.general.data(forType: MarkdownTextView.ancestryPasteboardType))
+        editor.setSelectedRange(NSRange(location: 6, length: 0))
+        editor.paste(nil)
+        XCTAssertTrue(isOwnCopy(origin(of: first)))
+        editor.paste(nil)
+        XCTAssertTrue(isOwnCopy(origin(of: first)), "a second time")
+        other.editor.paste(nil)
+        XCTAssertTrue(isOwnCopy(origin(of: second)), "in another text")
+        other.editor.pasteAsPlainText(nil)
+        XCTAssertTrue(isOwnCopy(origin(of: second)), "as plain text")
+        XCTAssertEqual(first.sourceBytes, Data("Mine. Mine. Mine. ".utf8))
+        XCTAssertEqual(second.sourceBytes, Data("Mine. Mine. ".utf8))
+
+        editor.selectAll(nil); editor.cut(nil)
+        XCTAssertEqual(origin(of: first), .cut)
+        other.editor.paste(nil)
+        XCTAssertTrue(isOwnMove(origin(of: second)))
+        other.editor.paste(nil)
+        XCTAssertTrue(isOwnCopy(origin(of: second)), "moved once, then copied")
+
+        // The same words, but copied elsewhere in between.
+        editor.insertText("Mine. ", replacementRange: NSRange(location: 0, length: 0))
+        editor.selectAll(nil); editor.copy(nil)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("Mine. ", forType: .string)
+        other.editor.paste(nil)
+        XCTAssertEqual(origin(of: second), .pasteExternal)
+    }
+
+    func testARefusedPasteDoesNotNameTheNextLetter() throws {
+        let (document, controller) = try makeController("")
+        defer { document.close() }
+        let editor = controller.editor
+        editor.delegate = nil
+        NSPasteboard.general.clearContents()
+        editor.paste(nil)
+        XCTAssertEqual(editor.pendingDelivery, .unknown, "nothing to paste")
+        NSPasteboard.general.setString("from elsewhere", forType: .string)
+        editor.isEditable = false
+        editor.paste(nil)
+        XCTAssertEqual(editor.pendingDelivery, .unknown, "not allowed to paste")
+        editor.isEditable = true
+        editor.delegate = controller.page
+        editor.insertText("a", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(origin(of: document), .directNativeInput)
+        editor.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.unmarkText()
+        editor.insertText("b", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(origin(of: document), .directNativeInput, "typing after a composition ended")
+        controller.gateway.performProgrammatic(origin: .formatting) { }
+        editor.insertText("c", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(origin(of: document), .directNativeInput, "typing after a command that changed nothing")
+    }
+
+    /// Settings, the page and the quick post: nothing predicts, completes or calculates.
+    func testNothingPredictsTheNextWords() throws {
+        func check(_ view: NSTextView, _ name: String) {
+            XCTAssertEqual(view.inlinePredictionType, .no, name)
+            XCTAssertFalse(view.isAutomaticTextCompletionEnabled, name)
+            XCTAssertFalse(view.isAutomaticSpellingCorrectionEnabled, name)
+            if #available(macOS 15.0, *) {
+                XCTAssertEqual(view.mathExpressionCompletionType, .no, name)
+                XCTAssertEqual(view.writingToolsBehavior, .none, name)
+            }
+        }
+        let (document, controller) = try makeController("")
+        defer { document.close() }
+        check(controller.editor, "page")
+
+        struct Fields: View {
+            @State private var note = ""; @State private var title = ""
+            var body: some View { VStack { TextEditor(text: $note); TextField("Title", text: $title) }.leavesWordsToTheAuthor() }
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Fields())
+        window.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let views = all(try XCTUnwrap(window.contentView))
+        let note = try XCTUnwrap(views.compactMap { $0 as? NSTextView }.first)
+        XCTAssertTrue(window.makeFirstResponder(note))
+        check(note, "note")
+        let title = try XCTUnwrap(views.compactMap { $0 as? NSTextField }.first { $0.isEditable })
+        XCTAssertTrue(window.makeFirstResponder(title))
+        check(try XCTUnwrap(title.currentEditor() as? NSTextView), "title")
+    }
+
+    func testAChangeInSettingsReachesEveryOpenWindow() throws {
+        let (first, one) = try makeController("One")
+        let (second, two) = try makeController("Two")
+        defer { first.close(); second.close() }
+        let before = one.editor.column, font = one.editor.font
+        WritePreferences.shared.face = .mono
+        WritePreferences.shared.size = 24
+        WritePreferences.shared.measure = 60
+        for controller in [one, two] {
+            XCTAssertNotEqual(controller.editor.font, font)
+            XCTAssertEqual(try XCTUnwrap(controller.editor.font).pointSize, 24 * 0.95, accuracy: 0.01)
+            XCTAssertNotEqual(controller.editor.column, before)
+        }
+        XCTAssertEqual(one.editor.column, two.editor.column)
+        // Larger and smaller are for now; the setting stays.
+        WritePreferences.shared.zoom(by: 2)
+        XCTAssertEqual(WritePreferences.shared.shownSize, 26); XCTAssertEqual(WritePreferences.shared.size, 24)
+        WritePreferences.shared.endZoom()
+        XCTAssertEqual(WritePreferences.shared.shownSize, 24)
     }
 
     // MARK: - M20/M21: annotations, lineage and consent boundaries
@@ -588,9 +675,8 @@ final class Stage03EditorTests: XCTestCase {
         XCTAssertEqual(document.recordingState, .off)
 
         document.consent.choose(.requested)
-        await settle()
-        // The isolated test host has no signed Keychain store, so the honest
-        // outcome is a gap. What matters is that the document reacted at all.
+        // The journal opens on another thread. What matters is that the document reacts at all.
+        try await waitFor("the recording") { document.recordingState != .off }
         XCTAssertNotEqual(document.recordingState, .off)
 
         document.consent.choose(.off)
@@ -623,7 +709,7 @@ final class Stage03EditorTests: XCTestCase {
         _ = controller.gateway.shouldChange(in: NSRange(location: 0, length: 1), replacement: "X")
         // Make the live editor disagree with the prediction "Xbcdef".
         editor.string = "abcdefZ"
-        controller.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        controller.page.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
 
         let mutation = try XCTUnwrap(document.session?.lastMutation)
         XCTAssertEqual(Data(editor.string.utf8), document.sourceBytes,

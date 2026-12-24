@@ -4,7 +4,6 @@ import WriterStorage
 
 @MainActor
 final class TextImportController: NSWindowController, NSWindowDelegate {
-    private let library: RecoveryLibrary
     private let completion: () -> Void
     private let encoding = NSPopUpButton()
     private let preview = NSTextView(usingTextLayoutManager: true)
@@ -19,14 +18,14 @@ final class TextImportController: NSWindowController, NSWindowDelegate {
     private var finished = false
     private var sourceLoaded = false
 
-    init(library: RecoveryLibrary, completion: @escaping () -> Void) {
-        self.library = library; self.completion = completion
+    init(completion: @escaping () -> Void) {
+        self.completion = completion
         let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 680, height: 480),
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         super.init(window: window)
         window.title = "Import Text Copy"; window.delegate = self
         window.minSize = NSSize(width: 520, height: 360)
-        let explanation = NSTextField(wrappingLabelWithString: "Choose an encoding and review the text. Import creates an unsaved UTF-8 copy; the original file stays unchanged.")
+        let explanation = NSTextField(wrappingLabelWithString: "Choose an encoding and review the text. Import makes a UTF-8 copy; the original file stays unchanged.")
         encoding.addItems(withTitles: TextImportEncoding.allCases.map(\.title))
         encoding.target = self; encoding.action = #selector(updatePreview(_:)); encoding.setAccessibilityLabel("Original text encoding")
         encoding.isEnabled = false
@@ -108,12 +107,9 @@ final class TextImportController: NSWindowController, NSWindowDelegate {
     @objc private func importCopy(_ sender: Any?) {
         guard let converted else { return }
         do {
-            let source = try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: converted.bytes)
-            let document = WriterDocument(); document.fileType = "net.daringfireball.markdown"
-            document.recoveryLibrary = library; document.textImport = converted.receipt
-            try document.restoreRecoveredSource(source, title: sourceName)
-            NSDocumentController.shared.addDocument(document); NSFileCoordinator.addFilePresenter(document)
-            document.makeWindowControllers(); document.showWindows()
+            var note = WriterMemory.Note()
+            note.textImport = try? JSONEncoder().encode(converted.receipt)
+            try WriterDocument.open(converted.bytes, name: sourceName, note: note)
             finish()
         } catch { status.stringValue = "The copy could not be opened. The original file was not changed." }
     }

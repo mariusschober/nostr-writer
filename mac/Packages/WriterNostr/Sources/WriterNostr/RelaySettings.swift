@@ -16,10 +16,15 @@ public struct RelaySettings: Codable, Hashable, Sendable {
     /// Well-known open relays, shown and editable before the first publication.
     public static let suggested = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"]
 
-    public static func urls(_ texts: [String]) -> [RelayURL] {
-        // Developer addresses can only be entered in a developer build.
-        texts.compactMap { try? RelayURL(normalizing: $0, configuration: .developer) }
+    /// Only a debug build talks to a relay on the same machine without encryption.
+    private static var rules: RelayURLConfiguration {
+        #if DEBUG
+        .developer
+        #else
+        .production
+        #endif
     }
+    public static func urls(_ texts: [String]) -> [RelayURL] { texts.compactMap { try? RelayURL(normalizing: $0, configuration: rules) } }
     public var publicURLs: [RelayURL] { Self.urls(publicRelays) }
     public var draftURLs: [RelayURL] { Self.urls(draftRelays) }
 

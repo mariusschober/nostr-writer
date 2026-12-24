@@ -38,6 +38,30 @@ final class DamagedInputTests: XCTestCase {
         }
     }
 
+    func testLongRunsOfOneSignTakeNoTime() throws {
+        for sign in ["[", ">", "> ", "*", "`", "_", "![", "](", "- ", "|", "[^1]", "<", "&", "\\", "# "] {
+            let start = ContinuousClock.now
+            _ = try WordExport.data(for: Fixture.snapshot(String(repeating: sign, count: 100_000)), createdAt: Date(timeIntervalSince1970: 0))
+            _ = try? MarkdownAssetReferences.relativeImagePaths(in: Fixture.snapshot(String(repeating: sign, count: 100_000)).source)
+            let spent = ContinuousClock.now - start
+            print("runs", sign, spent)
+            XCTAssertLessThan(spent, .seconds(10), sign)
+        }
+    }
+
+    /// Deeper than any page, but every word is still there and in its place.
+    func testDeepNestingKeepsEveryWord() throws {
+        for depth in [3, 32, 33, 65, 5_000] {
+            let quotes = String(repeating: "> ", count: depth) + "deep *words* here"
+            XCTAssertTrue("\(ExportDocument(markdown: quotes).blocks)".contains("words"), "\(depth)")
+            let inline = String(repeating: "*a **b ", count: depth) + "middle" + String(repeating: " b** a*", count: depth)
+            guard case .paragraph(let runs)? = ExportDocument(markdown: inline).blocks.first else { XCTFail("\(depth)"); continue }
+            XCTAssertEqual(ExportDocument.plainText(runs).filter { $0 == "a" || $0 == "b" }.count, depth * 4, "\(depth)")
+            let pictures = String(repeating: "![", count: depth) + "x](a/b.png)" + String(repeating: "](c.png)", count: depth - 1)
+            XCTAssertEqual(try MarkdownAssetReferences.relativeImagePaths(in: Fixture.snapshot(pictures).source), depth == 1 ? ["a/b.png"] : ["a/b.png", "c.png"], "\(depth)")
+        }
+    }
+
     func testDamagedArchivesNeverOpenAsSomethingElse() throws {
         let original = DocumentArchive(title: "Synthetic", source: Data("# Text\n\nThat must stay exact.".utf8), images: ["Text.assets/a.png": Fixture.square], writingRecord: nil)
         let bytes = try original.data()

@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 import WriterFoundation
 
@@ -26,7 +30,7 @@ import WriterFoundation
 public actor DocumentStore: DocumentPersistence {
 
     /// Schema version this build writes and understands.
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = SchemaMigration.currentVersion
 
     /// Metadata key holding the installation key check value.
     static let keyCheckValueKey = "key_check_value"
@@ -157,7 +161,7 @@ public actor DocumentStore: DocumentPersistence {
                 return .corrupt("The recovery index has no installation key check value.")
             }
             guard storedKeyCheck == keyCheck else {
-                return .keyUnavailable("The available recovery key does not match this store's recorded key.")
+                return .keyUnavailable("The available recovery key does not match this store’s recorded key.")
             }
             guard let chunk = try readChunk(
                 documentID: id,
@@ -323,7 +327,7 @@ public actor DocumentStore: DocumentPersistence {
         do {
             if let stored = try readKeyCheckValue() {
                 guard stored == keyCheck else {
-                    return .unavailable("The available recovery key does not match this store's recorded key.")
+                    return .unavailable("The available recovery key does not match this store’s recorded key.")
                 }
                 return .available
             }

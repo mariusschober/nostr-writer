@@ -28,11 +28,15 @@ final class NostrCenter: ObservableObject {
     private var watching: Task<Void, Never>?
     private var network: NWPathMonitor?
     private var wasOffline = false
+    /// Held while something is on its way, so macOS doesn't end the app in between.
+    private var sending: (any NSObjectProtocol)?
     /// Fires after identities, relays or anything in the outbox changed.
     static let didChange = Notification.Name("NostrCenterDidChange")
 
-    /// What the outbox shows: things the author sent, not background copies.
-    var publications: [OutboxItem] { outbox.filter { $0.purpose == .article || $0.purpose == .note } }
+    /// Things the author sent, not background copies.
+    var publications: [OutboxItem] { outbox.filter { [.article, .note, .comment, .deletion].contains($0.purpose) } }
+    /// What hasn't reached every relay it was meant for.
+    var onTheirWay: [OutboxItem] { publications.filter { !$0.isCancelled && ($0.purpose == .deletion ? $0.accepted : $0.arrived) < $0.deliveries.count } }
     var needsAttention: Int { publications.count { item in
         switch item.state { case .failed, .waitingForKey: true; default: false }
     } }
@@ -92,8 +96,12 @@ final class NostrCenter: ObservableObject {
             watching = Task { [weak self] in
                 for await items in await services.publisher.updates() {
                     guard let self else { return }
+                    let before = self.publications
                     self.outbox = items
+                    // What was found on the relays before is no longer all there is.
+                    if self.publications != before { self.ownArticles = [:] }
                     self.followNetworkIfNeeded()
+                    self.stayAliveWhileSending()
                     NotificationCenter.default.post(name: Self.didChange, object: self)
                 }
             }
@@ -113,6 +121,7 @@ final class NostrCenter: ObservableObject {
         Task { [weak self] in
             guard let services = try? await self?.services() else { return }
             await services.publisher.resume()
+            await services.drafts.resume()
         }
     }
 
@@ -137,6 +146,18 @@ final class NostrCenter: ObservableObject {
         }
         monitor.start(queue: .main)
         network = monitor
+    }
+
+    var isSending: Bool { sending != nil }
+
+    private func stayAliveWhileSending() {
+        let isWaiting = outbox.contains { !$0.isSettled && $0.keyProblem == nil }
+        if isWaiting, sending == nil {
+            sending = ProcessInfo.processInfo.beginActivity(options: [.suddenTerminationDisabled, .automaticTerminationDisabled],
+                                                            reason: "Posts are on their way to relays")
+        } else if !isWaiting, let activity = sending {
+            ProcessInfo.processInfo.endActivity(activity); sending = nil
+        }
     }
 
     private func refresh(_ services: Services) async {
@@ -227,11 +248,76 @@ final class NostrCenter: ObservableObject {
         try await services.publisher.retry(id)
     }
 
+    /// A relay that keeps a draft gives it back only after a login.
+    func allowDraftLogin(relay: String) async throws {
+        var settings = relays
+        settings.loginRelays.insert(relay)
+        try await save(settings)
+        let services = try await services()
+        await services.pool.closeAll()
+        await services.drafts.loginAllowed()
+        NotificationCenter.default.post(name: Self.didChange, object: self)
+    }
+
+    // MARK: Publishing
+
+    /// Reaches picture servers and the addresses people have. Tests put their own here.
+    var web: any WebFetching = WebRequests()
+    var asker: any RelayAsking = RelayInformation()
+    /// What relays say about themselves, asked once a day.
+    private var facts: [String: (at: Date, facts: RelayFacts?)] = [:]
+    func messageLimits(of relays: [RelayURL]) async -> [String: Int] {
+        #if DEBUG
+        if ApplicationEnvironment.testSuite != nil { return [:] }
+        #endif
+        let old = relays.filter { facts[$0.description].map { Date().timeIntervalSince($0.at) > 86_400 } ?? true }, asker = asker
+        await withTaskGroup(of: (String, RelayFacts?).self) { group in
+            for relay in old { group.addTask { (relay.description, await asker.facts(of: relay)) } }
+            for await (relay, found) in group { facts[relay] = (Date(), found) }
+        }
+        return Dictionary(uniqueKeysWithValues: relays.compactMap { relay in facts[relay.description]?.facts?.messageLimit.map { (relay.description, $0) } })
+    }
+
+    private var ownArticles: [String: (at: Date, articles: [FoundArticle])] = [:]
+    /// The author's articles, to recognise a text by. Kept for a day.
+    func articles(of author: NostrPublicKey, _ services: Services) async -> [FoundArticle] {
+        if let known = ownArticles[author.hex], Date().timeIntervalSince(known.at) < 86_400 { return known.articles }
+        let found = await ArticlePlaces(pool: services.pool, identityID: active?.id, author: author, relays: relays.publicURLs).own()
+        if found.isComplete { ownArticles[author.hex] = (Date(), found.articles) }
+        return found.articles
+    }
+
+    private var followedPeople: [String: [People.Known]] = [:]
+    /// Those the author follows, with their names. Asked once.
+    func followed() async -> [People.Known] {
+        guard let active, let author = try? active.publicKey, let services = try? await services() else { return [] }
+        if let known = followedPeople[author.hex] { return known }
+        var people = People.followed(in: await services.pool.fetch(.init(authors: [author], kinds: [3], limit: 5), from: relays.publicURLs, identityID: active.id).events)
+        for start in stride(from: 0, to: min(people.count, 1_500), by: 300) {
+            let part = Array(people[start..<min(start + 300, people.count)].map(\.key))
+            let names = People.names(in: await services.pool.fetch(.init(authors: part, kinds: [0], limit: 600), from: relays.publicURLs, identityID: active.id).events)
+            for place in start..<min(start + 300, people.count) { if let found = names[people[place].key] { people[place].name = found.name; people[place].address = found.address } }
+        }
+        if !people.isEmpty { followedPeople[author.hex] = people }
+        return people
+    }
+
+    static let pictureServersKey = "pictureServers"
+    /// The author's public list, or what they wrote into the settings.
+    func pictureServers() async -> [String] {
+        let own = (ApplicationEnvironment.defaults.string(forKey: Self.pictureServersKey) ?? "").split(whereSeparator: { $0.isWhitespace || $0 == "," }).compactMap { PictureServers.normalized(String($0)) }
+        guard let active, let author = try? active.publicKey, let services = try? await services() else { return own }
+        let listed = PictureServers.servers(in: await services.pool.fetch(.init(authors: [author], kinds: [10063], limit: 5), from: relays.publicURLs, identityID: active.id).events)
+        return listed.isEmpty ? own : listed
+    }
+
     // MARK: Outbox
 
     func item(_ id: UUID) -> OutboxItem? { outbox.first { $0.id == id } }
     func retry(_ id: UUID) { act { try await $0.publisher.retry(id) } }
     func cancel(_ id: UUID) { act { try await $0.publisher.cancel(id) } }
+    /// Also asks for what a relay took and hasn't given back.
+    func tryNow(_ id: UUID) { act { services in try await services.publisher.retry(id); await services.publisher.readBackAgain(id) } }
     func forget(_ id: UUID) { act { try await $0.publisher.remove(id) } }
 
     private func act(_ body: @escaping @Sendable (Services) async throws -> Void) {
@@ -247,23 +333,54 @@ final class NostrCenter: ObservableObject {
 struct RehearsalTransport: RelayTransport {
     static let relays = ["wss://accepts.example", "wss://refuses.example", "wss://offline.example"]
 
+    /// What the relay that accepts has, so that it can be asked for it again.
+    final class Shelf: @unchecked Sendable {
+        private let lock = NSLock()
+        private var events: [[String: Any]] = []
+        func keep(_ event: [String: Any]) {
+            lock.withLock {
+                func d(_ event: [String: Any]) -> String? { (event["tags"] as? [[String]])?.first { $0.first == "d" }?.last }
+                let kind = event["kind"] as? Int ?? 0
+                if (30_000..<40_000).contains(kind) { events.removeAll { $0["kind"] as? Int == kind && $0["pubkey"] as? String == event["pubkey"] as? String && d($0) == d(event) } }
+                events.append(event)
+            }
+        }
+        func answers(_ filter: [String: Any]) -> [[String: Any]] {
+            lock.withLock {
+                events.filter { event in
+                    func fits(_ name: String, _ key: String) -> Bool { (filter[name] as? [String]).map { $0.contains(event[key] as? String ?? "") } ?? true }
+                    let tags = event["tags"] as? [[String]] ?? []
+                    return fits("ids", "id") && fits("authors", "pubkey") && (filter["kinds"] as? [Int]).map { $0.contains(event["kind"] as? Int ?? -1) } ?? true
+                        && filter.allSatisfy { name, wanted in !name.hasPrefix("#") || tags.contains { $0.first == String(name.dropFirst()) && (wanted as? [String] ?? []).contains($0.dropFirst().first ?? "") } }
+                }
+            }
+        }
+    }
+    let shelf = Shelf()
+
     func connect(to relay: RelayURL) async throws -> any RelayConnection {
         guard relay.host != "offline.example" else { throw RelayTransportError.closed }
-        return Connection(accepts: relay.host == "accepts.example")
+        return Connection(accepts: relay.host == "accepts.example", shelf: shelf)
     }
 
     private final class Connection: RelayConnection, Sendable {
-        private let accepts: Bool
+        private let accepts: Bool, shelf: Shelf
         private let messages: AsyncStream<String>
         private let continuation: AsyncStream<String>.Continuation
-        init(accepts: Bool) { self.accepts = accepts; (messages, continuation) = AsyncStream.makeStream() }
+        init(accepts: Bool, shelf: Shelf) { self.accepts = accepts; self.shelf = shelf; (messages, continuation) = AsyncStream.makeStream() }
 
         func send(_ text: String) async throws {
             guard let message = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [Any], let verb = message.first as? String else { return }
             if verb == "EVENT", let event = message[1] as? [String: Any], let id = event["id"] as? String {
+                if accepts { shelf.keep(event) }
                 continuation.yield("[\"OK\",\"\(id)\",\(accepts),\"\(accepts ? "" : "blocked: this relay is only for members")\"]")
             }
-            if verb == "REQ", let subscription = message[1] as? String { continuation.yield("[\"EOSE\",\"\(subscription)\"]") }
+            if verb == "REQ", let subscription = message[1] as? String {
+                if accepts, message.count > 2, let filter = message[2] as? [String: Any] {
+                    for event in shelf.answers(filter) { if let data = try? JSONSerialization.data(withJSONObject: ["EVENT", subscription, event]) { continuation.yield(String(decoding: data, as: UTF8.self)) } }
+                }
+                continuation.yield("[\"EOSE\",\"\(subscription)\"]")
+            }
         }
         func receive() async throws -> String {
             for await message in messages { return message }

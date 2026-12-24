@@ -39,4 +39,45 @@ final class MutationTests: XCTestCase {
                                   replacement: command.replacement, origin: .unknown, undoGroup: UUID())
         XCTAssertThrowsError(try invalid.applying(to: other, completeness: .gap("unsupported")))
     }
+
+    /// The short way to the next revision gives the same as the strict one, and
+    /// refuses to cut a character.
+    func testTheNextRevisionEqualsOneMadeFromAllItsBytes() throws {
+        let bits = ["a", "word ", "é", "e\u{301}", "👩‍💻", "我", "\r\n", "\u{FEFF}", ""]
+        var dice = SystemRandomNumberGenerator()
+        var source = try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: Data("Größe 👍 und mehr\n".utf8))
+        for _ in 0..<3_000 {
+            let from = Int.random(in: 0...source.byteCount, using: &dice), to = min(source.byteCount, from + Int.random(in: 0...8, using: &dice))
+            let words = Data(bits.randomElement(using: &dice)!.utf8), range = try ByteRange(lowerBound: from, upperBound: to)
+            let command = EditCommand(id: UUID(), expectedRevision: source.revision, range: range, replacement: words, origin: .unknown, undoGroup: UUID())
+            var expected = source.utf8
+            expected.replaceSubrange(from..<to, with: words)
+            guard (try? source.nativeRange(for: range)) != nil else {
+                XCTAssertThrowsError(try command.applying(to: source, completeness: .recordingOff)); continue
+            }
+            let receipt = try command.applying(to: source, completeness: .recordingOff)
+            let strict = try SourceSnapshot(documentID: source.documentID, revision: receipt.post.revision, utf8: expected)
+            XCTAssertEqual(receipt.post, strict); XCTAssertEqual(receipt.post.digest, strict.digest)
+            XCTAssertEqual(receipt.post.utf16Count, strict.utf16Count); XCTAssertEqual(receipt.deleted, source.utf8.subdata(in: from..<to))
+            source = receipt.post
+        }
+    }
+
+    func testSeveralChangesAreOneStretch() {
+        let bits = ["", "x", "yz", "12345"]
+        for _ in 0..<2_000 {
+            let old = Array("the quick brown fox".utf16)
+            var text = old, span: EditSpan?
+            for _ in 0..<Int.random(in: 1...5) {
+                let from = Int.random(in: 0...text.count), to = min(text.count, from + Int.random(in: 0...4)), put = Array(bits.randomElement()!.utf16)
+                text.replaceSubrange(from..<to, with: put)
+                let new = from..<(from + put.count), delta = put.count - (to - from)
+                if span == nil { span = EditSpan(new, delta: delta) } else { span?.add(new, delta: delta) }
+            }
+            let one = span!
+            var again = old
+            again.replaceSubrange(one.start..<one.oldEnd, with: text[one.start..<one.newEnd])
+            XCTAssertEqual(again, text)
+        }
+    }
 }

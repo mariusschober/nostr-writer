@@ -1,69 +1,66 @@
 import AppKit
-import SwiftUI
+import WriterFoundation
 
-/// Colours with one job each, made for long reading in both appearances.
-enum WriterColor {
-    static let paper = dynamic(light: (0.992, 0.988, 0.976), dark: (0.106, 0.102, 0.122))
-    static let ink = dynamic(light: (0.129, 0.118, 0.161), dark: (0.925, 0.910, 0.878))
-    /// The light in the icon's keyhole.
-    static let caret = dynamic(light: (0.878, 0.337, 0.212), dark: (1.0, 0.576, 0.361))
-    /// Markdown's own signs: readable, but behind the words.
-    static let sign = dynamic(light: (0.443, 0.424, 0.475), dark: (0.608, 0.592, 0.627))
-    static let link = dynamic(light: (0.353, 0.239, 0.702), dark: (0.722, 0.647, 0.996))
-    /// Captions and counts. The system's secondary grey is too faint for small
-    /// type on paper; this stays above 6 to 1 in both appearances.
-    static let quiet = dynamic(light: (0.361, 0.345, 0.392), dark: (0.722, 0.710, 0.741))
-    /// Text outside the sentence or paragraph being written.
-    static let resting = dynamic(light: (0.443, 0.424, 0.475), dark: (0.541, 0.525, 0.561))
-
-    private static func dynamic(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> NSColor {
-        NSColor(name: nil) { appearance in
-            let c = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1)
-        }
-    }
+extension NSAttributedString.Key {
+    /// What a piece of the text is, as `Paper.Role`. The colour comes when it is drawn.
+    static let writerRole = NSAttributedString.Key("NostrWriterRole")
 }
 
-extension ShapeStyle where Self == Color {
-    /// Captions beside or below the words that matter.
-    static var quiet: Color { Color(nsColor: WriterColor.quiet) }
-}
-
-/// Dresses Markdown while it is typed. Only fonts, colours and indents change;
-/// the characters stay exactly as written.
+/// Dresses Markdown while it is typed: typefaces, the height of lines, and marks
+/// that hang outside the column. The characters stay exactly as written.
 ///
 /// Work is bounded by the edited paragraph, so a keystroke costs the same in a
 /// note and in a book. Opening or closing a code block changes what follows:
 /// the next page at once, the rest of a long text in small steps once the hands rest.
 @MainActor
 final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
-    private var body = NSFont.systemFont(ofSize: 18)
-    private var bold = NSFont.boldSystemFont(ofSize: 18)
-    private var italic = NSFont.systemFont(ofSize: 18)
-    private var code = NSFont.monospacedSystemFont(ofSize: 17, weight: .regular)
-    private var headings: [NSFont] = []
-    private var plain = NSMutableParagraphStyle()
+    private var face = WriterFace.recursive, body = WriterFace.Cut(), gutter: CGFloat = 0
+    private var plain = NSParagraphStyle(), lowered: [CGFloat: NSParagraphStyle] = [:]
+    private var widths: [String: CGFloat] = [:]
+    /// Between two depths of a list, and between two stops of the tab key.
+    static let step: CGFloat = 28
 
     /// Whether a paragraph begins inside a fenced code block.
     private static let insideFence = NSAttributedString.Key("NostrWriterInsideFence")
-    private static let list = try! NSRegularExpression(pattern: #"^\s*(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?"#)
     private static let inlineCode = try! NSRegularExpression(pattern: #"(`+)(?!`)(.+?)(?<!`)\1(?!`)"#)
     private static let strong = try! NSRegularExpression(pattern: #"(\*\*|__)(?=\S)(.+?)(?<=\S)\1"#)
     private static let emphasis = try! NSRegularExpression(pattern: #"(?<![\w*_\\])([*_])(?![\s*_])(.+?)(?<![\s*_\\])\1(?![\w*_])"#)
     private static let link = try! NSRegularExpression(pattern: #"(!?\[)([^\]\n]*)(\]\([^)\n]*\)|\]\[[^\]\n]*\])"#)
 
-    func use(_ font: NSFont) {
-        let manager = NSFontManager.shared, size = font.pointSize
-        body = font
-        bold = manager.convert(font, toHaveTrait: .boldFontMask)
-        italic = manager.convert(font, toHaveTrait: .italicFontMask)
-        code = .monospacedSystemFont(ofSize: (size * 0.94).rounded(), weight: .regular)
-        headings = [1.5, 1.25, 1.1].map { manager.convert(bold, toSize: (size * $0).rounded()) }
-        plain = NSMutableParagraphStyle()
-        plain.lineSpacing = (size * 0.45).rounded()
+    /// - Parameter gutter: the free room on both sides of the column, inside the text container.
+    /// - Returns: whether the text has to be dressed again.
+    @discardableResult
+    func use(_ face: WriterFace, size: CGFloat, isNight: Bool = false, gutter: CGFloat = 96) -> Bool {
+        let body = WriterFace.Cut(size: size, isNight: isNight)
+        guard face != self.face || body != self.body || gutter != self.gutter else { return false }
+        (self.face, self.body, self.gutter) = (face, body, gutter)
+        widths = [:]
+        plain = paragraph(body, first: gutter, head: gutter)
+        lowered = [:]
+        for height: CGFloat in [28, 12] {
+            let style = plain.mutableCopy() as! NSMutableParagraphStyle
+            style.minimumLineHeight = (height * size / 20).rounded(); style.maximumLineHeight = style.minimumLineHeight; style.lineSpacing = 0
+            lowered[height] = style.copy() as? NSParagraphStyle
+        }
+        return true
     }
 
+    var font: NSFont { face.font(body) }
     var paragraphStyle: NSParagraphStyle { plain }
+    /// What an empty page is written in.
+    var typing: [NSAttributedString.Key: Any] { [.font: font, .foregroundColor: WriterColor.ink, .paragraphStyle: plain] }
+
+    /// Every line is as high as the design says, whatever stands in it.
+    private func paragraph(_ cut: WriterFace.Cut, first: CGFloat, head: CGFloat, isFromRight: Bool = false) -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle(), natural = min(WriterFace.natural(face.font(cut)), cut.line)
+        style.minimumLineHeight = natural; style.maximumLineHeight = natural
+        style.lineSpacing = cut.line - natural
+        style.firstLineHeadIndent = first; style.headIndent = head; style.tailIndent = -gutter
+        style.tabStops = []; style.defaultTabInterval = Self.step
+        // Only a direction that is said turns the two indents round.
+        if isFromRight { style.baseWritingDirection = .rightToLeft }
+        return style.copy() as! NSParagraphStyle
+    }
 
     /// How many paragraphs after an edit are dressed before the key returns.
     static let reach = 60
@@ -77,10 +74,26 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
     weak var editor: NSTextView?
     /// Changed characters that wait to be dressed.
     private var changed: NSRange?
+    var isWaiting: Bool { changed != nil }
+
+    static func isInsideCode(_ place: Int, in storage: NSTextStorage) -> Bool {
+        place < storage.length && storage.attribute(insideFence, at: place, effectiveRange: nil) as? Bool == true
+    }
+
+    /// How often a whole text was dressed. In a book, once is half a second.
+    private(set) var dressings = 0
 
     func restyle(_ storage: NSTextStorage) {
+        dressings += 1
         unfinished = []; changed = nil
-        dress(storage) { self.style(storage, covering: NSRange(location: 0, length: storage.length)) }
+        dress(storage) {
+            // Undressed first: then every stretch is added at the end of the list of stretches,
+            // and none of those behind it has to move.
+            storage.setAttributes([:], range: NSRange(location: 0, length: storage.length))
+            self.style(storage, covering: NSRange(location: 0, length: storage.length), isNew: true)
+        }
+        // Left alone, the text goes over everything behind the caret again with every key.
+        storage.ensureAttributesAreFixed(in: NSRange(location: 0, length: storage.length))
     }
 
     /// Only notes what changed. Dressing here would widen the edit to the whole
@@ -134,16 +147,19 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
         }
     }
 
-    private func style(_ storage: NSTextStorage, covering edited: NSRange) {
+    /// - Parameter isNew: nothing is worth comparing, everything is dressed again.
+    private func style(_ storage: NSTextStorage, covering edited: NSRange, isNew: Bool = false) {
         let text = storage.mutableString as NSString
         guard text.length > 0 else { return }
         let first = text.paragraphRange(for: NSRange(location: min(edited.location, text.length), length: 0))
         var location = first.location
         var isInside = false
+        // How large the heading in the line before is, or 0.
+        var heading = 0
         if location > 0 {
-            let before = text.paragraphRange(for: NSRange(location: location - 1, length: 0))
+            let before = text.paragraphRange(for: NSRange(location: location - 1, length: 0)), line = text.substring(with: before)
             isInside = storage.attribute(Self.insideFence, at: before.location, effectiveRange: nil) as? Bool ?? false
-            if Self.isFence(text.substring(with: before)) { isInside.toggle() }
+            if Self.isFence(line) { isInside.toggle() } else if !isInside, case .heading(let level) = LineMark(Array(line.utf16)).kind { heading = level }
         }
         let end = min(NSMaxRange(edited), text.length)
         var beyond = 0
@@ -151,15 +167,77 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
             let range = text.paragraphRange(for: NSRange(location: location, length: 0))
             // Beyond the edit, go on only while a code block changed what follows.
             if location > end || (location == end && location > first.location) {
-                if storage.attribute(Self.insideFence, at: location, effectiveRange: nil) as? Bool == isInside { break }
+                if storage.attribute(Self.insideFence, at: location, effectiveRange: nil) as? Bool == isInside {
+                    // The empty line under a heading is lower than others.
+                    let wanted = empty(after: heading)
+                    if !isInside, text.substring(with: range).allSatisfy(\.isNewline),
+                       storage.attribute(.paragraphStyle, at: location, effectiveRange: nil) as? NSParagraphStyle != wanted {
+                        storage.addAttribute(.paragraphStyle, value: wanted, range: range)
+                    }
+                    break
+                }
                 if beyond == Self.reach { unfinished.append(location); break }
                 beyond += 1
             }
             let line = text.substring(with: range)
-            clothe(line, range, isInside, storage)
+            if isNew {
+                heading = clothe(line, range, isInside, after: heading, storage)
+            } else {
+                let wanted = NSMutableAttributedString(string: line)
+                heading = clothe(line, NSRange(location: 0, length: range.length), isInside, after: heading, wanted)
+                wear(wanted, range, storage)
+            }
             if Self.isFence(line) { isInside.toggle() }
             location = NSMaxRange(range)
         }
+    }
+
+    /// What a new letter at this place most likely wears: the clothes of the one before it.
+    /// The text view alone keeps only the attributes it knows, and a letter that has to be
+    /// dressed afterwards costs a stretch of its own.
+    static func clothes(for place: Int, in storage: NSTextStorage) -> [NSAttributedString.Key: Any]? {
+        guard place > 0, place <= storage.length, storage.mutableString.character(at: place - 1) != 10 else { return nil }
+        return storage.attributes(at: place - 1, effectiveRange: nil)
+    }
+
+    /// Changes only what a letter does not wear yet. Each stretch that changes moves
+    /// everything the text keeps about what follows, so a key in a book would cost
+    /// more than one in a note.
+    private func wear(_ clothes: NSAttributedString, _ range: NSRange, _ storage: NSTextStorage) {
+        // Nearly every key leaves the paragraph dressed as it should be, and this says so at once.
+        if storage.attributedSubstring(from: range).isEqual(to: clothes) { return }
+        clothes.enumerateAttributes(in: NSRange(location: 0, length: clothes.length)) { wanted, part, _ in
+            func put(_ stretch: Range<Int>) {
+                storage.addAttributes(wanted, range: NSRange(stretch))
+                if wanted[.kern] == nil { storage.removeAttribute(.kern, range: NSRange(stretch)) }
+            }
+            let end = range.location + NSMaxRange(part)
+            var location = range.location + part.location, different: Int?
+            while location < end {
+                var worn = NSRange()
+                let now = storage.attributes(at: location, effectiveRange: &worn)
+                let isWorn = (now[.kern] == nil) == (wanted[.kern] == nil) && wanted.allSatisfy { key, value in (now[key] as? NSObject)?.isEqual(value) == true }
+                if isWorn, let start = different { put(start..<location); different = nil } else if !isWorn, different == nil { different = location }
+                location = min(end, NSMaxRange(worn))
+            }
+            if let start = different { put(start..<end) }
+        }
+    }
+
+    private func empty(after heading: Int) -> NSParagraphStyle { heading == 0 ? plain : lowered[heading == 1 ? 28 : 12] ?? plain }
+
+    /// Whether the first letter with a direction is an Arabic or a Hebrew one.
+    private static func isFromRight(_ letters: ArraySlice<UInt16>) -> Bool {
+        for letter in letters {
+            switch letter {
+            case 0..<0x41, 0x5B..<0x61, 0x7B..<0xAA, 0x2000..<0x2070: continue
+            // The high halves 0xD802, 0xD803, 0xD83A and 0xD83B begin the rarer scripts from the right.
+            case 0x590..<0x900, 0xFB1D..<0xFE00, 0xFE70..<0xFEFF, 0xD802...0xD803, 0xD83A...0xD83B: return true
+            case 0xD83C...0xD83E, 0xDC00..<0xE000: continue
+            default: return false
+            }
+        }
+        return false
     }
 
     private static func isFence(_ line: String) -> Bool {
@@ -167,64 +245,83 @@ final class MarkdownStyler: NSObject, @preconcurrency NSTextStorageDelegate {
         return start.hasPrefix("```") || start.hasPrefix("~~~")
     }
 
-    private func clothe(_ line: String, _ range: NSRange, _ isInside: Bool, _ storage: NSTextStorage) {
-        storage.addAttributes([.font: body, .foregroundColor: WriterColor.ink, .paragraphStyle: plain, Self.insideFence: isInside], range: range)
+    /// - Parameter above: how large the heading in the line before is, or 0.
+    /// - Returns: the same for this line.
+    private func clothe(_ line: String, _ range: NSRange, _ isInside: Bool, after above: Int, _ storage: NSMutableAttributedString) -> Int {
         func part(_ found: NSRange) -> NSRange { NSRange(location: range.location + found.location, length: found.length) }
-        func sign(_ found: NSRange) { storage.addAttribute(.foregroundColor, value: WriterColor.sign, range: part(found)) }
+        func set(_ role: Paper.Role, _ found: NSRange) { storage.addAttribute(.writerRole, value: role.rawValue, range: part(found)) }
+        func dress(_ cut: WriterFace.Cut, _ style: NSParagraphStyle, _ role: Paper.Role = .words) {
+            storage.addAttributes([.font: face.font(cut), .foregroundColor: WriterColor.ink, .paragraphStyle: style, .writerRole: role.rawValue, Self.insideFence: isInside], range: range)
+            storage.removeAttribute(.kern, range: range)
+        }
 
         if isInside || Self.isFence(line) {
-            storage.addAttribute(.font, value: code, range: range)
-            if Self.isFence(line) { sign(NSRange(location: 0, length: range.length)) }
-            return
+            var code = body; code.isCode = true
+            dress(code, plain, Self.isFence(line) ? .mark : .code)
+            return 0
         }
-        let whole = NSRange(location: 0, length: range.length)
-        var base = body
-        let hashes = line.prefix { $0 == "#" }.count
-        if (1...6).contains(hashes), line.dropFirst(hashes).first.map({ $0 == " " || $0 == "\t" }) ?? false {
-            base = hashes <= headings.count ? headings[hashes - 1] : bold
-            storage.addAttribute(.font, value: base, range: range)
-            sign(NSRange(location: 0, length: hashes))
-        } else if line.hasPrefix(">") {
-            let marks = line.prefix { $0 == ">" || $0 == " " }.utf16.count
-            sign(NSRange(location: 0, length: marks))
-            hang(marks, line, range, storage)
-        } else if let marker = Self.list.firstMatch(in: line, range: whole)?.range {
-            sign(marker)
-            hang(marker.length, line, range, storage)
+        let letters = Array(line.utf16), mark = LineMark(letters)
+        var base = body, level = 0
+        if case .heading(let found) = mark.kind { level = found; base.level = found }
+        if mark.length == 0 {
+            dress(body, letters.count <= 2 && line.allSatisfy(\.isNewline) ? empty(after: above) : plain)
+        } else {
+            let sign = String(decoding: letters[..<mark.length], as: UTF16.self), width = width(of: sign.last == " " ? sign : sign + " "), head = gutter + CGFloat(mark.level) * Self.step
+            // The empty line of a quotation has no space behind its sign, and it stands below the others all the same.
+            // A sign wider than the gutter moves the words right, never out of the window.
+            dress(base, paragraph(base, first: max(0, head - width), head: max(head, width), isFromRight: Self.isFromRight(letters[mark.length...])))
+            let hanging = NSRange(location: 0, length: mark.length)
+            storage.addAttribute(.font, value: font, range: part(hanging))
+            set(.mark, hanging)
+            if sign.last == " " { storage.addAttribute(.kern, value: gap, range: part(NSRange(location: mark.length - 1, length: 1))) }
         }
 
         // Most paragraphs hold none of these signs and are done here.
-        guard line.contains(where: { "*_`[".contains($0) }) else { return }
-        var literal: [NSRange] = []
-        for match in Self.inlineCode.matches(in: line, range: whole) {
-            storage.addAttribute(.font, value: code, range: part(match.range))
+        guard letters.contains(where: { $0 == 42 || $0 == 95 || $0 == 96 || $0 == 91 }) else { return level }
+        let whole = NSRange(location: mark.length, length: range.length - mark.length)
+        var literal: [NSRange] = [], heavy: [NSRange] = []
+        func isFree(_ match: NSTextCheckingResult) -> Bool { !literal.contains { NSIntersectionRange($0, match.range).length > 0 } }
+        func edges(_ match: NSTextCheckingResult) {
             let mark = match.range(at: 1).length
-            sign(NSRange(location: match.range.location, length: mark))
-            sign(NSRange(location: NSMaxRange(match.range) - mark, length: mark))
+            set(.mark, NSRange(location: match.range.location, length: mark))
+            set(.mark, NSRange(location: NSMaxRange(match.range) - mark, length: mark))
+        }
+        for match in Self.inlineCode.matches(in: line, range: whole) {
+            var code = base; code.isCode = true
+            storage.addAttribute(.font, value: face.font(code), range: part(match.range))
+            set(.code, match.range); edges(match)
             literal.append(match.range)
         }
-        for match in Self.link.matches(in: line, range: whole) where !literal.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) {
-            sign(match.range(at: 1)); sign(match.range(at: 3))
-            storage.addAttribute(.foregroundColor, value: WriterColor.link, range: part(match.range(at: 2)))
+        for match in Self.link.matches(in: line, range: whole) where isFree(match) {
+            set(.mark, match.range(at: 1)); set(.mark, match.range(at: 3)); set(.link, match.range(at: 2))
             // Signs inside an address are part of it.
             literal.append(match.range(at: 3))
         }
-        for (expression, mask) in [(Self.strong, NSFontTraitMask.boldFontMask), (Self.emphasis, .italicFontMask)] {
-            for match in expression.matches(in: line, range: whole) where !literal.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) {
-                let content = part(match.range(at: 2)), mark = match.range(at: 1).length
-                let current = storage.attribute(.font, at: content.location, effectiveRange: nil) as? NSFont ?? base
-                let font = current == body ? (mask == .boldFontMask ? bold : italic) : NSFontManager.shared.convert(current, toHaveTrait: mask)
-                storage.addAttribute(.font, value: font, range: content)
-                sign(NSRange(location: match.range.location, length: mark))
-                sign(NSRange(location: NSMaxRange(match.range) - mark, length: mark))
-            }
+        for match in Self.strong.matches(in: line, range: whole) where isFree(match) {
+            var bold = base; bold.isBold = true
+            storage.addAttribute(.font, value: face.font(bold), range: part(match.range(at: 2)))
+            edges(match); heavy.append(match.range(at: 2))
         }
+        for match in Self.emphasis.matches(in: line, range: whole) where isFree(match) {
+            var slanted = base; slanted.isItalic = true
+            storage.addAttribute(.font, value: face.font(slanted), range: part(match.range(at: 2)))
+            slanted.isBold = true
+            for one in heavy {
+                let both = NSIntersectionRange(one, match.range(at: 2))
+                if both.length > 0 { storage.addAttribute(.font, value: face.font(slanted), range: part(both)) }
+            }
+            edges(match)
+        }
+        return level
     }
 
-    /// Lines after the first align with the words, not with the sign.
-    private func hang(_ length: Int, _ line: String, _ range: NSRange, _ storage: NSTextStorage) {
-        let style = plain.mutableCopy() as! NSMutableParagraphStyle
-        style.headIndent = min((line as NSString).substring(to: length).size(withAttributes: [.font: body]).width, 160)
-        storage.addAttribute(.paragraphStyle, value: style, range: range)
+    /// Added to the last space of a sign, so that the words stand a little away from it.
+    private var gap: CGFloat { body.size * 0.25 }
+
+    private func width(of sign: String) -> CGFloat {
+        if let known = widths[sign] { return known }
+        let width = sign.replacing("\t", with: "    ").size(withAttributes: [.font: font]).width + (sign.last == " " ? gap : 0)
+        widths[sign] = width
+        return width
     }
 }

@@ -67,8 +67,7 @@ public enum TextImport {
                   text.data(using: selected, allowLossyConversion: false) == original else { throw SourceFileError.invalidUTF8 }
             result = Data(text.utf8)
         }
-        guard result.count <= CoordinatedSourceFiles.maximumBytes,
-              String(decoding: result, as: UTF8.self).unicodeScalars.count <= CoordinatedSourceFiles.maximumScalars else { throw SourceFileError.sourceTooLarge }
+        guard result.count <= CoordinatedSourceFiles.maximumBytes else { throw SourceFileError.sourceTooLarge }
         return TextImportCopy(bytes: result, receipt: TextImportReceipt(encoding: encoding,
             originalDigest: SourceSnapshot.sha256(original), originalByteCount: original.count,
             convertedDigest: SourceSnapshot.sha256(result)))

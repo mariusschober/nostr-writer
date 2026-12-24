@@ -13,6 +13,16 @@ public enum NativeText {
         return utf8(of: UnsafeBufferPointer(characters))
     }
 
+    /// The characters of a part of the text, to be read on another thread.
+    public static func characters(of text: NSString, in range: Range<Int>) -> [UInt16] {
+        [UInt16](unsafeUninitializedCapacity: range.count) { room, count in
+            if !range.isEmpty { text.getCharacters(room.baseAddress!, range: NSRange(range)) }
+            count = range.count
+        }
+    }
+
+    public static func utf8(of characters: [UInt16]) -> Data { characters.withUnsafeBufferPointer { utf8(of: $0) } }
+
     static func utf8(of characters: UnsafeBufferPointer<unichar>) -> Data {
         // On the Mac a mark at the very start is read as a byte order and
         // dropped. It belongs to the text, so it is written by hand.

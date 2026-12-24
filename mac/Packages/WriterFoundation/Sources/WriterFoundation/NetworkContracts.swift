@@ -85,7 +85,7 @@ extension RelayURLError: LocalizedError {
         case .portOutOfRange(let text):
             return "The relay port \(text) is outside 1-65535."
         case .invalidPercentEscape(let byteOffset):
-            return "The relay address has an invalid percent escape at offset \(byteOffset)."
+            return "The relay address has a % that can’t be read at offset \(byteOffset)."
         case .insecureRemoteWebSocket(let host):
             return "ws:// is not allowed for the remote host \(host); use wss://."
         case .insecureLoopbackNotPermitted(let host):
@@ -430,7 +430,7 @@ extension NIP44LengthError: LocalizedError {
         case .plaintextAboveTheoreticalMaximum(let bytes):
             return "NIP-44 plaintext of \(bytes) bytes exceeds the theoretical maximum."
         case .plaintextAboveApplicationCap(let bytes, let cap):
-            return "Draft payload of \(bytes) bytes exceeds this app's \(cap)-byte limit."
+            return "Draft payload of \(bytes) bytes exceeds this app’s \(cap)-byte limit."
         case .payloadAboveWireCap(let characters, let cap):
             return "Encoded payload of \(characters) characters exceeds the \(cap)-character relay limit."
         case .lengthArithmeticOverflow(let bytes):

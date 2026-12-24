@@ -23,7 +23,7 @@ final class ExportUITests: XCTestCase {
         XCTAssertTrue(app.menuButtons["preview-export"].firstMatch.waitForExistence(timeout: 5) || app.popUpButtons["preview-export"].exists)
         sleep(1)
         keep("export-manuscript")
-        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey("1", modifierFlags: .command)
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertTrue(try XCTUnwrap(editor.value as? String).hasPrefix("# On quiet tools"))
         app.terminate()

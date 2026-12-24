@@ -37,13 +37,11 @@ final class ShellUITests: XCTestCase {
         app.menuBars.menuItems["Nostr Writer Help"].click()
         let help = app.windows["Nostr Writer Help"]
         XCTAssertTrue(help.waitForExistence(timeout: 5))
-        help.staticTexts["Time to write"].firstMatch.click()
+        help.buttons["Sessions"].firstMatch.click()
+        XCTAssertTrue(help.staticTexts.matching(NSPredicate(format: "value CONTAINS 'begins a session'")).firstMatch.waitForExistence(timeout: 5))
         keep(help, "help")
         app.typeKey("w", modifierFlags: .command)
-        app.typeKey(",", modifierFlags: .command)
-        let privacy = app.settingsTab("Privacy")
-        XCTAssertTrue(privacy.waitForExistence(timeout: 5))
-        privacy.click()
+        app.choose("Nostr Writer", "Folder, Versions, Keys and Relays…")
         let erase = app.buttons["erase-private-data"]
         XCTAssertTrue(erase.waitForExistence(timeout: 5))
         erase.click()
@@ -69,12 +67,15 @@ final class ShellUITests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         editor.typeText("# A page\n\nSynthetic text for the audit.")
         try audit(app, "page")
-        app.typeKey("f", modifierFlags: [.command, .option])
+        app.typeKey("f", modifierFlags: [.command, .shift])
         XCTAssertTrue(app.buttons["focus-start"].waitForExistence(timeout: 5))
         try audit(app, "focus setup")
         app.typeKey(.escape, modifierFlags: [])
         app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.settingsTab("Privacy").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settings-more"].waitForExistence(timeout: 5))
+        try audit(app, "settings beside the page")
+        app.buttons["settings-more"].click()
+        XCTAssertTrue(app.windows["Folder, Versions, Keys and Relays"].waitForExistence(timeout: 5))
         try audit(app, "settings")
         app.typeKey("w", modifierFlags: .command)
         app.menuBars.menuBarItems["Help"].click()
@@ -105,23 +106,82 @@ final class ShellUITests: XCTestCase {
     }
 
     @MainActor
-    func testFirstLaunchConsentAndKeyboardEscape() throws {
+    func testTheFirstLaunchAsksNothing() throws {
         let app = XCUIApplication()
         app.launchEnvironment["NW_TEST_DEFAULTS"] = "com.mariusschober.nostrwriter.tests.\(UUID())"
         app.launch()
-        let decline = app.buttons["Write Without Recording"]
-        XCTAssertTrue(decline.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Start Writing with Recording"].exists)
-        XCTAssertTrue(app.buttons["Learn More"].exists)
-        let consent = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
-        consent.name = "First launch recording consent"; consent.lifetime = .keepAlways
-        add(consent)
-        app.typeKey(.escape, modifierFlags: [])
         let editor = app.textViews["markdown-editor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.sheets.count + app.dialogs.count, 0)
         editor.typeText("Writing without history.")
         XCTAssertEqual(editor.value as? String, "Writing without history.")
-        XCTAssertTrue(app.staticTexts["Recording off"].exists)
+        app.terminate()
+    }
+
+    /// Killed in the middle of a sentence, the app comes back to the same words.
+    @MainActor
+    func testForceQuitKeepsTheWords() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["NW_TEST_DEFAULTS"] = "com.mariusschober.nostrwriter.tests.\(UUID())"
+        app.launchArguments = ["-recordingChoice", "off", "-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        let editor = app.textViews["markdown-editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        let first = "# Pulled plug\n\nThese words had time to be kept."
+        editor.typeText(first)
+        // The app promises that at most the last ten seconds are missing.
+        Thread.sleep(forTimeInterval: 11)
+        editor.typeText(" These did not.")
+        let running = NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == "com.mariusschober.nostrwriter.development" }
+        // Never anybody else's Nostr Writer.
+        let process = try XCTUnwrap(running.count == 1 ? running.first : nil, "\(running.count) running")
+        XCTAssertTrue(process.forceTerminate())
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
+        app.launch()
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        let back = try XCTUnwrap(editor.value as? String)
+        XCTAssertTrue(back.hasPrefix(first), back)
+        XCTAssertTrue((first + " These did not.").hasPrefix(back), back)
+        keep(app.windows.firstMatch, "after-a-force-quit")
+        app.terminate()
+    }
+
+    /// The drawer, ⌘O, the settings and the three places, each with a picture.
+    @MainActor
+    func testWhatLiesAroundThePage() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["NW_TEST_DEFAULTS"] = "com.mariusschober.nostrwriter.tests.\(UUID())"
+        app.launchEnvironment["NW_TEST_APPEARANCE"] = "light"
+        app.launchArguments = ["-recordingChoice", "off", "-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        let editor = app.textViews["markdown-editor"], window = app.windows.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        keep(window, "first-minute")
+        editor.typeText("My grandmother sharpened pencils.\n\nShe did it with a kitchen knife.")
+        app.typeKey("s", modifierFlags: .command)
+        app.typeKey("s", modifierFlags: [.command, .control])
+        XCTAssertTrue(app.buttons["drawer-new"].waitForExistence(timeout: 5))
+        keep(window, "library")
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(app.buttons["settings-more"].waitForExistence(timeout: 5))
+        keep(window, "settings")
+        app.typeKey(",", modifierFlags: .command)
+        app.typeKey("o", modifierFlags: .command)
+        app.typeText("knife")
+        Thread.sleep(forTimeInterval: 1)
+        keep(window, "open-anything")
+        app.typeKey(.return, modifierFlags: [])
+        for (key, place) in [("2", "revise"), ("3", "publish"), ("1", "write")] {
+            app.typeKey(key, modifierFlags: .command)
+            Thread.sleep(forTimeInterval: 0.6)
+            keep(window, place)
+        }
+        app.typeKey("f", modifierFlags: [.command, .control])
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(editor.exists)
+        app.typeKey("f", modifierFlags: [.command, .control])
+        Thread.sleep(forTimeInterval: 2)
         app.terminate()
     }
 
@@ -142,6 +202,8 @@ final class ShellUITests: XCTestCase {
             app.launch()
             let editor = app.textViews["markdown-editor"]
             XCTAssertTrue(editor.waitForExistence(timeout: 10))
+            let regular = app.windows.firstMatch.frame.size
+            XCTAssertLessThanOrEqual(regular.width, 1240)
             if size == "narrow" {
                 // Exercise the real resize handle instead of a startup override
                 // that AppKit's document presentation can subsequently replace.
@@ -164,9 +226,8 @@ final class ShellUITests: XCTestCase {
             }
             editor.click(); editor.typeText("# A quiet place to write\n\nSynthetic interface fixture. Writing stays available without an account.")
             let frame = app.windows.firstMatch.frame
-            XCTAssertEqual(frame.width, size == "narrow" ? 760 : 1120, accuracy: 1)
-            XCTAssertEqual(frame.height, size == "narrow" ? 520 : 760, accuracy: 1)
-            // The word count follows a moment after the last key.
+            XCTAssertEqual(frame.width, size == "narrow" ? 760 : regular.width, accuracy: 1)
+            XCTAssertEqual(frame.height, size == "narrow" ? 520 : regular.height, accuracy: 1)
             Thread.sleep(forTimeInterval: 0.5)
             let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
             attachment.name = "shell-\(appearance)-\(size)"; attachment.lifetime = .keepAlways
@@ -177,10 +238,11 @@ final class ShellUITests: XCTestCase {
 }
 
 extension XCUIApplication {
-    /// The settings tabs are radio buttons up to macOS 26 and tabs from macOS 27.
-    func settingsTab(_ name: String) -> XCUIElement {
-        let kinds: [XCUIElement.ElementType] = [.radioButton, .tab]
-        return descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN %@", name, kinds.map { NSNumber(value: $0.rawValue) })).firstMatch
+    /// Picks a command in the menu bar.
+    @MainActor
+    func choose(_ menu: String, _ item: String) {
+        menuBars.menuBarItems[menu].click()
+        menuBars.menuItems[item].firstMatch.click()
     }
 }
 

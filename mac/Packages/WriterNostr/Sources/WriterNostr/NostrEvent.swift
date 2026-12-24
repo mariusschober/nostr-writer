@@ -12,10 +12,10 @@ extension NostrEventError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .forbiddenControlCharacter(let code, let offset):
-            "The text contains an invisible control character (U+\(String(format: "%04X", code)), at byte \(offset)) that Nostr can't carry. Remove it to publish."
-        case .malformed(let reason): "A relay sent an event that can't be read (\(reason))."
-        case .idMismatch: "A relay sent an event whose id doesn't match its content."
-        case .invalidSignature: "A relay sent an event with an invalid signature."
+            "The text contains an invisible control character (U+\(String(format: "%04X", code)), at byte \(offset)) that Nostr can’t carry. Remove it to publish."
+        case .malformed(let reason): "A relay sent an event that can’t be read (\(reason))."
+        case .idMismatch: "A relay sent an event whose id doesn’t match its content."
+        case .invalidSignature: "A relay sent an event whose signature doesn’t fit."
         case .tooLarge(let bytes, let limit): "This is \(bytes) bytes as a Nostr event; the limit is \(limit)."
         }
     }

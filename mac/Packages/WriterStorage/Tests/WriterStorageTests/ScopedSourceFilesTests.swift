@@ -25,14 +25,14 @@ final class ScopedSourceFilesTests: XCTestCase {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
         addTeardownBlock { try FileManager.default.removeItem(at: url) }; return url
     }
-    func testStaleDeniedAndInvalidBookmarksNeverOpenOrRenew() async throws {
+    func testDeniedAndInvalidBookmarksNeverOpenOrRenew() async throws {
         let url = try directory().appendingPathComponent("source.md")
         for stale in [true, false] {
             let bookmarks = Bookmarks(url: url, stale: stale, granted: false), files = ScopedSourceFiles(bookmarks: bookmarks)
             do { _ = try await files.read(.bookmark(Data([1]))); XCTFail("Unusable grant accepted") }
             catch { XCTAssertEqual(error as? SourceAccessError, stale ? .staleBookmark : .permissionDenied) }
             XCTAssertEqual(bookmarks.counts.creates, 0); XCTAssertEqual(bookmarks.counts.stops, 0)
-            XCTAssertEqual(bookmarks.counts.starts, stale ? 0 : 1)
+            XCTAssertEqual(bookmarks.counts.starts, 1)
         }
         let bookmarks = Bookmarks(url: url), files = ScopedSourceFiles(bookmarks: bookmarks)
         for data in [Data(), Data(repeating: 0, count: ScopedSourceFiles.maximumBookmarkBytes+1)] {
@@ -40,6 +40,16 @@ final class ScopedSourceFilesTests: XCTestCase {
             catch { XCTAssertEqual(error as? SourceAccessError, .invalidBookmark) }
         }
         XCTAssertEqual(bookmarks.counts.resolves, 0); XCTAssertEqual(bookmarks.counts.starts, 0)
+    }
+    func testAnAgedBookmarkIsMadeAnewAndHandedBack() async throws {
+        let url = try directory().appendingPathComponent("source.md"); try Data("text".utf8).write(to: url)
+        let renewals = OSAllocatedUnfairLock(initialState: [[Data]]())
+        let bookmarks = Bookmarks(url: url, stale: true)
+        let files = ScopedSourceFiles(bookmarks: bookmarks) { old, new in renewals.withLock { $0.append([old, new]) } }
+        let read = try await files.read(.bookmark(Data([9])))
+        XCTAssertEqual(read.bytes, Data("text".utf8))
+        XCTAssertEqual(renewals.withLock { $0 }, [[Data([9]), Data([1, 2, 3])]])
+        XCTAssertEqual(bookmarks.counts.starts, 1); XCTAssertEqual(bookmarks.counts.stops, 1); XCTAssertEqual(bookmarks.counts.creates, 1)
     }
     func testAccessIsBalancedAcrossSuccessAndFileFailure() async throws {
         let url = try directory().appendingPathComponent("source.md"), source = try SourceSnapshot(documentID: DocumentID(), revision: Revision(0), utf8: Data("exact\r\ne\u{301}".utf8))

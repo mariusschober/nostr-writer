@@ -6,6 +6,30 @@ import XCTest
 @testable import WriterExport
 
 final class PDFExportTests: XCTestCase {
+    /// The app brings these faces along; a package test has to fetch them.
+    override class func setUp() {
+        super.setUp()
+        var mac = URL(filePath: #filePath)
+        for _ in 0..<5 { mac.deleteLastPathComponent() }
+        let folder = mac.appending(path: "NostrWriter/Resources/Fonts")
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))?.filter { $0.pathExtension == "ttf" } ?? []
+        for file in files { CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil) }
+    }
+
+    /// 60 to 72 letters in a line, whichever way it is printed.
+    func testLinesAreAsLongAsAnEyeCanFollow() throws {
+        let words = Array(repeating: "She turned the pencil, not the blade, and she never looked up while she did it.", count: 40).joined(separator: " ")
+        for template in ExportJob.Template.allCases {
+            for paper in ExportJob.Paper.allCases {
+                let (result, document) = try pdf(words, options(template, paper))
+                XCTAssertEqual(result.warnings, [])
+                let lines = try XCTUnwrap(document.page(at: 0)?.string).split(separator: "\n").map(\.count).filter { $0 > 40 }
+                let usual = Double(lines.reduce(0, +)) / Double(lines.count)
+                XCTAssertTrue((56...74).contains(usual), "\(template) \(paper): \(usual)")
+            }
+        }
+    }
+
     private func options(_ template: ExportJob.Template, _ paper: ExportJob.Paper) -> ExportJob.Options {
         var options = ExportJob.Options(); options.template = template; options.paper = paper; return options
     }
@@ -13,7 +37,8 @@ final class PDFExportTests: XCTestCase {
         let result = try PDFExport.render(Fixture.snapshot(text, options: options ?? self.options(.editorial, .a4)))
         return (result, try XCTUnwrap(PDFDocument(data: result.data)))
     }
-    private func squeezed(_ text: String?) -> String { (text ?? "").filter { !$0.isWhitespace } }
+    /// PDFKit says where a picture stands with a sign of its own, sometimes between two words.
+    private func squeezed(_ text: String?) -> String { (text ?? "").filter { !$0.isWhitespace && $0 != "\u{FFFC}" } }
 
     func testEveryTemplateAndPaperKeepsTextLinksOutlineAndMargins() throws {
         for template in ExportJob.Template.allCases {
@@ -50,7 +75,7 @@ final class PDFExportTests: XCTestCase {
     /// Ink may touch the text area, the header and the footer, and nothing else.
     private func assertMargins(_ page: PDFPage, _ name: String) throws {
         let image = try bitmap(page, scale: 1)
-        let limit = name.hasPrefix("editorial") ? 60 : 68
+        let limit = name.hasPrefix("editorial") ? 100 : 68
         for y in 0..<image.pixelsHigh {
             for x in Array(0..<limit) + Array((image.pixelsWide - limit)..<image.pixelsWide) {
                 guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
