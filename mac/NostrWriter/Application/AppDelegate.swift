@@ -11,9 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let desk = WriterDesk.current
     let nostr = NostrCenter()
     lazy var focus = FocusCenter()
-    lazy var quickPost = QuickPostController(center: nostr, desk: desk)
-    private var outbox: OutboxWindowController?
-    private var remoteDrafts: NSWindowController?
+    lazy var quickPost = SayController(center: nostr, desk: desk)
     private var settings: SettingsWindowController?
     private var help: HelpWindowController?
     private var textImporter: TextImportController?
@@ -261,16 +259,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func showQuickPost(_ sender: Any?) { quickPost.show() }
-
-    @objc func showOutbox(_ sender: Any?) {
-        if outbox == nil { outbox = OutboxWindowController(center: nostr) }
-        outbox?.showWindow(sender)
-    }
-
-    @objc func showRemoteDrafts(_ sender: Any?) {
-        if remoteDrafts == nil { remoteDrafts = RemoteDraftsWindowController(center: nostr) }
-        remoteDrafts?.showWindow(sender)
-    }
 
     /// Shows the shared native Spelling and Grammar panel for the writing view.
     @objc func showSpellingAndGrammar(_ sender: Any?) {

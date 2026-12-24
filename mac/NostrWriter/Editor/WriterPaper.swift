@@ -69,6 +69,9 @@ enum WriterColor {
     static var rest: NSColor { dynamic(\.rest) }
     static var select: NSColor { dynamic(\.select) }
     static var second: NSColor { dynamic(\.second) }
+    static var ember: NSColor { dynamic(\.ember) }
+    static var insertion: NSColor { dynamic(\.insertion) }
+    static var readerHighlight: NSColor { dynamic(\.readerHighlight) }
 
     /// What a raised paper throws on the one below. Light ink would make it glow at night.
     static var shade: NSColor {

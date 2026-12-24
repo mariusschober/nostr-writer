@@ -80,12 +80,12 @@ public struct ArticleNote: Codable, Equatable, Sendable {
 public struct FoundArticle: Hashable, Sendable {
     public let identifier: String, title: String, summary: String, content: String
     public let createdAt: Int64, publishedAt: Int64
-    public let event: EventID, author: NostrPublicKey
+    public let event: EventID, author: NostrPublicKey, tags: [[String]]
 
     public init?(_ event: NostrEvent) {
         guard event.kind == 30023, let identifier = event.unsigned.uniqueTag("d") else { return nil }
         let metadata = ArticleMetadata(tags: event.tags)
-        self.identifier = identifier; self.event = event.id; author = event.author
+        self.identifier = identifier; self.event = event.id; author = event.author; tags = event.tags
         title = RelayText.sanitized(metadata.title); summary = RelayText.sanitized(metadata.summary); content = event.content
         createdAt = event.createdAt
         publishedAt = event.unsigned.uniqueTag("published_at").flatMap { Int64($0) }.map { min($0, event.createdAt) } ?? event.createdAt

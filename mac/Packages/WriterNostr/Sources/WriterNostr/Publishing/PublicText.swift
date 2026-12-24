@@ -60,6 +60,7 @@ public struct PublicText: Equatable, Sendable {
         public let words: String?
         /// Nothing goes out while this stands.
         public var stops = false
+        public init(text: String, words: String?, stops: Bool = false) { self.text = text; self.words = words; self.stops = stops }
     }
 
     public var title = ""

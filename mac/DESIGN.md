@@ -134,7 +134,7 @@ The caret is 2.5 wide and breathes in 3.4 seconds, six times, then it stands sti
 - A text that goes to the Trash leaves its window to the text written last before it.
 - Drawer, settings, notes and ⌘O lie over the margins and never move the column. Below 280 points beside the column they lie on a paper of their own over the page, and the next key takes them away.
 - ⌘Z in the drawer takes back what was done there with a file; on the page it takes back words.
-- Until Publish gets its own page, it keeps the choice of style and paper size above the pages. Without them nobody could change either.
+- The pages for PDF and print lie over the place where one is (⌥⌘P), with the choice of style and paper size above them. Esc leaves.
 - "Save" answers with "Kept at 16:05" and keeps a version, though the text was safe before.
 
 ## Reading over a text
@@ -189,4 +189,15 @@ iCloud Drive.
 - A sentence written on both Macs stays twice until the author chooses or writes on in one of the two. Two additions at one place are both kept without a question.
 - A name that is taken here gets a number, only here. The other Macs keep theirs.
 - Pictures don't travel yet. The text does, and says where its pictures are.
-- The choice "Also as a draft in other Nostr apps" comes with the new page for publishing.
+- "Also as a draft in other Nostr apps" is one switch in the menu Publish. Switched off, it asks the relays to delete that draft.
+
+## Publishing
+
+- ⌘3 shows the text as readers get it, set from the very words that will be signed. Marks, notes and things set aside are gone there, because they are gone from what is sent.
+- That page is drawn with TextKit 1. It is short lived and read only, and needs tables and pictures of any height, which TextKit 2 doesn't lay out reliably yet.
+- Nothing leaves before Publish was pressed, and then there are four seconds to take it back.
+- An article that is out and unchanged shows where it is and what readers wrote. Topics, picture and relays wait behind one word.
+- "Bring it in" compares three texts: what this Mac published last, what the relays have now, and what stands here. Without the first, both stay and the author chooses.
+- Pictures lose place, camera and time before they are uploaded. The file on the Mac is untouched.
+- Words of readers are data. They are shown as plain text, without links that act and without pictures that load.
+- "Say One Sentence" is a card, not a window for a stream: one note, the same four seconds, and a link afterwards.

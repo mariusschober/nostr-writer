@@ -28,6 +28,22 @@ The app is being rebuilt after [DESIGN.md](../../../mac/DESIGN.md). What has cha
 
 At 9003a85 all 130 storage, 63 Nostr and 73 app tests passed on the owner's Mac (three skipped themselves, two on damaged keys ran only on Linux). Tests that show windows were not run.
 
+### An article, tag by tag
+
+Compared with the protocol texts (NIP-01, 10, 22, 23, 27, 32, 84 and 92) on a test event, `PublishingTests`:
+
+| Tag | What the app writes |
+| --- | --- |
+| `d` | The address of the article; the same for every revision |
+| `title`, `summary`, `image` | Only when there is one |
+| `published_at` | Seconds of the first publication as text; revisions keep it |
+| `t` | One for each topic, in small letters |
+| `p`, `q` | People and texts that the article names |
+| `imeta` | One for each picture: `url`, `m`, `x`, `dim`, `alt` |
+| `L`, `l` | The language, as ISO-639-1 |
+
+Observed in package tests on Linux against stand-ins. Not run: other Nostr apps and public relays.
+
 Each ledger names the commit it was observed on, what was checked and what is still open. BLOCKED means that something outside the code is missing: the owner's Mac, Apple account or permission. A row counts as passed only when its evidence exists; updating a summary reruns nothing.
 
 [SBOM.json](SBOM.json) lists every component of the app with its licence. Historical Astra preparation reports are [PREPARATION.md](../PREPARATION.md) and [PREPARATION.json](../PREPARATION.json). Source-recovery evidence is in [docs/recovery](../../../docs/recovery/VERIFICATION.md).

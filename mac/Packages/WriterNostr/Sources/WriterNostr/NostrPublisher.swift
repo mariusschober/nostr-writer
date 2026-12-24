@@ -207,7 +207,11 @@ public actor NostrPublisher {
         guard let identity = await vault.identity(identityID), identity.publicKeyHex == article.author else { throw NostrKeyAccessError.missing }
         for item in items.values where item.purpose == .article && item.identifier == article.identifier && item.identityID == identityID && !item.isSettled { try cancel(item.id) }
         let createdAt = try Clock.next(after: max(article.createdAt, articles.first { $0.identifier == article.identifier && $0.identityID == identityID }?.lastCreatedAt ?? 0), now: now ?? Clock.now())
-        let event = UnsignedEvent(author: try identity.publicKey, createdAt: createdAt, kind: 5, tags: [["a", article.address], ["e", article.event], ["k", "30023"]], content: "")
+        let event = UnsignedEvent(author: try identity.publicKey, createdAt: createdAt, kind: 5, tags: [["a", article.address]] + (article.event.isEmpty ? [] : [["e", article.event]]) + [["k", "30023"]], content: "")
+        // From here on it is a text like any other: published again, it is a new article.
+        let left = articles.filter { !($0.identifier == article.identifier && $0.identityID == identityID) }
+        try folder.save(left, to: Self.articlesName)
+        articles = left
         return try enqueue(.deletion, event: event, title: article.title, source: nil, identityID: identityID, identifier: article.identifier, relays: relays)
     }
 

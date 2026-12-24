@@ -65,6 +65,9 @@ public struct Paper: Equatable, Sendable {
     /// Behind words that were added since.
     public var insertion: Ink { name == .day ? Ink(0xE9F1F1) : paper.mixed(with: second, name == .lamp ? 0.1 : 0.16) }
 
+    /// Behind words that readers marked.
+    public var readerHighlight: Ink { name == .day ? Ink(0xFCE4D8) : paper.mixed(with: caret, name == .lamp ? 0.14 : 0.2) }
+
     /// The measure of a sentence beside the page.
     public var bars: Ink { name == .day ? Ink(0xA79FBC) : rest }
     /// Words that are gone, and the line through them.

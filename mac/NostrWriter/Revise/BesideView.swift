@@ -15,6 +15,8 @@ final class BesideView: NSView {
     private var pieces: [Piece] = []
     var column: ClosedRange<CGFloat> = 280...960
     var isNarrow = false
+    /// Notes begin below this.
+    var floor: CGFloat = 0
     /// Stands at its place and doesn't move with the text.
     var rail: NSView? { didSet { if oldValue !== rail { oldValue?.removeFromSuperview(); if let rail { addSubview(rail) } }; needsLayout = true } }
 
@@ -35,7 +37,7 @@ final class BesideView: NSView {
             let size = rail.fittingSize
             rail.frame = NSRect(x: isNarrow ? bounds.width - size.width - 16 : column.upperBound + 32, y: isNarrow ? 64 : 128, width: size.width, height: min(size.height, bounds.height - 168))
         }
-        var end = -CGFloat.infinity
+        var end = floor > 0 ? floor : -CGFloat.infinity
         for one in pieces.sorted(by: { $0.middle < $1.middle }) {
             let size = one.view.fittingSize
             if one.isLeft {

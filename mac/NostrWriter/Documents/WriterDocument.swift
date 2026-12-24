@@ -68,7 +68,7 @@ final class WriterDocument: NSDocument {
     private var lifecycleBusy = false
     private var lifecycleWaiters: [CheckedContinuation<Void, Never>] = []
     var isLifecycleTransitionActive: Bool { lifecycleBusy }
-    var nostr: NostrCenter? { (NSApp.delegate as? AppDelegate)?.nostr }
+    lazy var nostr: NostrCenter? = (NSApp.delegate as? AppDelegate)?.nostr
     lazy var focus: FocusCenter? = (NSApp.delegate as? AppDelegate)?.focus
     var isFocusLocked: Bool { focus.map { $0.isLocked && $0.isRunning(in: self) } ?? false }
     /// Every accepted edit, for the word goal of a focus session.
@@ -942,7 +942,6 @@ final class WriterDocument: NSDocument {
             return session != nil
         }
         if [#selector(exportArchive(_:)), #selector(exportPrivateHistory(_:)), #selector(exportWritingRecord(_:))].contains(item.action) { return session != nil }
-        if item.action == #selector(removeEncryptedDraft(_:)) { return nostrStatus.draftIdentity != nil }
         if item.action == #selector(duplicateWriting(_:)) { return session != nil && !lifecycleBusy }
         return super.validateUserInterfaceItem(item)
     }
