@@ -9,7 +9,7 @@ extension WriterDocument {
         set { guard newValue != lens else { return }; note.lens = newValue == .rhythm ? nil : newValue.rawValue; keepBeside() }
     }
 
-    private func keepBeside() { if hasFile { keepNote() } }
+    private func keepBeside() { if hasFile { keepNote(); desk.secondCopy.changed(documentID.rawValue) } }
 
     // MARK: Let be
 

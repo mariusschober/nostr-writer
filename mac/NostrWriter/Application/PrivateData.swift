@@ -76,6 +76,11 @@ final class PrivateDataEraser: NSObject {
         alert.alertStyle = .warning
         alert.messageText = "Erase what Nostr Writer keeps on this Mac?"
         alert.informativeText = "This deletes earlier versions, writing history, the quick note, the list of your texts and your settings. It can't be undone.\n\nYour texts stay where they are. Open ones are saved and closed first. Nostr Writer then quits."
+        let copy = WriterDesk.current.secondCopy
+        if copy.isOn {
+            alert.informativeText += "\n\nThe copies on your relays and your other Macs stay as they are."
+            if copy.settings.printedAt == nil, copy.settings.triedAt == nil { alert.informativeText = "Without the recovery sheet nobody can open the copies on your relays again. Print it first.\n\n" + alert.informativeText }
+        }
         alert.addButton(withTitle: "Erase and Quit").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         alert.buttons[0].keyEquivalent = ""
@@ -100,6 +105,7 @@ final class PrivateDataEraser: NSObject {
             let delegate = NSApp.delegate as? AppDelegate
             await delegate?.nostr.suspend()
             let desk = WriterDesk.current
+            await desk.secondCopy.finish()
             await desk.settle()
             await desk.closeKeeper()
             // From here on nothing is written that would bring it back.

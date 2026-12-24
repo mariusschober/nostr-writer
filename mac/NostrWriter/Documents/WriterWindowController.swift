@@ -14,6 +14,10 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     private let preferences = WritePreferences.shared
     private var chrome: QuietChrome?
     var revise: ReviseController?
+    private(set) var otherMacs: OtherMacs?
+    /// The one question about a second copy stands in the margin.
+    var asksForCopy = false
+    private(set) var copies: CopiesController?
     let reader = Reader()
     var pastCard: SentencePastCard?
     var asideList: AsideList?
@@ -84,7 +88,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         page.onStatus = { [weak self] in self?.statusChanged() }
         page.onEscape = { [weak self] in self?.escape() ?? false }
         page.onEdit = { [weak self] in self?.textEdited($0) }
-        page.onPageMoved = { [weak self] in self?.revise?.pageMoved() }
+        page.onPageMoved = { [weak self] in self?.revise?.pageMoved(); self?.otherMacs?.pageMoved() }
         page.onSources = { [weak self] in if self?.revise?.lens == .sources { self?.revise?.textChanged() } }
         page.onAside = { [weak self] in self?.asideList?.write() }
         page.onSetAside = { [weak self] in if self?.asideList == nil { self?.showAside(stays: false) } }
@@ -125,7 +129,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     private func change(to new: WriterDocument) {
         guard let next = new.openPage() else { return }
         let old = writerDocument
-        closeOpener(); closePreview(); closePast(); leaveOwnWords(); closeAside(); reader.stop(); endRevise()
+        closeOpener(); closePreview(); closeCopies(); closePast(); endOtherMacs(); leaveOwnWords(); closeAside(); reader.stop(); endRevise()
         counting?.cancel()
         page.dictation.stop()
         page.onTyping = nil; page.onChange = nil; page.onSelection = nil; page.onStatus = nil; page.onEscape = nil; page.onEdit = nil; page.onPageMoved = nil; page.onSources = nil; page.onAside = nil; page.onSetAside = nil
@@ -238,6 +242,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     private func roomChanged() {
         if frame.isShown(.margin) { showMargin() }
+        otherMacs?.pageMoved()
     }
 
     @objc private func preferencesChanged(_ notification: Notification) { frame.dress(); frame.view.needsLayout = true }
@@ -254,13 +259,13 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     private func textChanged() {
         count()
-        revise?.textChanged()
+        revise?.textChanged(); otherMacs?.textChanged()
         preview?.model.sourceChanged(to: writerDocument.sessionSnapshot)
     }
 
     private func selectionChanged() {
         count()
-        revise?.selectionChanged()
+        revise?.selectionChanged(); otherMacs?.selectionChanged()
     }
 
     private func statusChanged() {
@@ -298,7 +303,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     func say(_ words: String) { said = words; count() }
 
     private func textEdited(_ span: EditSpan) {
-        revise?.textEdited(span)
+        revise?.textEdited(span); otherMacs?.textEdited(span)
         if let ownWords, !ownWords.edited(span) { DispatchQueue.main.async { [weak self] in self?.leaveOwnWords() } }
     }
 
@@ -307,6 +312,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// Closes what lies over or beside the page, the last thing first.
     private func escape() -> Bool {
         if opener != nil { closeOpener(); return true }
+        if copies != nil { closeCopies(); return true }
         if reader.isReading { reader.cancel(); return true }
         if asideList != nil { closeAside(); return true }
         if showsSettings { showsSettings = false; showMargin(); return true }
@@ -330,6 +336,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     func go(to place: WriterPlace) {
         guard place != .publish || focus?.permits(.openDocument) ?? true, window?.attachedSheet == nil else { return }
+        closeCopies()
         guard place != writerDocument.place || place == .publish && preview == nil else { window?.makeFirstResponder(place == .publish ? preview?.view : page.editor); return }
         writerDocument.place = place
         arrive(at: place)
@@ -339,12 +346,46 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         frame.places.show(place)
         reader.stop(); closePast()
         if place != .revise { said = nil; endRevise() }
-        if place != .write { leaveOwnWords() }
+        if place != .write { leaveOwnWords(); endOtherMacs() }
         chrome?.isHeld = place != .write
         if place == .publish { showPreview() } else { closePreview(); window?.makeFirstResponder(page.editor) }
         if place == .revise { closeAside(); beginRevise() }
+        if place == .write, otherMacs == nil { let new = OtherMacs(page: page, frame: frame); otherMacs = new; new.begin() }
         count()
     }
+
+    private func endOtherMacs() { otherMacs?.end(); otherMacs = nil }
+    func showOtherMac() { otherMacs?.look() }
+
+    /// Where the texts are, in front of the page.
+    @objc func showCopies(_ sender: Any?) {
+        guard copies == nil, focus?.permits(.settingsChange) ?? true, window?.attachedSheet == nil else { return }
+        closeOpener(); closePreview(); page.dictation.stop(); reader.stop()
+        if frame.isShown(.drawer) { closeDrawer() }
+        showsSettings = false
+        let new = CopiesController(copy: writerDocument.desk.secondCopy, window: self)
+        copies = new
+        frame.places.show(nil)
+        frame.showOther(new.view)
+        frame.beside.isHidden = true; frame.footer.isHidden = true; frame.lenses.isHidden = true
+        chrome?.show()
+        showMargin()
+        window?.makeFirstResponder(new.view)
+    }
+
+    func closeCopies() {
+        guard let copies else { return }
+        self.copies = nil
+        copies.stop()
+        frame.beside.isHidden = false; frame.footer.isHidden = false; frame.showsLenses = revise != nil
+        frame.places.show(writerDocument.place)
+        if writerDocument.place == .publish { preview = nil; showPreview() } else { frame.showOther(nil); window?.makeFirstResponder(page.editor) }
+        showMargin()
+    }
+
+    func secondCopyChanged() { if !showsSettings, asideList == nil { showMargin() } }
+
+    @objc func useRecoverySheet(_ sender: Any?) { showCopies(sender); copies?.model.enter(.join) }
 
     private func showPreview() {
         guard preview == nil, let window else { return }
@@ -406,7 +447,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
             return
         }
         if let asideList { shownNotes = []; asideList.isRaised = isRaised; frame.set(.margin, asideList); frame.view.needsLayout = true; return }
-        let notes = frame.isBare ? [ownWordsNote].compactMap { $0 } : notes
+        let notes = copies != nil ? [] : frame.isBare ? [ownWordsNote].compactMap { $0 } : notes
         guard notes.map(\.id) != shownNotes || frame.isShown(.margin) == notes.isEmpty || wasRaised != isRaised else { return }
         (shownNotes, wasRaised) = (notes.map(\.id), isRaised)
         frame.set(.margin, notes.isEmpty ? nil : NSHostingView.laid(InMargin(isRaised: isRaised) { MarginNotes(notes: notes) }, label: "Notes"))
@@ -428,7 +469,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
             notes.append(.init(id: "login \(relay)", title: "A relay asks who you are", text: "It will see your public key, and keeps your draft after that.",
                                buttons: [.init(title: name.isEmpty ? "Log In" : "Log In as \(name)", isStrong: true) { document.allowDraftLogin(nil) }]))
         }
-        return notes
+        return notes + copiesNotes
     }
 
     // MARK: - Open anything
@@ -452,7 +493,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         guard opener != nil else { return }
         opener = nil
         frame.set(.sheet, nil); frame.rest(false)
-        window?.makeFirstResponder(preview?.view ?? page.editor)
+        window?.makeFirstResponder(copies?.view ?? preview?.view ?? page.editor)
     }
 
     /// Does what a line in ⌘O means.
@@ -469,7 +510,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     // MARK: - Keys that show themselves
 
     private func showKeys() {
-        guard opener == nil, !frame.isBare, window?.attachedSheet == nil, preview == nil else { return }
+        guard opener == nil, !frame.isBare, window?.attachedSheet == nil, preview == nil, copies == nil else { return }
         let selection = page.editor.selectedRange(), words = page.editor.textStorage?.mutableString
         let isInList = words.map { words in
             guard selection.location <= words.length else { return false }
@@ -542,6 +583,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         closeOpener()
         if writerDocument.place == .publish { go(to: .write) }
         page.dictation.stop()
+        closeCopies()
         beforeFocus = frame.isShown(.drawer)
         showsSettings = false
         frame.set(.drawer, nil); frame.set(.keys, nil); closeAside(); closePast()

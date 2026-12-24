@@ -108,7 +108,7 @@ public enum LibraryItem: Equatable, Sendable {
 
 /// A place in the library, as it comes from another Mac.
 public enum LibraryName {
-    public static let endings: Set<String> = ["md", "txt"]
+    public static let endings: Set<String> = ["md", "markdown", "mdown", "txt", "text"]
 
     /// Never out of the folder, never hidden, never something the app doesn't write.
     public static func isSafe(_ name: String) -> Bool {

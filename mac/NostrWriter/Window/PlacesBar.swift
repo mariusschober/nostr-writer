@@ -14,7 +14,8 @@ enum WriterPlace: String, CaseIterable {
 final class PlacesBar: NSStackView {
     static let height: CGFloat = 28
     var onChoice: ((WriterPlace) -> Void)?
-    private(set) var chosen = WriterPlace.write
+    /// Nil while something else stands in front of the page.
+    private(set) var chosen: WriterPlace? = .write
     private var buttons: [NSButton] = []
 
     init() {
@@ -37,7 +38,7 @@ final class PlacesBar: NSStackView {
     }
     required init?(coder: NSCoder) { nil }
 
-    func show(_ place: WriterPlace) { chosen = place; dress() }
+    func show(_ place: WriterPlace?) { chosen = place; dress() }
 
     /// Also after the paper has changed.
     func dress() {

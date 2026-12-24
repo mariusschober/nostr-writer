@@ -121,6 +121,11 @@ public actor NostrIdentityVault {
     public func exportSecret(_ id: UUID) throws -> String { try secretKey(for: id).nsec }
 
     public func sign(_ event: UnsignedEvent, as id: UUID) throws -> NostrEvent { try event.signed(with: secretKey(for: id)) }
+    /// Answers one relay's question who is there.
+    public func login(to relay: RelayURL, challenge: String, as id: UUID) throws -> NostrEvent {
+        let key = try secretKey(for: id)
+        return try RelayLists.authentication(author: key.publicKey, relay: relay, challenge: challenge, now: Clock.now()).signed(with: key)
+    }
     public func encryptToSelf(_ text: String, as id: UUID) throws -> String { try NIP44.encryptToSelf(text, with: secretKey(for: id)) }
     public func decryptFromSelf(_ payload: String, as id: UUID) throws -> String { try NIP44.decryptFromSelf(payload, with: secretKey(for: id)) }
 

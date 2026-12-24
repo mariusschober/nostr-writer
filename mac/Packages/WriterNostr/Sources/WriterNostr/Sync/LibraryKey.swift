@@ -47,10 +47,10 @@ public struct LibraryKey: Sendable, Equatable, CustomStringConvertible, CustomRe
     // MARK: On paper
 
     public var code: String { Bech32.encode(Self.prefix, secret) }
-    /// In groups of four, as it stands on the sheet.
+    /// As it stands on the sheet: the beginning, then groups of four.
     public var groups: [String] {
-        let letters = Array(code)
-        return stride(from: 0, to: letters.count, by: 4).map { String(letters[$0..<min($0 + 4, letters.count)]) }
+        let letters = Array(code.dropFirst(Self.prefix.count + 1))
+        return [Self.prefix + "1"] + stride(from: 0, to: letters.count, by: 4).map { String(letters[$0..<min($0 + 4, letters.count)]) }
     }
 
     public enum CodeProblem: Error, Equatable, Sendable, LocalizedError {

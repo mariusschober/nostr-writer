@@ -41,7 +41,7 @@ The number of a text is a UUID in capitals. The name of a Mac is random. Whoever
       "text": "…"   or   "pieces": [[1, "<sha256>"], [4, "<sha256>"]],
       "sides": [[5, "<sha256>"]] }
 
-`trash`, `gone`, `side`, `places` and `sides` may be missing. `name` is a path inside the library: no `..`, no part that begins with a point, at most 1,024 bytes, ending in `.md` or `.txt`. With `pieces` the text is their words, one after the other; the hash is that of the words. A head whose pieces aren't all there with the right hash doesn't exist yet. `sides` holds `side` and `places` as one JSON text in pieces, where they are too long for the head. `gone` means: thirty days in the Trash are over, and nothing of the text is left.
+`trash`, `gone`, `side`, `places` and `sides` may be missing. `name` is a path inside the library: no `..`, no part that begins with a point, at most 1,024 bytes, ending in `.md`, `.markdown`, `.mdown`, `.txt` or `.text`. With `pieces` the text is their words, one after the other; the hash is that of the words. A head whose pieces aren't all there with the right hash doesn't exist yet. `sides` holds `side` and `places` as one JSON text in pieces, where they are too long for the head. `gone` means: thirty days in the Trash are over, and nothing of the text is left.
 
 **`piece`**: `{ "v": 1, "what": "piece", "id": "…", "mac": "…", "n": 4, "text": "…" }`
 

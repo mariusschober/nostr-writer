@@ -100,6 +100,7 @@ final class LibraryKeeper: ObservableObject {
             guard let self else { return }
             notice = changes.missing.isEmpty ? nil : "“\(URL(filePath: changes.missing[0]).lastPathComponent)” can’t be reached now. Its texts are where you left them."
             if changes.isChanged || changed == nil { await publish() }
+            if changes.isChanged { desk.secondCopy.filesChanged() }
         }
     }
 

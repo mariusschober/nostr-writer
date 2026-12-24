@@ -28,9 +28,10 @@ entitlements = plistlib.loads(run("codesign", "-d", "--entitlements", "-", "--xm
 required = {"com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-write", "com.apple.security.files.bookmarks.app-scope", "com.apple.security.network.client"}
 # On-device dictation needs the audio-input capability. It is allowlisted but
 # not required, so an ordinary ad-hoc build still inspects cleanly. Printing
-# the preview needs the print capability inside the sandbox.
+# the preview needs the print capability inside the sandbox, and reading the
+# code on a recovery sheet needs the camera.
 allowed = required | {"com.apple.security.get-task-allow", "com.apple.security.device.audio-input",
-                      "com.apple.security.print"}
+                      "com.apple.security.device.camera", "com.apple.security.print"}
 if args.release_team:
     # A debugger must not be able to attach to what people install.
     allowed -= {"com.apple.security.get-task-allow"}

@@ -183,3 +183,10 @@ iCloud Drive.
 - Each address has its own rising time instead of one for the whole Mac. A long text is not dated minutes ahead that way.
 - When a relay is silent, the others are waited for four more seconds. It gets its look when it answers.
 - The test relay on the same computer needs Go. `RealRelayTests` runs against it when `RELAY` and `GUEST` are set.
+- The key of the library also closes the key to the earlier versions (`Versions/key`), so one sheet of paper opens both. If a key is missing, no other one takes its place without the author's word.
+- On the page the code begins with `nwlib1` and goes on in groups of four.
+- What comes from another Mac waits until the text rests and is saved. It has a bar beside it until the caret was there, or for ten minutes. The note says when it came in, because the time it was written isn't known.
+- A sentence written on both Macs stays twice until the author chooses or writes on in one of the two. Two additions at one place are both kept without a question.
+- A name that is taken here gets a number, only here. The other Macs keep theirs.
+- Pictures don't travel yet. The text does, and says where its pictures are.
+- The choice "Also as a draft in other Nostr apps" comes with the new page for publishing.

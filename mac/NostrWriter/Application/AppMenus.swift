@@ -57,6 +57,8 @@ enum AppMenus {
         item(file, "Earlier Versions…", #selector(WriterWindowController.showChanges(_:)))
         item(file, "Go Back to the Version Before Today", #selector(WriterDocument.goBackToYesterday(_:)))
         file.addItem(.separator())
+        item(file, "Copies", #selector(WriterWindowController.showCopies(_:)))
+        item(file, "I Have a Recovery Sheet…", #selector(WriterWindowController.useRecoverySheet(_:)))
         let incoming = submenu(file, "Import")
         item(incoming, "Text Copy…", #selector(AppDelegate.importTextCopy(_:)))
         item(incoming, "Document Archive…", #selector(AppDelegate.openArchive(_:)))

@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             await OldStore.bringOver(to: desk)
             // Once there is nothing else to do, so that the first drawer has something to show.
             try? await Task.sleep(for: .seconds(4))
-            if !desk.isQuitting { desk.keeper.begin() }
+            if !desk.isQuitting { desk.keeper.begin(); lendName(); desk.secondCopy.begin() }
         }
     }
 
@@ -145,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// The last versions and edits reach the disk before the app ends. Three
     /// seconds are plenty for that, and a stuck disk must not keep the Mac on.
     static func finish(_ desk: WriterDesk) async {
+        await desk.secondCopy.finish()
         try? await Deadline.run(seconds: 3) {
             await desk.settle()
             await desk.closeKeeper()
@@ -169,14 +170,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         textImporter?.chooseSource()
     }
 
-    func applicationWillResignActive(_ notification: Notification) { stepBack() }
+    func applicationWillResignActive(_ notification: Notification) { stepBack(); desk.secondCopy.stepBack() }
+    func applicationDidBecomeActive(_ notification: Notification) { desk.secondCopy.stepForward() }
 
     @objc private func workspaceWillSleep(_ notification: Notification) {
         stepBack()
         Task { await nostr.suspend() }
     }
 
-    @objc private func workspaceDidWake(_ notification: Notification) { nostr.resumeAtLaunch() }
+    @objc private func workspaceDidWake(_ notification: Notification) { nostr.resumeAtLaunch(); desk.secondCopy.wokeUp() }
+
+    /// A relay may ask whose texts these are. Asked only where the author agreed.
+    private func lendName() {
+        desk.secondCopy.name = { [weak nostr] relay, challenge in
+            guard let nostr, await nostr.isInUse, let services = try? await nostr.services(), let active = await services.vault.active, active.canSign else { return nil }
+            return try? await services.vault.login(to: relay, challenge: challenge, as: active.id)
+        }
+        desk.secondCopy.nameLabel = { [weak nostr] in nostr?.active.flatMap { $0.canSign ? ($0.label.isEmpty ? "your Nostr name" : $0.label) : nil } }
+    }
 
     private func stepBack() {
         for document in NSDocumentController.shared.documents.compactMap({ $0 as? WriterDocument }) { document.stepBack() }

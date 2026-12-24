@@ -45,6 +45,8 @@ public struct WriterMemory: Sendable {
         public var selection: Selection?
         /// When the caret came there, and when the line below was left: of two Macs the later one counts.
         public var selectedAt: Double?, nextAt: Double?
+        /// Sentences that were written on two Macs at once and still stand twice.
+        public var twice: [TextMerge.Place]?
         /// First letter of the first line that was visible.
         public var firstVisible: Int?
         public var place: String?

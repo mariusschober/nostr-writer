@@ -42,6 +42,22 @@ public enum LibraryRestore {
         return found
     }
 
+    /// Takes everything under this key off a relay. Only drawers are emptied: no
+    /// other Mac reads that a text is over.
+    public static func takeOff(_ relay: SyncRelay, _ connections: LibraryConnections) async -> Bool {
+        guard let url = relay.url else { return false }
+        let session = connections.session(url, relay.login)
+        defer { Task { await session.shutDown() } }
+        for _ in 0..<40 {
+            let answer = await session.fetch(RelayFilter(authors: [connections.key.publicKey], kinds: [LibraryItem.kind], limit: 200))
+            guard answer.isComplete else { return false }
+            if answer.events.isEmpty { return true }
+            let addresses = answer.events.compactMap { $0.unsigned.uniqueTag("d") }, latest = answer.events.map(\.createdAt).max() ?? 0
+            guard let gone = try? LibraryDeletion.event(addresses, connections.key, at: max(Clock.now(), latest)), case .accepted = await session.publish(gone) else { return false }
+        }
+        return false
+    }
+
     /// Writes everything into a folder that may not hold a file of the same name.
     public static func write(_ found: Found, into folder: URL) throws -> Int {
         var count = 0

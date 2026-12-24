@@ -268,12 +268,15 @@ final class PageController: NSViewController, NSTextViewDelegate {
         let places = PageChange.apply(text, to: editor, gateway: gateway, undo: writerDocument.undoManager, named: name) { places in
             guard let storage = editor.textStorage else { return }
             styler.dressChanges(in: storage)
+            // Words from another Mac have a bar beside them.
+            if writerDocument.isFromOtherMac { return }
             for place in places where place.length > 0 && NSMaxRange(place) <= storage.length {
                 storage.addAttribute(.backgroundColor, value: WriterColor.mark, range: place)
             }
         }
         isTakingIn = false
         look.textChanged(byHand: false)
+        if writerDocument.isFromOtherMac { return places }
         clearingMarks?.cancel()
         clearingMarks = Task { [weak self] in
             guard (try? await Task.sleep(for: .seconds(600))) != nil, let storage = self?.editor.textStorage else { return }

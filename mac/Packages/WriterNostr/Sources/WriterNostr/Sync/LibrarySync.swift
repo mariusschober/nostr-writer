@@ -2,7 +2,7 @@ import Foundation
 import WriterFoundation
 
 /// One text of the library as it stands on this Mac.
-public struct LibraryText: Equatable, Sendable {
+public struct SharedText: Equatable, Sendable {
     public var id: String
     /// Empty if it lies outside the library now.
     public var name: String
@@ -18,10 +18,10 @@ public protocol SyncedLibrary: Sendable {
     /// The numbers of all texts that go along. Empty if the folder can't be reached.
     func numbers() async -> [String]
     /// Nil if it can't be read right now, for whatever reason. Nothing follows from that.
-    func text(_ id: String) async -> LibraryText?
+    func text(_ id: String) async -> SharedText?
     /// Puts a joined version in place of `before`, or makes a new file if that is nil.
     /// False if the author is writing or the words are others by now: it is asked again.
-    func put(_ version: SyncedVersion, of id: String, over before: LibraryText?) async -> Bool
+    func put(_ version: SyncedVersion, of id: String, over before: SharedText?) async -> Bool
     /// False for a folder that travels by itself, in iCloud Drive for instance. It only sends.
     func takesIn() async -> Bool
     func ancestors(of id: String) async -> any SyncAncestors
@@ -51,6 +51,8 @@ public struct SyncStatus: Equatable, Sendable {
     public var isBehind = false
     /// Texts whose file is gone though nobody threw them away.
     public var lost: [String] = []
+    /// What they are called, where they lay.
+    public var lostNames: [String: String] = [:]
     /// In the Trash on every Mac, for thirty days.
     public var trash: [String: String] = [:]
 }
@@ -266,7 +268,7 @@ public actor LibrarySync {
     private var hasCompared = false
 
     /// The version of this Mac, with its words, or nil if they can't be read now.
-    private func current(_ id: String) async -> (LibraryText, SyncedVersion)? {
+    private func current(_ id: String) async -> (SharedText, SyncedVersion)? {
         guard states[id]?.version.isGone != true, var here = await library.text(id) else { return nil }
         // A text that lies outside the library keeps the name it had there.
         if here.name.isEmpty, let known = states[id]?.version.name { here.name = known }
@@ -278,6 +280,7 @@ public actor LibrarySync {
         // Names of what was taken out of the margin live here and not in the page's own notes.
         side.asideGone = version.side.asideGone.merging(side.asideGone, uniquingKeysWith: max)
         for one in version.side.aside where !side.aside.contains(where: { $0.id == one.id }) { side.asideGone[one.id] = side.asideGone[one.id] ?? now().timeIntervalSince1970 }
+        side.article = side.article ?? version.side.article
         side.published = Set(side.published).union(version.side.published).sorted()
         version.side = side
         let isEdited = old == nil || old!.words != Shelf.digest(here.text) || old!.version.name != here.name || old!.version.isInTrash != here.isInTrash || !old!.version.side.isSame(as: side)
@@ -757,7 +760,7 @@ public actor LibrarySync {
         }
         out.macs.sort { ($0.called, $0.mac) < ($1.called, $1.mac) }
         out.twice = copies.values.filter { $0 > 1 }.count
-        out.lost = lost.sorted()
+        out.lost = lost.sorted(); out.lostNames = states.filter { lost.contains($0.key) }.mapValues(\.version.name)
         out.trash = states.filter { $0.value.version.isInTrash && !$0.value.version.isGone }.mapValues(\.version.name)
         return out
     }
