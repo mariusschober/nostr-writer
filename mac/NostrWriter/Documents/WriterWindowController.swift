@@ -32,7 +32,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
     private var isShowingWay = false
     private var focusNotice: AnyCancellable?
     private var showsSettings = false
-    private var opener: OpenModel?
+    private(set) var opener: OpenModel?
     private(set) lazy var session: SessionController? = focus.map { SessionController(window: self, center: $0) }
     /// What stood around the page before a session began.
     private var beforeFocus: Bool?
@@ -284,6 +284,7 @@ final class WriterWindowController: NSWindowController, NSWindowDelegate, NSMenu
         // What needs the author is never hidden.
         if writerDocument.notice?.isProblem == true { chrome?.show() }
         if !frame.name.isHidden { frame.name.show(shownTitle, writerDocument.fileURL) }
+        frame.placeFooter()
         if !showsSettings { showMargin() }
         preview?.model.sourceChanged(to: writerDocument.sessionSnapshot)
     }

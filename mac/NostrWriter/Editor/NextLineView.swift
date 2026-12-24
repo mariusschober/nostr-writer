@@ -87,9 +87,19 @@ final class NextLineView: NSObject, NSTextFieldDelegate {
 
     /// Beside the caret where nothing stands, otherwise in the right margin.
     private func put(_ view: NSTextField, at spot: CGRect, of place: Int) {
-        let right = editor.columnStart + editor.column
+        // In a small window the column is narrower than wished.
+        let column = min(editor.column, editor.bounds.width - 2 * editor.columnStart), right = editor.columnStart + column
+        view.drawsBackground = false
         let follows = place < page.length && ![10, 13].contains(page.read(place..<(place + 1)).first ?? 10)
         let x = follows || spot.maxX > right - 80 ? right + 12 : spot.maxX + 8
+        if x > right, editor.bounds.width - 12 - x < 80 {
+            // No margin to speak of: on a little paper of its own, in place of the end of the next line.
+            let size = view.attributedStringValue.size(), width = min(view === field ? 260 : size.width.rounded(.up) + 6, column)
+            view.drawsBackground = true; view.backgroundColor = WriterColor.paper
+            let pitch = max(editor.defaultParagraphStyle?.minimumLineHeight ?? 0, spot.height * 1.3, size.height + 2).rounded()
+            view.frame = NSRect(x: right - width, y: spot.midY + pitch / 2, width: width, height: pitch)
+            return
+        }
         let room = max(60, (x > right ? editor.bounds.width - 12 : right) - x), height = min(80, view.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: room, height: 200)).height ?? 20)
         let line = (view.font?.ascender ?? 12) - (view.font?.descender ?? -4)
         view.frame = NSRect(x: x, y: spot.midY - line / 2 - 1, width: room, height: height)

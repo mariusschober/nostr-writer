@@ -193,7 +193,7 @@ struct ExportPreviewView: View {
     private var status: String {
         guard let pages = model.pages else { return model.isRendering ? "Setting the pages…" : "No pages yet" }
         let count = pages.pageCount == 1 ? "1 page" : "\(pages.pageCount) pages"
-        let version = model.revision.map { " · version \($0) of your text" } ?? ""
+        let version = model.revision.flatMap { $0 == 0 ? nil : " · version \($0) of your text" } ?? ""
         return count + version + (model.isStale ? " · your text has changed since" : "")
     }
 

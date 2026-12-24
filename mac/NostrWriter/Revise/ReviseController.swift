@@ -309,7 +309,8 @@ final class ReviseController {
                 let y = line.rect.midY
                 if let last = groups.last, abs(last.y - y) < 2 { groups[groups.count - 1].sentences.append(number) } else { groups.append((y, [number])) }
             }
-            let right = editor.columnStart - 24
+            // Clear of the signs that hang before the words, and never out of the window.
+            let right = max(22, editor.columnStart - max(24, CGFloat(WritePreferences.shared.shownSize) * 1.4 + 4))
             for group in groups {
                 let height = CGFloat(group.sentences.count) * 9 - 4
                 for (place, number) in group.sentences.enumerated() {

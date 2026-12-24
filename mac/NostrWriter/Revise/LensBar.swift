@@ -8,23 +8,21 @@ enum Lens: String, CaseIterable, Sendable {
 }
 
 @MainActor
-final class LensBar: NSStackView {
+final class LensBar: WordRow {
     var onChoice: ((Lens) -> Void)?
     private var buttons: [LensButton] = []
     private(set) var chosen = Lens.rhythm
 
     init() {
-        super.init(frame: .zero)
-        orientation = .horizontal; spacing = 16; alignment = .centerY
+        super.init(spacing: 16)
         for lens in Lens.allCases {
             let button = LensButton(title: lens.name, target: self, action: #selector(choose(_:)))
             button.isBordered = false; button.setButtonType(.momentaryChange)
             button.identifier = NSUserInterfaceItemIdentifier(lens.rawValue)
             button.setAccessibilityIdentifier("lens-\(lens.rawValue)"); button.setAccessibilityRole(.radioButton)
-            button.heightAnchor.constraint(equalToConstant: 28).isActive = true
             buttons.append(button)
         }
-        setViews(buttons, in: .center)
+        set(buttons)
         setAccessibilityRole(.radioGroup); setAccessibilityLabel("Ways to look at the text")
         dress()
     }
@@ -33,6 +31,8 @@ final class LensBar: NSStackView {
     func show(_ lens: Lens) { chosen = lens; dress() }
 
     func dress() {
+        // The row gets wider or narrower with it.
+        needsLayout = true; superview?.needsLayout = true
         for (button, lens) in zip(buttons, Lens.allCases) {
             let isChosen = lens == chosen
             button.attributedTitle = NSAttributedString(string: lens.name, attributes: [.font: NSFont.systemFont(ofSize: 13 * Around.scale, weight: isChosen ? .semibold : .regular), .foregroundColor: isChosen ? WriterColor.ink : WriterColor.quiet])

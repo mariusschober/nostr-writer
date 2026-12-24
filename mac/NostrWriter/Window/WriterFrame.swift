@@ -8,7 +8,7 @@ import WriterFoundation
 final class WriterFrame: NSViewController {
     private(set) var page: PageController?
     let places = PlacesBar()
-    let footer = NSTextField(labelWithString: "")
+    let footer = FootLine(labelWithString: "")
     let circles = CirclesView(frame: NSRect(x: 20, y: 24, width: 52, height: 12))
     let name = NameLine()
     let lenses = LensBar()
@@ -153,15 +153,17 @@ final class WriterFrame: NSViewController {
         if let edge { let wanted = edge.fittingSize; edge.frame = NSRect(x: ((size.width - wanted.width) / 2).rounded(), y: 16, width: wanted.width, height: PlacesBar.height) }
         if let farewell {
             let width = max(320, column.upperBound - column.lowerBound), height = farewell.fittingSize.height
-            farewell.frame = NSRect(x: ((size.width - width) / 2).rounded(.down), y: size.height - height, width: width, height: height)
+            // Its paper also covers the signs that hang left of the column.
+            farewell.frame = NSRect(x: ((size.width - width) / 2).rounded(.down) - Farewell.side, y: size.height - height, width: width + 2 * Farewell.side, height: height)
         }
         other?.frame = otherRoom
         veil.frame = NSRect(x: 0, y: 0, width: size.width, height: 72)
-        let bar = places.fittingSize
-        places.frame = NSRect(x: ((size.width - bar.width) / 2).rounded(), y: 16, width: bar.width, height: PlacesBar.height)
+        let bar = places.width, bars = lenses.width
+        lenses.frame = NSRect(x: size.width - 24 - bars, y: 16, width: bars, height: 28)
+        // In a narrow window the places make room for the lenses.
+        let middle = ((size.width - bar) / 2).rounded(), last = showsLenses ? lenses.frame.minX - 24 - bar : middle
+        places.frame = NSRect(x: max(86, min(middle, last)), y: 16, width: bar, height: PlacesBar.height)
         name.frame = NSRect(x: 86, y: 16, width: max(0, min(260, places.frame.minX - 106)), height: 28)
-        let bars = lenses.fittingSize
-        lenses.frame = NSRect(x: size.width - 24 - bars.width, y: 16, width: bars.width, height: 28)
         placeFooter()
         // A note needs its own width, the air before it and the edge of the window.
         let isNarrow = column.lowerBound < 32 + 224 + 24
@@ -180,8 +182,10 @@ final class WriterFrame: NSViewController {
     }
 
     func placeFooter() {
-        let size = footer.fittingSize
-        footer.frame = NSRect(x: view.bounds.width - 24 - size.width, y: view.bounds.height - 18 - size.height, width: size.width, height: size.height)
+        let size = footer.fittingSize, air = FootLine.air
+        footer.frame = NSRect(x: view.bounds.width - 24 + air - size.width, y: view.bounds.height - 18 + air - size.height, width: size.width, height: size.height)
+        // Where the page says something on the left and there is no room for both, this stands above it.
+        if let news = page?.page.newsWidth, column.lowerBound - 6 + news + 12 > footer.frame.minX { footer.frame.origin.y -= size.height }
     }
 
     func say(_ words: String) {
@@ -192,7 +196,7 @@ final class WriterFrame: NSViewController {
 
     /// During a session only the text is left, and the line above it. The places come with the mouse.
     var isBare = false { didSet { footer.isHidden = isBare; name.isHidden = true } }
-    var showsLenses = false { didSet { lenses.isHidden = !showsLenses } }
+    var showsLenses = false { didSet { lenses.isHidden = !showsLenses; view.needsLayout = true } }
 
     /// The page steps back behind what lies over it.
     func rest(_ isResting: Bool) { Motion.light.run { page?.view.animator().alphaValue = isResting ? 0.4 : 1 } }
@@ -202,7 +206,7 @@ final class WriterFrame: NSViewController {
         guard let window = view.window, let editor = page?.editor else { return }
         var stops: [NSView] = [editor] + beside.inOrder
         for one in [drawer, margin, page?.page.noticeAction] as [NSView?] { if let one, !one.isHiddenOrHasHiddenAncestor { stops.append(one) } }
-        for bar in [lenses, places] as [NSStackView] where !bar.isHidden { stops += bar.views }
+        for bar in [lenses, places] as [WordRow] where !bar.isHidden { stops += bar.views }
         for (one, next) in zip(stops, stops.dropFirst() + [editor]) { Self.last(of: one).nextKeyView = next }
         if isForward { window.selectKeyView(following: editor) } else { window.selectKeyView(preceding: editor) }
     }
@@ -214,7 +218,7 @@ final class WriterFrame: NSViewController {
         return last
     }
 
-    func dress() { places.dress(); lenses.dress(); veil.needsDisplay = true; footer.textColor = WriterColor.quiet; footer.font = .monospacedDigitSystemFont(ofSize: 12.5 * Around.scale, weight: .regular); placeFooter(); circles.needsDisplay = true }
+    func dress() { places.dress(); lenses.dress(); veil.needsDisplay = true; footer.textColor = WriterColor.quiet; footer.font = .monospacedDigitSystemFont(ofSize: 12.5 * Around.scale, weight: .regular); view.needsLayout = true; circles.needsDisplay = true }
 }
 
 /// Holds something over the whole page. A click beside it takes it away.
@@ -240,6 +244,22 @@ final class Backdrop: NSView {
         return content.frame.insetBy(dx: air, dy: air).contains(here) ? super.hitTest(point) : self
     }
     override func mouseDown(with event: NSEvent) { onClick?() }
+}
+
+/// What is said at the lower right, on a little paper of its own, so that words behind it don't disturb.
+final class FootLine: NSTextField {
+    static let air: CGFloat = 6
+    override class var cellClass: AnyClass? { get { Cell.self } set {} }
+    override var stringValue: String { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+
+    private final class Cell: NSTextFieldCell {
+        override func cellSize(forBounds rect: NSRect) -> NSSize { let size = super.cellSize(forBounds: rect); return NSSize(width: size.width + 2 * air, height: size.height + 2 * air) }
+        override func drawingRect(forBounds rect: NSRect) -> NSRect { super.drawingRect(forBounds: rect.insetBy(dx: air, dy: air)) }
+        override func draw(withFrame frame: NSRect, in view: NSView) {
+            if !stringValue.isEmpty { WriterColor.paper.setFill(); NSBezierPath(roundedRect: frame, xRadius: air, yRadius: air).fill() }
+            super.draw(withFrame: frame, in: view)
+        }
+    }
 }
 
 private final class FlippedView: NSView { override var isFlipped: Bool { true } }

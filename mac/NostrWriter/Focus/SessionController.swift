@@ -334,7 +334,8 @@ struct SessionEdge: View {
 }
 
 /// The end, on the paper below the words.
-private struct Farewell: View {
+struct Farewell: View {
+    static let side: CGFloat = 48
     let words: String, canGoOn: Bool, onDone: () -> Void, onMore: () -> Void
 
     var body: some View {
@@ -348,6 +349,7 @@ private struct Farewell: View {
             }
             .padding(.top, 18).padding(.bottom, 30)
         }
+        .padding(.top, 6).padding(.horizontal, Self.side)
         .background(Color(nsColor: WriterColor.paper))
     }
 }

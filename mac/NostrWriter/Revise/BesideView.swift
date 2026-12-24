@@ -44,7 +44,7 @@ final class BesideView: NSView {
         for one in pieces.sorted(by: { $0.middle < $1.middle }) {
             let size = one.view.fittingSize
             if one.isLeft {
-                one.view.frame = NSRect(x: column.lowerBound - 24 - size.width, y: one.middle - size.height / 2, width: size.width, height: size.height)
+                one.view.frame = NSRect(x: max(min(6, column.lowerBound - 6 - size.width), column.lowerBound - 24 - size.width), y: one.middle - size.height / 2, width: size.width, height: size.height)
                 one.view.isHidden = one.middle < 60
                 continue
             }

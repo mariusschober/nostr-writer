@@ -127,6 +127,26 @@ final class WindowAppTests: XCTestCase {
         XCTAssertEqual(window.frame.places.chosen, .revise)
     }
 
+    /// In the smallest window, with large letters too, no word around the page lies on another.
+    func testNothingAroundThePageOverlapsInASmallWindow() async throws {
+        let document = try text("Small", "One line.\n"), window = try window(document), frame = window.frame
+        let content = try XCTUnwrap(window.window?.contentView)
+        window.window?.setContentSize(NSSize(width: 760, height: 520))
+        for size in [20.0, 28, 34] {
+            WritePreferences.shared.size = size
+            window.go(to: .revise)
+            document.notice = PageNotice(text: "Kept as “Small”.", action: "Choose another place") {}
+            window.say("Typed here 126 words, pasted 7, from another app 1. Nobody sees this unless you export it.")
+            try await Task.sleep(for: .milliseconds(100))
+            content.layoutSubtreeIfNeeded()
+            XCTAssertLessThan(frame.places.frame.maxX, frame.lenses.frame.minX, "\(size)")
+            XCTAssertGreaterThanOrEqual(frame.places.frame.minX, 80, "\(size): the lights keep their room")
+            for word in frame.places.views + frame.lenses.views { XCTAssertGreaterThanOrEqual(word.frame.width.rounded(.up), word.intrinsicContentSize.width.rounded(.down), "\(size)") }
+            let news = try XCTUnwrap(frame.page?.page.noticeAction.superview)
+            XCTAssertFalse(news.convert(news.bounds, to: frame.view).intersects(frame.footer.frame), "\(size)")
+        }
+    }
+
     func testTheTextInTheTrashLeavesItsWindow() async throws {
         let document = try text("Gone", "Words to throw away.\n"), window = try window(document)
         let isThere = await document.saveNow()

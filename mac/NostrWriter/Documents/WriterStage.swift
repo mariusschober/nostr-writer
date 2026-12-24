@@ -64,6 +64,9 @@ final class WritingPage: NSViewController {
         view.addSubview(glow, positioned: .below, relativeTo: nil)
     }
 
+    /// How wide the sentence at the foot is, nil when there is none.
+    var newsWidth: CGFloat? { notice.superview.flatMap { $0.isHidden ? nil : $0.fittingSize.width } }
+
     var onScrollByHand: (() -> Void)? { get { scroll.onScrollByHand } set { scroll.onScrollByHand = newValue } }
 
     func showPlaceholder(in font: NSFont) { notice.font = .systemFont(ofSize: 12.5 * Around.scale); placeholder.font = font; placeholder.sizeToFit(); placePlaceholder() }

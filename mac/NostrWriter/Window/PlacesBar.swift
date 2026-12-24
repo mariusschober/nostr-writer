@@ -9,9 +9,31 @@ enum WriterPlace: String, CaseIterable {
     var key: String { switch self { case .write: "1"; case .revise: "2"; case .publish: "3" } }
 }
 
+/// Words in a row, each as wide as it is. Laid out by hand, because a stack
+/// cuts its first word when the letters grow.
+@MainActor
+class WordRow: NSView {
+    let spacing: CGFloat
+    private(set) var views: [NSView] = []
+
+    init(spacing: CGFloat) { self.spacing = spacing; super.init(frame: .zero) }
+    required init?(coder: NSCoder) { nil }
+    override var isFlipped: Bool { true }
+
+    func set(_ new: [NSView]) { views = new; for one in new { addSubview(one) } }
+    private var widths: [CGFloat] { views.map { $0.intrinsicContentSize.width.rounded(.up) } }
+    var width: CGFloat { widths.reduce(0, +) + spacing * CGFloat(max(0, views.count - 1)) }
+
+    override func layout() {
+        super.layout()
+        var x: CGFloat = 0
+        for (one, width) in zip(views, widths) { one.frame = NSRect(x: x, y: 0, width: width, height: bounds.height); x += width + spacing }
+    }
+}
+
 /// Write, Revise, Publish. The chosen one stands behind a small keyhole.
 @MainActor
-final class PlacesBar: NSStackView {
+final class PlacesBar: WordRow {
     static let height: CGFloat = 28
     var onChoice: ((WriterPlace) -> Void)?
     /// Nil while something else stands in front of the page.
@@ -19,8 +41,7 @@ final class PlacesBar: NSStackView {
     private var buttons: [NSButton] = []
 
     init() {
-        super.init(frame: .zero)
-        orientation = .horizontal; spacing = 26; alignment = .centerY
+        super.init(spacing: 26)
         for place in WriterPlace.allCases {
             let button = PaperButton(title: place.name, target: self, action: #selector(choose(_:)))
             button.isBordered = false; button.setButtonType(.momentaryChange)
@@ -29,10 +50,9 @@ final class PlacesBar: NSStackView {
             button.setAccessibilityIdentifier("place-\(place.rawValue)")
             button.setAccessibilityRole(.radioButton)
             button.toolTip = "⌘\(place.key)"
-            button.heightAnchor.constraint(equalToConstant: Self.height).isActive = true
             buttons.append(button)
         }
-        setViews(buttons, in: .center)
+        set(buttons)
         setAccessibilityRole(.radioGroup); setAccessibilityLabel("Place")
         dress()
     }
@@ -42,6 +62,8 @@ final class PlacesBar: NSStackView {
 
     /// Also after the paper has changed.
     func dress() {
+        // The row gets wider or narrower with it.
+        needsLayout = true; superview?.needsLayout = true
         for (button, place) in zip(buttons, WriterPlace.allCases) {
             let isChosen = place == chosen
             button.attributedTitle = NSAttributedString(string: place.name, attributes: [

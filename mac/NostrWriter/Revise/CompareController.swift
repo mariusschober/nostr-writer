@@ -187,7 +187,12 @@ final class CompareController {
         drawing.show([new, dots])
         placeHead()
         guard let diff, let change, places.indices.contains(change), let line = editor.lines(of: places[change].lowerBound..<(places[change].lowerBound + 1)).first else { frame.beside.show([]); return }
-        button.attributedTitle = NSAttributedString(string: diff.items[change].kind == .new ? "Take it out" : "Put it back", attributes: [.font: NSFont.systemFont(ofSize: 13 * Around.scale, weight: .semibold), .foregroundColor: WriterColor.ink])
+        let words = diff.items[change].kind == .new ? "Take it out" : "Put it back", isTight = editor.columnStart < 120
+        let style = NSMutableParagraphStyle(); style.alignment = .right
+        button.cell?.wraps = isTight
+        // A narrow margin has room for two short lines.
+        button.attributedTitle = NSAttributedString(string: isTight ? words.replacingOccurrences(of: "it ", with: "it\n") : words, attributes: [.font: NSFont.systemFont(ofSize: 13 * Around.scale, weight: .semibold), .foregroundColor: WriterColor.ink, .paragraphStyle: style])
+        button.setAccessibilityLabel(words)
         frame.beside.show([.init(id: "back", view: button, middle: frame.beside.convert(NSPoint(x: 0, y: line.rect.midY), from: editor).y, isLeft: true)])
     }
 
