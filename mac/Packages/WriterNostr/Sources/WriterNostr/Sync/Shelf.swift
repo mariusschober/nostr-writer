@@ -28,7 +28,7 @@ public struct Shelf: Sendable {
     /// Counted as the words stand in JSON. Whatever goes out stays below 40,960
     /// bytes with everything around it: more than that a whole family of relays
     /// can't keep, and doesn't say so.
-    public struct Size: Sendable, Equatable, Codable {
+    public struct Size: Sendable, Hashable, Codable {
         public static let limit = 40_960
         public let least: Int, most: Int
         public init(least: Int = 8_192, most: Int = 32_768) { self.least = least; self.most = most }

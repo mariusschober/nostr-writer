@@ -173,3 +173,13 @@ never saw. `FileMemory` (WriterFoundation) knows for each open text at which sav
 that the other side can have read may be gone because of it. Versions that iCloud Drive puts aside come in the same way and are only
 cleared when the text that holds their words is saved. The part that asks iCloud (`CloudVersions.system`) has not been tried with a real
 iCloud Drive.
+
+## Copies on relays
+
+`SYNC-FORMAT.md` describes what lies on a relay.
+
+- Pieces of a text and of what stands beside it share one row of numbers, so a head needs one kind of drawer less.
+- What a Mac remembers of each relay lies in a small file of its own instead of a database. It is written after each round and holds no words.
+- Each address has its own rising time instead of one for the whole Mac. A long text is not dated minutes ahead that way.
+- When a relay is silent, the others are waited for four more seconds. It gets its look when it answers.
+- The test relay on the same computer needs Go. `RealRelayTests` runs against it when `RELAY` and `GUEST` are set.

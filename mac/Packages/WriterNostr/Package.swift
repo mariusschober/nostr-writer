@@ -20,6 +20,8 @@ let package = Package(
     ] + hashingPackages,
     targets: [
         .target(name: "WriterNostr", dependencies: ["WriterFoundation", .product(name: "P256K", package: "swift-secp256k1"), .product(name: "CryptoSwift", package: "CryptoSwift")] + hashing),
+        // Brings a library back without the app. See ../../SYNC-FORMAT.md.
+        .executableTarget(name: "writer-restore", dependencies: ["WriterNostr"]),
         .testTarget(name: "WriterNostrTests", dependencies: ["WriterNostr", "WriterFoundation"], resources: [.copy("Vectors")])
     ],
     swiftLanguageModes: [.v6]
