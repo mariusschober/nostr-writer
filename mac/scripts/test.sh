@@ -19,6 +19,7 @@ export NW_EXPORT_OUT="$WRITER_MAC_ROOT/.build/Exports"
 mkdir -p "$NW_EXPORT_OUT"
 # Every part runs even after a failure, so one run tells everything.
 status=0
+python3 "$WRITER_MAC_ROOT/scripts/words.py" || status=1
 for package in "$WRITER_MAC_ROOT"/Packages/*; do
   [[ -f "$package/Package.swift" ]] || continue
   if [[ -d "$package/Tests" ]]; then

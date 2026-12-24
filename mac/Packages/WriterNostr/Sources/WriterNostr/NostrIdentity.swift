@@ -28,12 +28,12 @@ public enum NostrKeyAccessError: Error, Equatable, Sendable {
 extension NostrKeyAccessError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .missing: "The private key for this identity isn't in your Keychain. Import it again to continue."
+        case .missing: "The private key for this identity isn’t in your Keychain. Import it again to continue."
         case .locked: "Your Keychain is locked. Unlock your Mac and try again."
         case .denied: "macOS denied access to the private key."
         case .corrupt: "The stored private key is damaged or belongs to another identity. It was not changed."
-        case .readOnly: "This identity has no private key here, so it can't publish or read encrypted drafts."
-        case .unavailable(let reason): "The Keychain isn't available (\(reason))."
+        case .readOnly: "This identity has no private key here, so it can’t publish or read encrypted drafts."
+        case .unavailable(let reason): "The Keychain isn’t available (\(reason))."
         }
     }
 }

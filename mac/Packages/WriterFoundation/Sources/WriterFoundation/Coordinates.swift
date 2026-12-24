@@ -31,7 +31,7 @@ extension CoordinateError: LocalizedError {
         case .invertedRange(let lower, let upper):
             return "Text range end \(upper) precedes its start \(lower)."
         case .outOfBounds(let limit, let requested):
-            return "Text offset \(requested) lies outside 0...\(limit)."
+            return "Text offset \(requested) lies outside 0 to \(limit)."
         case .rangeOverflow(let location, let length):
             return "Text range at \(location) of length \(length) overflows the offset space."
         case .notScalarAligned(let offset, let encoding):

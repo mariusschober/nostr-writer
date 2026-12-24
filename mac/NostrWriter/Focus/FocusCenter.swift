@@ -68,7 +68,7 @@ final class FocusCenter: ObservableObject {
     func begin(_ plan: FocusPlan, in controller: WriterWindowController) -> String? {
         guard !isRunning else { return "A session is already running." }
         let document = controller.writerDocument
-        guard let snapshot = document.sessionSnapshot else { return "The document isn't ready yet." }
+        guard let snapshot = document.sessionSnapshot else { return "The document isn’t ready yet." }
         self.controller = controller
         self.plan = plan
         defaults.set(try? JSONEncoder().encode(plan), forKey: Self.planKey)

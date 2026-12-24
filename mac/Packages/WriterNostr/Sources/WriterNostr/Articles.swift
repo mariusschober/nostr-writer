@@ -57,7 +57,7 @@ extension PublishError: LocalizedError {
         case .emptyText: "There is no text to publish yet."
         case .notReady: "Something in the text has to be settled first. Look at the notes beside it."
         case .noRelays: "Choose at least one relay."
-        case .clockBehind: "This Mac's clock is behind the last version you published. Check the date and time, then try again."
+        case .clockBehind: "This Mac’s clock is behind the last version you published. Check the date and time, then try again."
         }
     }
 }

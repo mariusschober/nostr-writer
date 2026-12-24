@@ -54,7 +54,7 @@ struct NostrSettingsView: View {
                 Button("Remove", role: .destructive) { run { try await center.remove(identity.id) } }
             } message: { identity in
                 Text(identity.canSign
-                     ? "Its private key is deleted from your Keychain. Without a backup you can't publish as this identity again or read its encrypted drafts. What you published stays public."
+                     ? "Its private key is deleted from your Keychain. Without a backup you can’t publish as this identity again or read its encrypted drafts. What you published stays public."
                      : "What it published stays public.")
             }
             if center.active != nil {

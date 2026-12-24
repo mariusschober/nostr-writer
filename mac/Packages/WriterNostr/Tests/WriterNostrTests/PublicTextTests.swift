@@ -102,7 +102,7 @@ final class PublicTextTests: XCTestCase {
             ("1 < 2 and 3 > 2", "1 < 2 and 3 > 2"), ("`<b>`", "`<b>`"), ("<https://a.b>", "<https://a.b>"), ("<me@a.b>", "<me@a.b>"), ("\\<b>", "\\<b>"),
             ("| a<br>b |\n|---|", "| a b |\n|---|"), ("<<b>script>x", "x"), ("a<sup>2</sup>", "a2"),
         ])
-        XCTAssertEqual(make("a<sup>2</sup>").remarks.map(\.text), ["Readers don't get HTML. Its words stay."])
+        XCTAssertEqual(make("a<sup>2</sup>").remarks.map(\.text), ["Readers don’t get HTML. Its words stay."])
     }
 
     // MARK: People and posts
@@ -146,7 +146,7 @@ final class PublicTextTests: XCTestCase {
             let text = make(source)
             XCTAssertEqual(text.content.trimmingCharacters(in: .newlines), "See this.", source)
             XCTAssertEqual(text.links, ["On light"], source)
-            XCTAssertEqual(text.remarks.first?.text, "“On light” isn't published yet, so its link goes out as plain words.")
+            XCTAssertEqual(text.remarks.first?.text, "“On light” isn’t published yet, so its link goes out as plain words.")
             let known = make(source) { $0.articles = ["On light.md": address] }
             XCTAssertEqual(known.content.trimmingCharacters(in: .newlines), "See [this](nostr:\(address)).", source)
             XCTAssertTrue(known.remarks.isEmpty)

@@ -348,7 +348,7 @@ public actor NostrPublisher {
                 return signed
             } catch {
                 guard !Task.isCancelled, var current = items[id] else { return nil }
-                current.keyProblem = (error as? LocalizedError)?.errorDescription ?? "The event couldn't be signed."
+                current.keyProblem = (error as? LocalizedError)?.errorDescription ?? "The event couldn’t be signed."
                 note(current)
                 return nil
             }
@@ -370,7 +370,7 @@ public actor NostrPublisher {
             case .rejected(let message, let retryable): delivery.status = .rejected; delivery.message = message; again = retryable
             case .authenticationRequired(let message): delivery.status = .needsLogin; delivery.message = message
             case .unreachable(let message): delivery.status = .unreachable; delivery.message = message; again = true
-            case .timedOut: delivery.status = .unreachable; delivery.message = "The relay didn't answer in time."; again = true
+            case .timedOut: delivery.status = .unreachable; delivery.message = "The relay didn’t answer in time."; again = true
             case .cancelled: delivery.status = .unreachable; delivery.message = "The connection was closed."; again = true
             }
             again = again && delivery.attempts < timing.attempts

@@ -280,8 +280,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func showWriterHelp(_ sender: Any?) { showHelp(nil) }
 
-    func showHelp(_ topic: HelpTopic?) {
+    func showHelp(_ page: HelpPage?) {
         if help == nil { help = HelpWindowController() }
-        help?.show(topic)
+        help?.show(page)
     }
 }

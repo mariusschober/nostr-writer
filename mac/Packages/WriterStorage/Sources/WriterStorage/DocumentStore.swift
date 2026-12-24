@@ -161,7 +161,7 @@ public actor DocumentStore: DocumentPersistence {
                 return .corrupt("The recovery index has no installation key check value.")
             }
             guard storedKeyCheck == keyCheck else {
-                return .keyUnavailable("The available recovery key does not match this store's recorded key.")
+                return .keyUnavailable("The available recovery key does not match this store’s recorded key.")
             }
             guard let chunk = try readChunk(
                 documentID: id,
@@ -327,7 +327,7 @@ public actor DocumentStore: DocumentPersistence {
         do {
             if let stored = try readKeyCheckValue() {
                 guard stored == keyCheck else {
-                    return .unavailable("The available recovery key does not match this store's recorded key.")
+                    return .unavailable("The available recovery key does not match this store’s recorded key.")
                 }
                 return .available
             }

@@ -159,7 +159,7 @@ private struct RecordSettings: View {
                 }))
             Text("History may include deleted text and timing. It never leaves this Mac unless you export a writing record.")
                 .font(.callout).foregroundStyle(.quiet)
-            Text("Recording starts from the moment you turn it on. Deleting a document's history leaves the document alone and can't recall a writing record you already exported.")
+            Text("Recording starts from the moment you turn it on. Deleting a document’s history leaves the document alone and can’t recall a writing record you already exported.")
                 .font(.callout).foregroundStyle(.quiet)
             if let document = Self.front {
                 Button("Delete the History of “\(document.displayName ?? "Untitled")”…") { isDeleting = true }

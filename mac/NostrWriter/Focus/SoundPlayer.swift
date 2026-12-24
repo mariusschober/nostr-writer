@@ -53,7 +53,7 @@ final class SoundPlayer: ObservableObject {
             } catch {
                 // A sound that can't play must never get in the way of writing.
                 self.playing = nil
-                self.problem = "The sound can't be played on this output right now."
+                self.problem = "The sound can’t be played on this output right now."
             }
         }
     }

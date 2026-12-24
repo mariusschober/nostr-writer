@@ -465,7 +465,7 @@ public actor VersionStore {
         let id = select.columnInt64(0), since = Int(select.columnInt64(1))
         var found: Newest?
         try read(number, upTo: id) { version, text in if version.id == id { found = Newest(id: id, text: text, reason: version.reason, sinceWhole: since) } }
-        guard let found else { throw StorageError.tamperDetected("The newest version doesn't open.") }
+        guard let found else { throw StorageError.tamperDetected("The newest version doesn’t open.") }
         newest[number] = found
         return found
     }

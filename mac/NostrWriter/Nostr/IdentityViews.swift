@@ -48,7 +48,7 @@ struct IdentitySetup: View {
                     SecureField("nsec1…", text: $text).textFieldStyle(.roundedBorder).focused($fieldFocused)
                         .accessibilityIdentifier("identity-key").onSubmit(save)
                     if let preview { Text(preview).font(.callout).foregroundStyle(.quiet).textSelection(.enabled) }
-                    else if !text.isEmpty { Text("This isn't a Nostr key yet.").font(.callout).foregroundStyle(.quiet) }
+                    else if !text.isEmpty { Text("This isn’t a Nostr key yet.").font(.callout).foregroundStyle(.quiet) }
                 }
             case .create:
                 VStack(alignment: .leading, spacing: 12) {
@@ -83,7 +83,7 @@ struct IdentitySetup: View {
     private var explanation: String {
         switch choice {
         case .start: intro
-        case .paste: "It is kept in your Mac's Keychain. Nostr Writer uses it only to sign what you publish and to encrypt your drafts."
+        case .paste: "It is kept in your Mac’s Keychain. Nostr Writer uses it only to sign what you publish and to encrypt your drafts."
         case .create: "This key is your identity on Nostr. Nobody can reset it for you, so save it before you continue. Your password manager is a good place."
         }
     }

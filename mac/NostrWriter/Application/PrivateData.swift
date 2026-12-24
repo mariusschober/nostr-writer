@@ -75,7 +75,7 @@ final class PrivateDataEraser: NSObject {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Erase what Nostr Writer keeps on this Mac?"
-        alert.informativeText = "This deletes earlier versions, writing history, the quick note, the list of your texts and your settings. It can't be undone.\n\nYour texts stay where they are. Open ones are saved and closed first. Nostr Writer then quits."
+        alert.informativeText = "This deletes earlier versions, writing history, the quick note, the list of your texts and your settings. It can’t be undone.\n\nYour texts stay where they are. Open ones are saved and closed first. Nostr Writer then quits."
         let copy = WriterDesk.current.secondCopy
         if copy.isOn {
             alert.informativeText += "\n\nThe copies on your relays and your other Macs stay as they are."
@@ -85,7 +85,7 @@ final class PrivateDataEraser: NSObject {
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         alert.buttons[0].keyEquivalent = ""
         let nostr = NSButton(checkboxWithTitle: "Also delete my Nostr keys and outbox", target: nil, action: nil)
-        nostr.toolTip = "Without a backup of the key you can't publish as this identity again."
+        nostr.toolTip = "Without a backup of the key you can’t publish as this identity again."
         let note = NSTextField(wrappingLabelWithString: "Without a backup of your key you lose that identity for good. What you published stays public.")
         note.font = .systemFont(ofSize: NSFont.smallSystemFontSize); note.textColor = WriterColor.quiet
         note.preferredMaxLayoutWidth = 230

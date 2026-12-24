@@ -70,13 +70,17 @@ final class OpenModel: ObservableObject {
                 DispatchQueue.main.async { if let action = item.action { NSApp.sendAction(action, to: item.target, from: item) } }
             }
         }
+        // A page of Help is found by its title only, or "knife" would bring one up.
+        let help = HelpPage.all.filter { Finding.rank(words, in: Finding.plain("Help: \($0.title)")).map { $0 < 2 } ?? false }.prefix(words == ["help"] ? 6 : 2).map { page in
+            OpenRow(id: "help \(page.title)", words: "Help: \(page.title)", aside: "", kind: .title(false)) { _ in (NSApp.delegate as? AppDelegate)?.showHelp(page) }
+        }
         let said = sentences.map { found in
             OpenRow(id: "sentence \(found.text.path) \(found.place.lowerBound)", words: found.words, aside: found.text.title, kind: .sentence(Finding.marks(asked, in: found.words))) { [weak window] in
                 window?.open(found.text, inNewWindow: $0.contains(.command), at: found.place)
             }
         }
         // Every kind gets a place if it has something to show.
-        let first = meant + titles.prefix(max(3, Self.most - meant.count - doing.count - said.count)) + doing
+        let first = meant + titles.prefix(max(3, Self.most - meant.count - doing.count - help.count - said.count)) + doing + help
         return Array((first + said.prefix(max(2, Self.most - first.count))).prefix(Self.most))
     }
 

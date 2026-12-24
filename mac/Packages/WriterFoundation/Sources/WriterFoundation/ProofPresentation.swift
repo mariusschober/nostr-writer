@@ -12,8 +12,8 @@ public enum ContractError: Error, Equatable, Sendable {
 extension ContractError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .invalidDigest: "The content identity is invalid or does not match."
-        case .invalidScope: "The selected proof range is invalid."
+        case .invalidDigest: "The record belongs to another text."
+        case .invalidScope: "The selected passage doesn’t lie in this text."
         case .unsupported(let reason): reason
         case .staleRevision: "The document changed before this operation completed."
         case .revisionExhausted: "This session cannot create another revision. Preserve your text in a new document."

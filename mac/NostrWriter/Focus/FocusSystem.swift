@@ -20,7 +20,7 @@ protocol FocusSystem: AnyObject {
 
 enum FocusSystemError: LocalizedError {
     case refused
-    var errorDescription: String? { "This Mac doesn't let go of the Dock and the menu bar right now. Nothing was started." }
+    var errorDescription: String? { "This Mac doesn’t let go of the Dock and the menu bar right now. Nothing was started." }
 }
 
 @MainActor

@@ -228,7 +228,7 @@ final class DocumentAssets {
         else {
             let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
             panel.directoryURL = expected; panel.title = "Allow Access to Document Folder"
-            panel.message = "Select this document's folder so Nostr Writer can store its managed images beside it."
+            panel.message = "Select this document’s folder so Nostr Writer can store its managed images beside it."
             selected = try await withCheckedThrowingContinuation { continuation in
                 panel.begin { response in
                     if response == .OK, let url = panel.url { continuation.resume(returning: url) }

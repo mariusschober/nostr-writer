@@ -93,7 +93,7 @@ public struct ExportDocument: Equatable, Sendable {
             } else if let block = reader.block(node) { blocks.append(block) }
         }
         let defined = markdown.split(whereSeparator: \.isNewline).count { $0.wholeMatch(of: /\ {0,3}\[\^[^\]\s]+\]:.*/) != nil }
-        if defined > footnotes.count { reader.warn("Some footnotes are never referred to in the text, so they aren't printed.") }
+        if defined > footnotes.count { reader.warn("Some footnotes are never referred to in the text, so they aren’t printed.") }
         warnings = reader.warnings
     }
 
@@ -182,7 +182,7 @@ public struct ExportDocument: Equatable, Sendable {
                 // Nothing the author wrote may vanish because it isn't known here.
                 let text = Self.string(cmark_node_get_literal(node))
                 guard !text.isEmpty else { return nil }
-                warn("Some Markdown isn't supported and is printed as plain text.")
+                warn("Some Markdown isn’t supported and is printed as plain text.")
                 return .paragraph([Run(content: .text(text))])
             }
         }
@@ -238,7 +238,7 @@ public struct ExportDocument: Equatable, Sendable {
                 var alternative: [Run] = []
                 for child in Self.children(node) { append(child, style: [], link: nil, to: &alternative) }
                 let isRemote = URLComponents(string: address)?.scheme != nil || address.hasPrefix("//")
-                if isRemote { warn("Images on the web aren't downloaded. Their description is printed instead.") }
+                if isRemote { warn("Images on the web aren’t downloaded. Their description is printed instead.") }
                 runs.append(Run(content: .image(Image(path: isRemote ? address : address.removingPercentEncoding ?? address,
                     alternativeText: ExportDocument.plainText(alternative), caption: Self.string(cmark_node_get_title(node)), isRemote: isRemote)), style: style, link: link))
                 return
@@ -247,7 +247,7 @@ public struct ExportDocument: Equatable, Sendable {
             case CMARK_NODE_LINK:
                 let address = Self.string(cmark_node_get_url(node))
                 link = ExportDocument.safeLink(address)
-                if link == nil { warn("Links that aren't web or mail addresses are printed as plain text.") }
+                if link == nil { warn("Links that aren’t web or mail addresses are printed as plain text.") }
             default:
                 if Self.typeName(node) == "strikethrough" { style.insert(.strikethrough) }
                 else if cmark_node_first_child(node) == nil { add(Self.string(cmark_node_get_literal(node)), style); return }

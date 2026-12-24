@@ -671,9 +671,9 @@ private struct Work {
         if let secret { remarks.append(.init(text: "Your text contains a secret key. Take it out first.", words: secret, stops: true)) }
         if title.isEmpty { remarks.append(.init(text: "Give it a title first.", words: nil, stops: true)) }
         if openComment { remarks.append(.init(text: "A private note never ends, so nothing after it goes out.", words: "<!--")) }
-        for name in unpublished { remarks.append(.init(text: "“\(name)” isn't published yet, so its link goes out as plain words.", words: name)) }
+        for name in unpublished { remarks.append(.init(text: "“\(name)” isn’t published yet, so its link goes out as plain words.", words: name)) }
         if let localLink { remarks.append(.init(text: "A link leads only to this Mac, so it goes out as plain words.", words: localLink)) }
-        if let hadHTML { remarks.append(.init(text: "Readers don't get HTML. Its words stay.", words: hadHTML)) }
+        if let hadHTML { remarks.append(.init(text: "Readers don’t get HTML. Its words stay.", words: hadHTML)) }
         let bare = found.filter { $0.description.isEmpty }
         if let first = bare.first { remarks.append(.init(text: bare.count == 1 ? "One picture has no description." : "\(bare.count) pictures have no description.", words: first.path)) }
         return remarks

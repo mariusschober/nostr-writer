@@ -49,16 +49,16 @@ extension ArchiveOpening {
                 let alert = NSAlert()
                 alert.messageText = switch verdict {
                 case .signed: "The signature is valid"
-                case .unsigned: "This record isn't signed"
-                case .invalid: "The signature doesn't fit this record"
+                case .unsigned: "This record isn’t signed"
+                case .invalid: "The signature doesn’t fit this record"
                 }
                 var lines = [record.summary]
                 switch verdict {
-                case .signed(let npub): lines.append("Signed by \(npub). Compare it with the author's public key. The signature shows who stands behind the record, not that a human wrote the text.")
+                case .signed(let npub): lines.append("Signed by \(npub). Compare it with the author’s public key. The signature shows who stands behind the record, not that a human wrote the text.")
                 case .unsigned: lines.append("Anyone could have made or changed this file.")
-                case .invalid: lines.append("The record was changed after signing, or the signature comes from somewhere else. Don't rely on it."); alert.alertStyle = .warning
+                case .invalid: lines.append("The record was changed after signing, or the signature comes from somewhere else. Don’t rely on it."); alert.alertStyle = .warning
                 }
-                if let source { lines.append(record.describes(source) ? "It belongs to exactly the text in the front window." : "It doesn't belong to the text in the front window as it stands now.") }
+                if let source { lines.append(record.describes(source) ? "It belongs to exactly the text in the front window." : "It doesn’t belong to the text in the front window as it stands now.") }
                 alert.informativeText = lines.joined(separator: "\n\n")
                 alert.runModal()
             } catch { NSApp.presentError(error) }
@@ -87,7 +87,7 @@ struct WritingRecordSheet: View {
                 Text("Nothing was recorded for this text yet. Turn on writing history in Settings, and the record builds up as you write.")
                     .foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
             case .failed:
-                Text("The writing history can't be read right now. Your text is not affected.").foregroundStyle(.quiet)
+                Text("The writing history can’t be read right now. Your text is not affected.").foregroundStyle(.quiet)
             case .ready(let record):
                 WritingRecordSummary(record: record)
                 if let signer {
@@ -139,7 +139,7 @@ struct WritingRecordSummary: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(record.notes, id: \.self) { Text($0) }
-                Text("The file lists your sessions with their times. It doesn't contain your text or anything you deleted, and it doesn't prove that a human wrote it.")
+                Text("The file lists your sessions with their times. It doesn’t contain your text or anything you deleted, and it doesn’t prove that a human wrote it.")
             }
             .font(.callout).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
         }

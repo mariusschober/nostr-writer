@@ -161,7 +161,7 @@ public actor RelaySession {
                 var query = Query(filter: filter, waiter: continuation)
                 query.deadline = Task { [weak self, timing] in
                     guard (try? await Task.sleep(for: timing.query)) != nil else { return }
-                    await self?.finish(subscription, problem: "The relay didn't answer in time.", close: true)
+                    await self?.finish(subscription, problem: "The relay didn’t answer in time.", close: true)
                 }
                 queries[subscription] = query
                 Task { await self.request(subscription) }
@@ -389,9 +389,9 @@ public enum RelayTransportError: Error, Equatable, Sendable, LocalizedError {
     case connectTimedOut, closed, unsupportedMessage
     public var errorDescription: String? {
         switch self {
-        case .connectTimedOut: "The relay didn't answer in time."
+        case .connectTimedOut: "The relay didn’t answer in time."
         case .closed: "The relay closed the connection."
-        case .unsupportedMessage: "The relay sent something that isn't text."
+        case .unsupportedMessage: "The relay sent something that isn’t text."
         }
     }
 }

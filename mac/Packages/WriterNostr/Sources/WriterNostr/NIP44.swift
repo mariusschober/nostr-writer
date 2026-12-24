@@ -12,9 +12,9 @@ public enum NIP44Error: Error, Equatable, Sendable {
 extension NIP44Error: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .unsupportedVersion: "This was encrypted with a method Nostr Writer doesn't support."
+        case .unsupportedVersion: "This was encrypted with a method Nostr Writer doesn’t support."
         case .malformedPayload: "The encrypted data is damaged."
-        case .authenticationFailed: "The encrypted data doesn't match this identity, or it was changed."
+        case .authenticationFailed: "The encrypted data doesn’t match this identity, or it was changed."
         }
     }
 }
