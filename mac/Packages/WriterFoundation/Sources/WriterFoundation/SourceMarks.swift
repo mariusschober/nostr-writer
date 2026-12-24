@@ -38,7 +38,7 @@ public struct SourceMarks: Codable, Equatable, Sendable {
 
     /// Words that were taken out, with their marks, so that they keep them on their way back.
     public struct Carried: Equatable, Sendable {
-        var words: Data, marks: [SourceMark], place: Int
+        public private(set) var words: Data, marks: [SourceMark], place: Int
     }
     private var carried: [Carried] = []
     private enum CodingKeys: String, CodingKey { case marks, digest }

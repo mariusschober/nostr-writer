@@ -43,7 +43,7 @@ final class BesideView: NSView {
                 one.view.isHidden = one.middle < 60
                 continue
             }
-            let wanted = one.middle - (isNarrow ? 26 : 10), y = max(wanted, end + 8)
+            let wanted = one.middle - (isNarrow ? 26 : 10), y = max(wanted, end + 18)
             one.view.isHidden = wanted < 56 || y > bounds.height - 44
             guard !one.view.isHidden else { continue }
             one.view.frame = NSRect(x: isNarrow ? bounds.width - size.width - 16 : column.upperBound + 32, y: y, width: size.width, height: size.height)

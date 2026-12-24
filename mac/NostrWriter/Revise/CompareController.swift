@@ -38,6 +38,8 @@ final class CompareController {
         editor.onClick = { [weak self] point, _ in self?.click(point) ?? false }
         editor.onEscape = { [weak self] in self?.page.onEscape?() ?? false }
         editor.onLayout = { [weak self] in self?.draw() }
+        editor.onGutterChange = { [weak self] in self?.gutterChanged() }
+        editor.column = page.editor.column
         paperPage.firstLine = 118 - 56
         paperPage.loadViewIfNeeded(); paperPage.placeholder.isHidden = true
         head.font = .systemFont(ofSize: 13); head.textColor = WriterColor.quiet
@@ -48,6 +50,8 @@ final class CompareController {
         look.hidesCaret = true
         button.isBordered = false; button.target = self; button.action = #selector(putBack)
         frame.showOther(paperPage.view)
+        // The words are set for the room they have, so the page needs its size first.
+        paperPage.view.layoutSubtreeIfNeeded()
         frame.beside.rail = rail
         page.window?.makeFirstResponder(editor)
         onFooter?("← and → go through time")
@@ -57,9 +61,9 @@ final class CompareController {
     }
 
     func end() {
-        working?.cancel(); look.stop()
+        working?.cancel(); resizing?.cancel(); look.stop()
         NotificationCenter.default.removeObserver(self)
-        editor.onKey = nil; editor.onClick = nil; editor.onLayout = nil
+        editor.onKey = nil; editor.onClick = nil; editor.onLayout = nil; editor.onGutterChange = nil
         frame.beside.rail = nil; frame.beside.show([])
         frame.showOther(nil)
     }
@@ -129,6 +133,7 @@ final class CompareController {
     // MARK: The page
 
     private func dress(text: [UInt16], parts: [(range: Range<Int>, kind: SentenceDiff.Part.Kind)]) {
+        dressed = (text, parts)
         let preferences = WritePreferences.shared, paper = preferences.paper.paper(for: page.editor.effectiveAppearance), size = CGFloat(preferences.shownSize)
         let height = editor.enclosingScrollView?.contentView.bounds.minY, isFirst = editor.string.isEmpty
         editor.column = page.editor.column
@@ -150,9 +155,21 @@ final class CompareController {
         draw()
     }
 
+    /// The window got wider or narrower. While its edge is dragged, the text waits.
+    private func gutterChanged() {
+        resizing?.cancel()
+        resizing = Task { [weak self] in
+            guard (try? await Task.sleep(for: .milliseconds(60))) != nil, let self, let dressed else { return }
+            dress(text: dressed.text, parts: dressed.parts)
+        }
+    }
+    private var resizing: Task<Void, Never>?
+    private var dressed: (text: [UInt16], parts: [(range: Range<Int>, kind: SentenceDiff.Part.Kind)])?
+
     private func placeHead() {
         head.sizeToFit()
-        head.frame = NSRect(x: editor.columnStart, y: -44, width: min(editor.column, head.frame.width + 4), height: head.frame.height)
+        // A label begins its words two points inside.
+        head.frame = NSRect(x: editor.columnStart - 2, y: -44, width: min(editor.column, head.frame.width + 4), height: head.frame.height)
     }
 
     @objc private func moved() { draw() }
@@ -182,7 +199,8 @@ final class CompareController {
         switch Int(event.keyCode) {
         case 123: travel(1, isFine)
         case 124: travel(-1, isFine)
-        case 125, 48 where !event.modifierFlags.contains(.shift): step(1)
+        case 125,
+             48 where !event.modifierFlags.contains(.shift): step(1)
         case 126, 48: step(-1)
         case 36, 76: if isFine { putAllBack() } else { putBack() }
         case 53, 116, 121, 115, 119: return false
@@ -254,7 +272,8 @@ private struct Rail: View {
                     HStack(alignment: .top, spacing: 14) {
                         Circle().fill(Color(nsColor: isChosen || stop.id == nil ? WriterColor.ink : WriterColor.paper))
                             .overlay(Circle().strokeBorder(Color(nsColor: isChosen || stop.id == nil ? WriterColor.ink : WriterColor.rest), lineWidth: 1))
-                            .frame(width: 11, height: 11).padding(.top, 4)
+                            // The chosen one is told by its size too, around the same middle.
+                            .frame(width: isChosen ? 13 : 11, height: isChosen ? 13 : 11).frame(width: 11, height: 11).padding(.top, 4)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(stop.title).fontWeight(isChosen ? .semibold : .regular).foregroundStyle(Color(nsColor: WriterColor.ink))
                             if let note = stop.note { Text(note).foregroundStyle(.quiet) }

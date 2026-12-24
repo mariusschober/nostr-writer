@@ -202,12 +202,15 @@ final class PageController: NSViewController, NSTextViewDelegate {
 
     // MARK: - Presentation
 
+    /// Who reads over a text looks at all of it, so the light on one sentence waits.
+    var isReadOver = false { didSet { if isReadOver != oldValue { applyPreferences() } } }
+
     func applyPreferences() {
         let paper = preferences.paper.paper(for: editor.effectiveAppearance), size = CGFloat(preferences.shownSize)
         editor.column = (CGFloat(preferences.measure) * size * 0.5).rounded()
         if styler.use(preferences.face, size: size, isNight: paper.isDark, gutter: editor.gutter) { dress() }
         nextLine.dress(face: preferences.face, colour: paper.quiet.colour)
-        look.use(paper, light: preferences.light, ink: preferences.hasFreshInk, keepsLine: preferences.keepsWritingLine, size: size)
+        look.use(paper, light: isReadOver ? .off : preferences.light, ink: preferences.hasFreshInk, keepsLine: preferences.keepsWritingLine, size: size)
         page.placeholder.textColor = paper.quiet.colour
         window?.backgroundColor = paper.paper.colour
         page.view.needsDisplay = true

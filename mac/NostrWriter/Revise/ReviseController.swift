@@ -41,6 +41,7 @@ final class ReviseController {
         }
         editor.onKey = { [weak self] in self?.key($0) ?? false }
         editor.onClick = { [weak self] in self?.click($0, $1) ?? false }
+        page.isReadOver = true
         show(lens ?? document.lens)
     }
 
@@ -51,6 +52,7 @@ final class ReviseController {
         drawing.removeFromSuperview(); drawing.show([])
         chosen = nil; marks = []; notes = [:]; asked = nil
         page.look.hidesCaret = false; page.look.paint([])
+        page.isReadOver = false
         frame.beside.show([])
     }
 
@@ -380,11 +382,11 @@ final class ReviseController {
         let isChosen = mark == chosen
         switch mark.kind {
         case .source(let source) where isChosen && asked == source.id:
-            QuotationNote(onDone: { [weak self] from, link in
+            QuotationNote { [weak self] from, link in
                 guard let self else { return }
                 asked = nil; document.say(source, as: .quotation, from: from, link: link); workOutSources()
                 page.window?.makeFirstResponder(editor)
-            })
+            }
         case .source(let source):
             LensNote(title: mark.title, text: mark.text, titleColour: WriterColor.second, isChosen: isChosen, isStacked: true, actions: isChosen ? sourceActions(source) : []) { [weak self] in self?.choose(mark) }
         case .word(let kind):
@@ -416,7 +418,7 @@ private struct QuotationNote: View {
     let onDone: (String, String) -> Void
     @State private var from = ""
     @State private var link = ""
-    @FocusState private var isHere: Bool
+    @SwiftUI.FocusState private var isHere: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

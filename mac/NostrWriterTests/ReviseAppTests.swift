@@ -15,9 +15,23 @@ final class ReviseAppTests: XCTestCase {
     A door closed somewhere. The house was awake.
     """
 
-    private func open(_ text: String = essay) -> (WriterDocument, WriterWindowController) {
+    private let suite = "com.mariusschober.nostrwriter.tests.revise"
+
+    override func setUp() {
+        super.setUp()
+        setenv("NW_TEST_DEFAULTS", suite, 1)
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+    }
+
+    override func tearDown() {
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        unsetenv("NW_TEST_DEFAULTS")
+        super.tearDown()
+    }
+
+    private func open(_ text: String = essay) throws -> (WriterDocument, WriterWindowController) {
         PrivateClipboard.use()
-        let document = WriterDocument.forTests(text, desk: .forTests())
+        let document = try WriterDocument.forTests(text, desk: .forTests())
         let window = document.page
         window.window?.setContentSize(NSSize(width: 1240, height: 800))
         window.window?.layoutIfNeeded()
@@ -41,7 +55,7 @@ final class ReviseAppTests: XCTestCase {
     }
 
     func testTheLensComesBackAndTheSameKeyTakesTheNextOne() throws {
-        let (document, window) = open()
+        let (document, window) = try open()
         window.showRevise(nil)
         XCTAssertEqual(window.revise?.lens, .rhythm)
         window.showRevise(nil)
@@ -54,7 +68,7 @@ final class ReviseAppTests: XCTestCase {
     }
 
     func testRhythmPointsAtTheLongSentenceAndLetsItBe() async throws {
-        let (document, window) = open()
+        let (document, window) = try open()
         window.showRevise(nil)
         let revise = try XCTUnwrap(window.revise)
         try await wait("the mark") { revise.chosen != nil }
@@ -71,7 +85,7 @@ final class ReviseAppTests: XCTestCase {
     }
 
     func testReturnRemovesOneWordAndUndoBringsItBack() async throws {
-        let (_, window) = open()
+        let (_, window) = try open()
         window.beginRevise(.words)
         window.revise?.lists = Self.lists
         window.revise?.show(.words)
@@ -85,7 +99,7 @@ final class ReviseAppTests: XCTestCase {
     }
 
     func testTypingWhileAMarkIsChosenGoesIntoTheText() async throws {
-        let (_, window) = open()
+        let (_, window) = try open()
         window.showRevise(nil)
         let revise = try XCTUnwrap(window.revise)
         try await wait("the mark") { revise.chosen != nil }
@@ -96,12 +110,16 @@ final class ReviseAppTests: XCTestCase {
     }
 
     func testWhereWordsCameFromIsKeptWhileOneWrites() throws {
-        let (document, window) = open("One sentence of mine. ")
+        let (document, window) = try open("One sentence of mine. ")
         document.note.sources = SourceMarks()
         window.editor.setSelectedRange(NSRange(location: 22, length: 0))
-        put("Somebody else wrote this whole sentence.", at: 22, as: .pasteExternal, in: window)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("Somebody else wrote this whole sentence.", forType: .string)
+        window.editor.paste(nil)
         XCTAssertEqual(document.sourceMarks.map(\.0.kind), [.pasted])
-        put("Before. ", at: 0, as: .directNativeInput, in: window)
+        window.editor.setSelectedRange(NSRange(location: 0, length: 0))
+        window.editor.breakUndoCoalescing()
+        document.type("Before. ")
         XCTAssertEqual(document.sourceMarks.first?.1, 30..<70)
         XCTAssertTrue(document.sourceTally.contains("pasted"), document.sourceTally)
         document.undoManager?.undo(); document.undoManager?.undo()
@@ -109,7 +127,7 @@ final class ReviseAppTests: XCTestCase {
     }
 
     func testAPassageLiesBesideAndComesBackWhereItWas() throws {
-        let (document, window) = open("First here. Second there. Third after.")
+        let (document, window) = try open("First here. Second there. Third after.")
         window.editor.setSelectedRange(NSRange(location: 15, length: 0))
         window.page.setSelectionAside(nil)
         XCTAssertEqual(window.editor.string, "First here. Third after.")
@@ -121,7 +139,7 @@ final class ReviseAppTests: XCTestCase {
     }
 
     func testInOwnWordsThePassageGoesAndLiesBeside() throws {
-        let (document, window) = open("Their long thought about rooms. ")
+        let (document, window) = try open("Their long thought about rooms. ")
         window.editor.setSelectedRange(NSRange(location: 0, length: 31))
         window.sayInOwnWords(nil)
         XCTAssertNotNil(window.ownWords)
@@ -133,7 +151,7 @@ final class ReviseAppTests: XCTestCase {
     }
 
     func testAnEarlierVersionComesBackOnePlaceAtATime() async throws {
-        let (document, window) = open("One stays. Two was so. Three stays.")
+        let (document, window) = try open("One stays. Two was so. Three stays.")
         await document.awaitNumber()
         document.keepVersion(.big)
         try await Task.sleep(for: .milliseconds(300))
@@ -145,6 +163,8 @@ final class ReviseAppTests: XCTestCase {
         try await wait("the changes") { compare.diff != nil }
         XCTAssertTrue(compare.editor.string.contains("Two was so."))
         XCTAssertFalse(compare.editor.isEditable)
+        let first = try XCTUnwrap(compare.editor.lines(of: 0..<1).first), here = try XCTUnwrap(window.editor.lines(of: 0..<1).first)
+        XCTAssertEqual(first.rect.minX, here.rect.minX, accuracy: 0.6, "The column stays where it is")
         let page = window.editor.string
         press(0, "x", in: compare.editor)
         XCTAssertEqual(window.editor.string, page, "Nobody writes while looking back")
@@ -156,13 +176,30 @@ final class ReviseAppTests: XCTestCase {
 
     func testTheFourViewsAsPictures() async throws {
         guard let folder = ProcessInfo.processInfo.environment["WRITER_PICTURES"] else { throw XCTSkip("Only when pictures are wanted") }
-        let (_, window) = open()
+        PageAppTests.registerFaces()
+        WritePreferences.shared.paper = .day
+        let (document, window) = try open(Self.essay)
+        await document.awaitNumber()
+        document.keepVersion(.big)
+        try await Task.sleep(for: .milliseconds(300))
+        document.takeIn(Data(Self.essay.replacingOccurrences(of: "A door closed", with: "An old door fell shut").utf8), named: "Test")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(" Somebody else wrote this sentence about rooms.", forType: .string)
+        window.editor.setSelectedRange(NSRange(location: window.editor.string.utf16.count, length: 0))
+        window.editor.paste(nil)
+        window.showRevise(nil)
+        window.revise?.lists = Self.lists
         for lens in Lens.allCases {
-            if window.revise == nil { window.beginRevise(lens) } else { window.revise?.show(lens) }
+            window.revise?.show(lens)
             try await Task.sleep(for: .milliseconds(900))
             let view = try XCTUnwrap(window.window?.contentView)
             view.layoutSubtreeIfNeeded()
             let picture = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            // The window's own paper lies below everything and isn't part of the view.
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: picture)
+            window.window?.effectiveAppearance.performAsCurrentDrawingAppearance { window.window?.backgroundColor.setFill(); view.bounds.fill() }
+            NSGraphicsContext.restoreGraphicsState()
             view.cacheDisplay(in: view.bounds, to: picture)
             try XCTUnwrap(picture.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: folder).appendingPathComponent("revise \(lens.rawValue).png"))
         }
