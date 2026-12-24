@@ -33,12 +33,12 @@ At 9003a85 all 130 storage, 63 Nostr and 73 app tests passed on the owner's Mac 
 On the owner's Mac, 24 December 2026:
 
 - App tests that show no window: 175 at 22c6036, none failed, 4 skipped themselves. The packages for text, storage, Nostr and export pass.
-- Tests with real clicks at 8f15ae6 or shortly before: all 11 passed, three of them after they had been rewritten for the new app. Two, a new name and the accessibility audit, were not repeated after the last repairs of colours and settings.
+- Tests with real clicks: all 11 passed, some of them before the last repairs of the day and not again on 93690cd. On 93690cd itself 149 app tests that show no window: 147 passed, 2 skipped themselves.
 - The app was ended by force in the middle of a sentence and opened again: the words were back up to the last few, and the app said so.
 - A locked session started, held, and let the author out after ten seconds. The presentation of the Mac was restored.
 - First article, revision, new name and a single sentence against practice relays.
 - Every view drawn in three papers, some in the smallest window and with large text.
-- Known: in a text of 100,000 words one letter near the beginning took about half a second in each of two runs.
+- In a real window with 100,000 words the slowest key took 40 ms, after a repair (557 ms before); the text opens in about 0.36 s.
 
 Not run: VoiceOver by ear, public relays, other Nostr apps, a real iCloud Drive, two real Macs, the camera, a printer, an hour in the background, a Developer ID signature.
 
