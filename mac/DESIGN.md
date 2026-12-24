@@ -236,3 +236,16 @@ iCloud Drive.
 - Words only come in, never out. They are marked as words from outside, a quotation as one, with the address of its page if the other app names it.
 - Added words stand behind the last paragraph, and the caret stays where it was. A quotation comes behind what is selected and replaces nothing.
 - While a session keeps the desk clear, these doors are closed.
+
+## How fast a key is
+
+The aim was 0.2 ms of the main thread for a key. On the owner's MacBook Pro, in a release build at 22c6036, 95 of 100 keys take less than this (median of three runs, our code and the system work it sets off):
+
+| Words | A key | Opening |
+| --- | --- | --- |
+| 2,000 | 0.42 ms | 0.23 s |
+| 20,000 | 1.18 ms | 0.25 s |
+| 100,000 | 1.21 ms | 0.44 s |
+| 300,000 | 1.33 ms | 0.96 s |
+
+One of the three runs at 300,000 words was far slower, 13 ms; the reason wasn't looked for. The aim isn't met, and the test that asks for it still says so. In the longest text the layout of the paragraph by macOS takes more than a third of the time, by itself more than the aim. A picture on a 120 Hz display lasts 8.3 ms, so a key uses about a sixth of one.
