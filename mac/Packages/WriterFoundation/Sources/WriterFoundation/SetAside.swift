@@ -20,6 +20,7 @@ public struct SetAside: Codable, Equatable, Sendable {
     /// The newest first.
     public private(set) var passages: [Passage] = []
     public init() {}
+    public init(_ passages: [Passage]) { self.passages = passages }
     public init(from decoder: any Decoder) throws { passages = try decoder.singleValueContainer().decode([Passage].self) }
     public func encode(to encoder: any Encoder) throws { var one = encoder.singleValueContainer(); try one.encode(passages) }
 
